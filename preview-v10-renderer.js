@@ -39,7 +39,7 @@ window.renderTwin3D=async function(work){
  const compare=btn('Сверить с фото',()=>{if(!sourcePhoto?.photos?.length)return;const d=node('dialog');d.style.cssText='max-width:min(95vw,1100px);max-height:92vh;border:0;border-radius:12px;padding:20px';const head=node('div');head.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:12px';head.append(node('b','Исходные фотографии · '+office.name),btn('Закрыть',()=>d.close()));const g=node('div');g.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-top:12px';for(const p of sourcePhoto.photos){const im=node('img');im.src=p.data;im.alt=p.name;im.style.cssText='width:100%;height:280px;object-fit:contain;background:#f2f1ed;border-radius:7px';g.append(im)}d.append(head,g);document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal()});
  group.append(cut,inside,top,reset,plan,compare,full,old);
  let renderer, scene, observer, camera, environment, pmrem, T, raf=0, mode='cut', destroyed=false, setMode=()=>{};
- let target, az=-.8,elev=.83,zoom=1, walkYaw=.45,walkPitch=-.05,walkPos, start=null,drag=null;
+ let target, az=.8,elev=.83,zoom=1, walkYaw=Math.PI,walkPitch=-.05,walkPos, start=null,drag=null;
  const allocated=new Set(), mats=new Map(), renderables=[], textures=new Map();
  const track=o=>(allocated.add(o),o);
  dispose=()=>{destroyed=true;observer?.disconnect();if(raf)cancelAnimationFrame(raf);for(const r of allocated){try{r.dispose?.()}catch(_){}}try{renderer?.dispose();renderer?.forceContextLoss()}catch(_){}};
@@ -85,6 +85,7 @@ window.renderTwin3D=async function(work){
    else if(kind==='wall')Object.assign(opt,{color:0xf2f0e9,roughness:.94});
    else if(kind==='glass')Object.assign(opt,{color:0xd9e8e7,transparent:true,opacity:.23,depthWrite:false,roughness:.15,metalness:.08});
    else if(kind==='sofa')Object.assign(opt,{color:textures.has('sofa_fabric')?0xffffff:0x48787d,map:textures.get('sofa_fabric')||null,bumpMap:textures.get('sofa_fabric')||null,bumpScale:.0005,roughness:.95});
+   else if(kind==='desk')Object.assign(opt,{color:0xffffff,map:textures.get('oak_floor')||null,bumpMap:textures.get('oak_floor')||null,bumpScale:.0013,roughness:.55});
    else if(kind==='wood')Object.assign(opt,{color:textures.has('wood_panel')?0xffffff:0x95704e,map:textures.get('wood_panel')||null,bumpMap:textures.get('wood_panel')||null,bumpScale:.001,roughness:.64});
    else if(kind==='solid')Object.assign(opt,{color:new T.Color(color||'#bbb8ad')});
    else Object.assign(opt,{vertexColors:true,roughness:.68});
@@ -99,7 +100,7 @@ window.renderTwin3D=async function(work){
   const dec=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();if(!alive())return;
   const v=new DataView(dec);let ptr=0;const uint=()=>{const n=v.getUint32(ptr,true);ptr+=4;return n};
   const hl=uint(),count=uint(),meta=JSON.parse(new TextDecoder().decode(new Uint8Array(dec,ptr,hl)));ptr+=hl;
-  const builders=new Map(), c=new T.Color();let tris=0,used=0,sofaTriangles=0;
+  const builders=new Map(), c=new T.Color(),seenTriangles=new Set();let tris=0,used=0,sofaTriangles=0,removedDuplicates=0;
   function sideFor(x,z){const d=[Math.abs(x+W/2),Math.abs(x-W/2),Math.abs(z+L/2),Math.abs(z-L/2)],i=d.indexOf(Math.min(...d));return d[i]<.48?['left','right','far','near'][i]:''}
   function objectSide(o){if(!o||!o.min||!o.max)return '';const [a,b]=o.min,[A,B]=o.max,thin=Math.min(A-a,B-b)<320;if(!thin)return '';return sideFor(((a+A)/2-cx)/1000,-((b+B)/2-cy)/1000)}
   function addTriangle(id,kind,side,above,p,rgba){
@@ -112,18 +113,18 @@ window.renderTwin3D=async function(work){
    const id=uint(),nv=uint(),nt=uint(),vo=ptr;ptr+=nv*12;const to=ptr;ptr+=nt*12;const co=ptr;ptr+=nt*4;tris+=nt;if(ptr>v.byteLength)throw Error('Повреждённая сетка');
    const object=bmap.get(id),replacement=false,sourceBounds=object&&[object.min,object.max],newBounds=null;
    // Only retain identifiable, photograph-supported archived meshes. Architecture is generated once below.
-   if(id===0||!object||!(/monitor|mouse|g-board|bluecarpet/i.test(object.name)))continue;
+   if(id===0||!object||!(/monitor|mouse|g-board/i.test(object.name)))continue;
    if(id!==0&&!replacement&&(hidden.has(id)||(sourceBounds&&!intersects(sourceBounds))))continue;
    if(!nv||!nt)continue;const positions=new Float32Array(nv*3);
    for(let k=0;k<nv;k++){
     let p=geom.point([v.getInt32(vo+k*12,true)/10,v.getInt32(vo+k*12+4,true)/10,v.getInt32(vo+k*12+8,true)/10],id);
     if(replacement)p=p.map((q,a)=>newBounds[0][a]+(q-sourceBounds[0][a])/(sourceBounds[1][a]-sourceBounds[0][a]||1)*(newBounds[1][a]-newBounds[0][a]));
-    positions.set(local(...p),k*3)
+    if(object&&/monitor|mouse|g-board/i.test(object.name))p[0]+=(x1-x0)*.20;positions.set(local(...p),k*3)
    }
    for(let k=0;k<nt;k++){
     const p=[];for(let a=0;a<3;a++){const i=v.getUint32(to+k*12+a*4,true)*3;if(i+2>=positions.length)throw Error('Индекс вершины');p.push(positions[i],positions[i+1],positions[i+2])}
     if(Math.max(p[0],p[3],p[6])<-W/2-.24||Math.min(p[0],p[3],p[6])>W/2+.24||Math.max(p[2],p[5],p[8])<-L/2-.24||Math.min(p[2],p[5],p[8])>L/2+.24||Math.max(p[1],p[4],p[7])<-.15||Math.min(p[1],p[4],p[7])>h+.16)continue;
-    const rgba=[v.getUint8(co+k*4),v.getUint8(co+k*4+1),v.getUint8(co+k*4+2),v.getUint8(co+k*4+3)];
+    const rgba=[v.getUint8(co+k*4),v.getUint8(co+k*4+1),v.getUint8(co+k*4+2),v.getUint8(co+k*4+3)];const triKey=id+':'+[0,3,6].map(j=>p.slice(j,j+3).map(v=>Math.round(v*100000)).join(',')).sort().join(';');if(seenTriangles.has(triKey)){removedDuplicates++;continue}seenTriangles.add(triKey);
     const mx=(p[0]+p[3]+p[6])/3,my=(p[1]+p[4]+p[7])/3,mz=(p[2]+p[5]+p[8])/3;
     const ax=p[3]-p[0],ay=p[4]-p[1],az=p[5]-p[2],bx=p[6]-p[0],by=p[7]-p[1],bz=p[8]-p[2];
     const nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx,normal=Math.hypot(nx,ny,nz);if(normal<1e-10)continue;
@@ -205,7 +206,7 @@ window.renderTwin3D=async function(work){
   // Procedural elements are restricted to the existing photo-estimate dimensions.
   function boxPart(o,q,kind='solid'){
    const [x,y,z,w,d,H,color]=q;if(![x,y,z,w,d,H].every(finite)||Math.min(w,d,H)<=0)return;
-   const g=new T.BoxGeometry(w/1000,H/1000,d/1000);if(kind==='wood'){const uv=g.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*Math.max(w,d)/420,uv.getY(i)*H/420)}
+   const g=new T.BoxGeometry(w/1000,H/1000,d/1000);if(kind==='wood'||kind==='desk'){const uv=g.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*Math.max(w,d)/420,uv.getY(i)*H/420)}
    const m=addMesh(g,material(kind,color),o.id,Math.min(w,d)<110&&z>500?sideFor((x+w/2-cx)/1000,-(y+d/2-cy)/1000):'',false,o.name);m.position.set(...local(x+w/2,y+d/2,z+H/2));return m
   }
   function radiator(o,q){const [x,y,z,w,d,H,color]=q,longX=w>=d,long=Math.max(w,d),n=Math.max(4,Math.round(long/60)),step=long/n;
@@ -224,7 +225,7 @@ window.renderTwin3D=async function(work){
     // subtle upholstery crown, bounded by the source estimate
     p.setXYZ(i,...a);uv.setXY(i,uv.getX(i)*d/300,uv.getY(i)*H/300)
    }g.computeVertexNormals();smooth(g);
-   const m=addMesh(g,material('sofa'),o.id,'',false,o.name);m.position.set(...local(x+w/2,y+d/2,z+H/2));return m
+   const m=addMesh(g,material(o.cushionMaterial||'sofa',o.cushionColor),o.id,'',false,o.name);m.position.set(...local(x+w/2,y+d/2,z+H/2));return m
   }
   function photoCrop(p,box){return new Promise(async(resolve)=>{try{const im=new Image();im.src=p.data;await im.decode();const c=document.createElement('canvas'),[x,y,w,h]=box;c.width=512;c.height=Math.max(64,Math.round(512*h*im.naturalHeight/(w*im.naturalWidth)));c.getContext('2d').drawImage(im,x*im.naturalWidth,y*im.naturalHeight,w*im.naturalWidth,h*im.naturalHeight,0,0,c.width,c.height);const t=track(new T.CanvasTexture(c));t.colorSpace=T.SRGBColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());resolve(t)}catch(_){resolve(null)}})}
   // Use visible painted portions of the actual photographs, not flat placeholder colours.
@@ -237,6 +238,36 @@ window.renderTwin3D=async function(work){
    for(const q of o.parts){if(isRadiator)radiator(o,q);else if(isSpeaker&&q[4]>60)speaker(o,q);else if(!(isSpeaker&&q[4]<=60))boxPart(o,q,isWood?'wood':o.id===sofa?.id?'sofa':'solid')}
    if(isPiano){const keys=o.parts.filter(q=>q[5]<25&&q[4]<60).sort((a,b)=>a[1]-b[1]);keys.forEach((q,i)=>{if([0,1,3,4,5].includes(i%7))boxPart(o,[q[0],q[1]+q[4]*.72,q[2]+q[5],q[3]*.63,q[4]*.53,13,'#242725'])})}
   }
+
+  // Photo-derived workspace: dimensions are visual estimates, not engineering records.
+  const extraVisual=new Map();const makeVisual=(id,name,kind,color)=>{const o={id,name,cushionMaterial:kind,cushionColor:color,visualOnly:true};extraVisual.set(id,o);return o};
+  const desk=makeVisual(90001,'Стол под дальним окном'),gray=makeVisual(90002,'Светло-серое рабочее кресло','solid','#b9bab7'),black=makeVisual(90003,'Чёрное рабочее кресло','solid','#262b2c'),rug=makeVisual(90004,'Синий ковёр'),lamp=makeVisual(90005,'Подвесной светильник');
+  const deskX=x0+(x1-x0)*.30,deskW=(x1-x0)*.66,deskY=y1-760;
+  boxPart(desk,[deskX,deskY,735,deskW,700,34,'#b68b53'],'desk');
+  for(const x of [deskX+80,deskX+deskW-130]){boxPart(desk,[x,deskY+55,17,50,50,718,'#25282b']);boxPart(desk,[x,deskY+590,17,50,50,718,'#25282b']);boxPart(desk,[x,deskY+55,80,50,585,40,'#25282b'])}
+  // A low pile textile with geometric border; use a single mesh so the rug cannot fight the floor.
+  const rc=document.createElement('canvas');rc.width=512;rc.height=512;const rr=rc.getContext('2d');rr.fillStyle='#414f64';rr.fillRect(0,0,512,512);rr.strokeStyle='#63728a';rr.lineWidth=7;for(let i=12;i<512;i+=64){for(let j=12;j<512;j+=64){rr.strokeRect(i,j,43,43);rr.beginPath();rr.moveTo(i+10,j+10);rr.lineTo(i+33,j+10);rr.lineTo(i+33,j+33);rr.stroke()}}rr.strokeStyle='#3b4658';rr.lineWidth=18;rr.strokeRect(10,10,492,492);
+  const rt=track(new T.CanvasTexture(rc));rt.colorSpace=T.SRGBColorSpace;rt.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());const rm=track(new T.MeshStandardMaterial({map:rt,roughness:1,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,clippingPlanes:clip}));
+  const rugMesh=addMesh(new T.PlaneGeometry(deskW/1000,(1500)/1000),rm,rug.id,'',false,rug.name);rugMesh.rotation.x=-Math.PI/2;rugMesh.position.set(...local(deskX+deskW/2,y1-1040,24));rugMesh.castShadow=false;
+  function cyl(o,rad,top,height,x,y,z,color,rotation){const m=addMesh(new T.CylinderGeometry(rad/1000,top/1000,height/1000,24),material('solid',color),o.id,'',false,o.name);m.position.set(...local(x,y,z));if(rotation)m.rotation.set(...rotation);return m}
+  function rod(o,a,b,r,color){const aa=new T.Vector3(...local(...a)),bb=new T.Vector3(...local(...b)),v=bb.clone().sub(aa);const m=addMesh(new T.CylinderGeometry(r/1000,r/1000,v.length(),12),material('solid',color),o.id,'',false,o.name);m.position.copy(aa.add(bb).multiplyScalar(.5));m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),v.normalize());return m}
+  function chair(o,x,y,w,high){const seat=450,depth=w*.88;const q=[x-w/2,y-depth/2,seat,w,depth,100,o.cushionColor];cushion(o,q,.95);const back=cushion(o,[x-w/2,y-depth/2-26,seat+65,w,90,high?630:390,o.cushionColor],.82);back.rotation.x=-.14;
+   cyl(o,26,34,400,x,y,220,'#292d2f');for(let i=0;i<5;i++){const a=i*Math.PI*2/5,ex=x+Math.sin(a)*w*.55,ey=y+Math.cos(a)*w*.55;rod(o,[x,y,110],[ex,ey,72],15,'#272b2c');cyl(o,35,35,44,ex,ey,48,'#292b2c',[Math.PI/2,0,0])}
+   if(high)for(const sg of [-1,1]){const xx=x+sg*w*.47;rod(o,[xx,y-100,525],[xx,y-100,690],15,'#898c8b');rod(o,[xx,y-150,690],[xx,y+160,690],25,'#222728')}
+  }
+  chair(gray,deskX+deskW*.23,deskY-360,485,false);chair(black,deskX+deskW*.73,deskY-385,550,true);
+  // Ceiling wire cage visible only in interior view.
+  const lampZ=wallTop*1000-330,lampX=cx,lampY=cy;rod(lamp,[lampX,lampY,wallTop*1000],[lampX,lampY,lampZ+110],8,'#3f403d').userData.above=true;
+  const wireMaterial=material('solid','#50504b');for(let j=0;j<20;j++){const a=j*Math.PI*2/20,points=[];for(let k=0;k<=18;k++){const t=k/18,r=42+145*Math.sin(Math.PI*t*.83);points.push(new T.Vector3(...local(lampX+r*Math.cos(a),lampY+r*Math.sin(a),lampZ+110-300*t)))}const m=addMesh(new T.TubeGeometry(new T.CatmullRomCurve3(points),18,.003,5,false),wireMaterial,lamp.id,'',true,lamp.name)}
+  const bulb=addMesh(new T.SphereGeometry(.055,24,16),track(new T.MeshStandardMaterial({color:0xfff8e6,emissive:0xffe6bd,emissiveIntensity:1.6,roughness:.45})),lamp.id,'',true,lamp.name);bulb.position.set(...local(lampX,lampY,lampZ-40));bulb.castShadow=false;
+  // Actual exterior photograph, cropped to visible parts of the glazing; clearly photographic, not exterior geometry.
+  async function glazingView(side,o,photo,crops){
+   if(!o||!photo)return;const n=crops.length,span=(o.b-o.a)/n;
+   for(let j=0;j<n;j++){const t=await photoCrop(photo,crops[j]);if(!alive()||!t)continue;const mat=track(new T.MeshBasicMaterial({map:t,color:0xffffff,side:T.DoubleSide,clippingPlanes:clip}));const m=addMesh(new T.PlaneGeometry(Math.max(.02,span-.11),Math.max(.05,o.high-o.low-.11)),mat,0,side,false);m.castShadow=false;m.receiveShadow=false;const u=o.a+(j+.5)*span,y=(o.low+o.high)/2;if(side==='left'){m.rotation.y=Math.PI/2;m.position.set(-W/2-.16,y,-u)}else m.position.set(u,y,-L/2-.135)}
+  }
+  await glazingView('left',sw,sourcePhoto?.photos?.[1],[[.289,.165,.161,.245],[.50,.245,.11,.17]]);
+  await glazingView('far',fw,sourcePhoto?.photos?.[0],[[.345,.20,.108,.13],[.50,.194,.134,.12],[.682,.195,.133,.11]]);
+  if(!alive())return;
   // Local floor contact shadows: soft approximation tied to the existing object footprints.
   const shadowCanvas=document.createElement('canvas');shadowCanvas.width=shadowCanvas.height=128;
   const sc=shadowCanvas.getContext('2d'),grad=sc.createRadialGradient(64,64,5,64,64,63);grad.addColorStop(0,'rgba(0,0,0,.60)');grad.addColorStop(.52,'rgba(0,0,0,.35)');grad.addColorStop(1,'rgba(0,0,0,0)');sc.fillStyle=grad;sc.fillRect(0,0,128,128);
@@ -245,7 +276,7 @@ window.renderTwin3D=async function(work){
   const baseGround=new T.Mesh(track(new T.PlaneGeometry(200,200)),track(new T.ShadowMaterial({opacity:.16})));baseGround.rotation.x=-Math.PI/2;baseGround.position.y=-.095;baseGround.receiveShadow=true;scene.add(baseGround);
   const ortho=new T.OrthographicCamera(-1,1,1,-1,.05,60),persp=new T.PerspectiveCamera(64,1,.04,60);
   target=new T.Vector3(0,h*.38,0);walkPos=new T.Vector3(-W*.31,Math.min(1.58,h*.68),L*.36);
-  setMode=function(m){if(!renderer||!T||!target||!walkPos)return;mode=m;zoom=1;target.set(0,h*.37,0);az=-.78;elev=.83;walkYaw=Math.PI;walkPitch=-.045;walkPos.set(-W*.31,Math.min(1.58,h*.68),L*.36);for(const [el,k] of [[cut,'cut'],[inside,'inside'],[top,'top']])el.classList.toggle('active',k===mode);schedule()}
+  setMode=function(m){if(!renderer||!T||!target||!walkPos)return;mode=m;zoom=1;target.set(0,h*.37,0);az=.78;elev=.83;walkYaw=Math.PI;walkPitch=-.045;walkPos.set(-W*.31,Math.min(1.58,h*.68),L*.36);for(const [el,k] of [[cut,'cut'],[inside,'inside'],[top,'top']])el.classList.toggle('active',k===mode);schedule()}
   function schedule(){if(!alive()||raf)return;raf=requestAnimationFrame(()=>{raf=0;draw()})}
   function draw(){
    if(!alive())return;const w=Math.max(1,stage.clientWidth),hh=Math.max(1,stage.clientHeight),aspect=w/hh;if(renderer.domElement.width!==Math.floor(w*renderer.getPixelRatio())||renderer.domElement.height!==Math.floor(hh*renderer.getPixelRatio()))renderer.setSize(w,hh,false);
@@ -259,7 +290,7 @@ window.renderTwin3D=async function(work){
    for(const m of renderables){const d=m.userData;m.visible=mode==='inside'?true:!d.above&&((mode==='top'?!d.side:d.side!==sideX&&d.side!==sideZ)||d.foundation)}
    baseGround.visible=mode!=='inside';const shadowState=[mode,sideX,sideZ].join('|');if(shadowState!==draw.shadowState){renderer.shadowMap.needsUpdate=true;draw.shadowState=shadowState}renderer.render(scene,camera)
   }
-  function inspect(id){details.replaceChildren();const po=photos.find(o=>o.id===id),o=po||bmap.get(id);details.hidden=!o;if(!o)return;details.append(node('h3',o.name),node('p',po?'Визуальная реконструкция по фото; размеры не проверены.':'Исходная геометрия SketchUp; актуальность не подтверждена.'),btn('Паспорт объекта',()=>window.twinPassport?.(o,!!po)),btn('Закрыть',()=>details.hidden=true))}
+  function inspect(id){details.replaceChildren();const po=photos.find(o=>o.id===id),o=po||extraVisual.get(id)||bmap.get(id);details.hidden=!o;if(!o)return;details.append(node('h3',o.name),node('p',po||o.visualOnly?'Визуальная реконструкция по фото; размеры не проверены.':'Исходная геометрия SketchUp; актуальность не подтверждена.'));if(!o.visualOnly)details.append(btn('Паспорт объекта',()=>window.twinPassport?.(o,!!po)));details.append(btn('Закрыть',()=>details.hidden=true))}
   const ray=new T.Raycaster(),mouse=new T.Vector2();
   canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=start=[e.clientX,e.clientY];canvas.style.cursor='grabbing'};
   canvas.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag=[e.clientX,e.clientY];if(mode==='inside'){walkYaw-=dx*.005;walkPitch=Math.max(-1.35,Math.min(1.35,walkPitch-dy*.005))}
@@ -273,7 +304,7 @@ window.renderTwin3D=async function(work){
   message.hidden=true;status.textContent='V10.1 · '+(sourcePhoto?.photos.length||0)+' фото · '+(floorConflict?'Обнаружено расхождение контура пола и плоскости правой стены: '+Math.round(x1-floorX1)+' мм. Визуальный пол восстановлен по стенам; план и обмеры не изменены. ':'План и обмеры сохранены. ')+'Мебель, текстуры и неподтверждённые толщины — визуальная реконструкция. Разрез: вращение, колесо; изнутри: стрелки / WASD.';
   canvas.dataset.ready='true';setMode('cut');
   // Local export hook for future Blender/Cycles workflow; no upload or network.
-  window.homeTwinV10Scene=()=>alive()?{scene:roomGroup,renderer,room,stats:{triangles:used,sofaTriangles}}:null;
+  window.homeTwinV10Scene=()=>alive()?{scene:roomGroup,renderer,room,stats:{triangles:used,sofaTriangles,removedDuplicates,floorConflict}}:null;
  }catch(e){if(!alive())return;console.error('Home Twin V10',e);message.textContent='Не удалось открыть опытную сцену: '+e.message;status.textContent='Можно вернуться к исходному просмотру V9.'}
 };
 })();
