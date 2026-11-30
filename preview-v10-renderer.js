@@ -36,8 +36,7 @@ window.renderTwin3D=async function(work){
  const plan=btn('План и размеры',()=>{window.twinNavigate('plan');const s=document.getElementById('roomfocus'),d=document.getElementById('dims');if(s){s.value=String(office.id);s.dispatchEvent(new Event('change'))}if(d&&!d.checked){d.checked=true;d.dispatchEvent(new Event('change'))}});
  const full=btn('На весь экран',()=>{if(document.fullscreenElement)document.exitFullscreen();else stage.requestFullscreen?.()});
  const cut=btn('Разрез',()=>setMode('cut')), inside=btn('Изнутри',()=>setMode('inside')), top=btn('Сверху',()=>setMode('top')), reset=btn('Сброс',()=>setMode(mode));
- const compare=btn('Сверить с фото',()=>{if(!sourcePhoto?.photos?.length)return;const d=node('dialog');d.style.cssText='max-width:min(95vw,1100px);max-height:92vh;border:0;border-radius:12px;padding:20px';const head=node('div');head.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:12px';head.append(node('b','Исходные фотографии · '+office.name),btn('Закрыть',()=>d.close()));const g=node('div');g.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-top:12px';for(const p of sourcePhoto.photos){const im=node('img');im.src=p.data;im.alt=p.name;im.style.cssText='width:100%;height:280px;object-fit:contain;background:#f2f1ed;border-radius:7px';g.append(im)}d.append(head,g);document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal()});
- group.append(cut,inside,top,reset,plan,compare,full,old);
+ group.append(cut,inside,top,reset,plan,full,old);
  let renderer, scene, observer, camera, environment, pmrem, T, raf=0, mode='cut', destroyed=false, setMode=()=>{};
  let target, az=.8,elev=.83,zoom=1, walkYaw=Math.PI,walkPitch=-.05,walkPos, start=null,drag=null;
  const allocated=new Set(), mats=new Map(), renderables=[], textures=new Map();
