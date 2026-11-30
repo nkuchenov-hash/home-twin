@@ -32,7 +32,7 @@ window.renderTwin3D=async function(work){
  const full=btn('На весь экран',()=>{if(document.fullscreenElement)document.exitFullscreen();else stage.requestFullscreen?.()});
  const cut=btn('Разрез',()=>setMode('cut')), inside=btn('Изнутри',()=>setMode('inside')), top=btn('Сверху',()=>setMode('top')), reset=btn('Сброс',()=>setMode(mode));
  group.append(cut,inside,top,reset,plan,full,old);
- let renderer, scene, observer, camera, environment, pmrem, T, raf=0, mode='cut', destroyed=false;
+ let renderer, scene, observer, camera, environment, pmrem, T, raf=0, mode='cut', destroyed=false, setMode=()=>{};
  let target, az=-.8,elev=.83,zoom=1, walkYaw=.45,walkPitch=-.05,walkPos, start=null,drag=null;
  const allocated=new Set(), mats=new Map(), renderables=[], textures=new Map();
  const track=o=>(allocated.add(o),o);
@@ -63,7 +63,7 @@ window.renderTwin3D=async function(work){
   sunlight.position.set(-W*1.6,h*2.7,L*1.4);sunlight.target.position.set(0,.35,0);
   sunlight.castShadow=true;sunlight.shadow.mapSize.set(2048,2048);
   const span=Math.max(W,L)*.84;Object.assign(sunlight.shadow.camera,{left:-span,right:span,top:span,bottom:-span,near:.1,far:Math.max(W,L)*4});
-  sunlight.shadow.normalBias=.018;sunlight.shadow.bias=-.0002;scene.add(sunlight,sunlight.target);
+  sunlight.shadow.normalBias=.007;sunlight.shadow.bias=-.0002;scene.add(sunlight,sunlight.target);
   const fill=new T.DirectionalLight('#e5edff',.55);fill.position.set(W,4,-L);scene.add(fill);
   // Use only the existing, locally decrypted photographic swatches.
   const md=JSON.parse(document.getElementById('material-data').textContent);
@@ -74,7 +74,7 @@ window.renderTwin3D=async function(work){
   }catch(e){console.warn('Home Twin V10: swatches unavailable',e)}
   function material(kind,color){
    const k=kind+'|'+(color||'');if(mats.has(k))return mats.get(k);
-   let opt={color:0xffffff,roughness:.72,metalness:0,side:T.DoubleSide,clippingPlanes:clip};
+   let opt={color:0xffffff,roughness:.72,metalness:0,side:T.DoubleSide,clippingPlanes:clip,clipShadows:true};
    if(kind==='floor')Object.assign(opt,{color:0xffffff,map:textures.get('oak_floor')||null,roughness:.66});
    else if(kind==='wall')Object.assign(opt,{color:0xf2f0e9,roughness:.94});
    else if(kind==='glass')Object.assign(opt,{color:0xd9e8e7,transparent:true,opacity:.23,depthWrite:false,roughness:.15,metalness:.08});
@@ -176,14 +176,14 @@ window.renderTwin3D=async function(work){
   const baseGround=new T.Mesh(track(new T.PlaneGeometry(200,200)),track(new T.ShadowMaterial({opacity:.16})));baseGround.rotation.x=-Math.PI/2;baseGround.position.y=-.095;baseGround.receiveShadow=true;scene.add(baseGround);
   const ortho=new T.OrthographicCamera(-1,1,1,-1,.05,60),persp=new T.PerspectiveCamera(64,1,.04,60);
   target=new T.Vector3(0,h*.38,0);walkPos=new T.Vector3(-W*.31,Math.min(1.58,h*.68),-L*.36);
-  function setMode(m){if(!renderer||!T)return;mode=m;zoom=1;target.set(0,h*.37,0);az=-.78;elev=.83;walkYaw=.43;walkPitch=-.045;walkPos.set(-W*.31,Math.min(1.58,h*.68),-L*.36);for(const [el,k] of [[cut,'cut'],[inside,'inside'],[top,'top']])el.classList.toggle('active',k===mode);schedule()}
+  setMode=function(m){if(!renderer||!T||!target||!walkPos)return;mode=m;zoom=1;target.set(0,h*.37,0);az=-.78;elev=.83;walkYaw=.43;walkPitch=-.045;walkPos.set(-W*.31,Math.min(1.58,h*.68),-L*.36);for(const [el,k] of [[cut,'cut'],[inside,'inside'],[top,'top']])el.classList.toggle('active',k===mode);schedule()}
   function schedule(){if(!alive()||raf)return;raf=requestAnimationFrame(()=>{raf=0;draw()})}
   function draw(){
-   if(!alive())return;const w=Math.max(1,stage.clientWidth),hh=Math.max(1,stage.clientHeight),aspect=w/hh;renderer.setSize(w,hh,false);
+   if(!alive())return;const w=Math.max(1,stage.clientWidth),hh=Math.max(1,stage.clientHeight),aspect=w/hh;if(renderer.domElement.width!==Math.floor(w*renderer.getPixelRatio())||renderer.domElement.height!==Math.floor(hh*renderer.getPixelRatio()))renderer.setSize(w,hh,false);
    if(mode==='inside'){camera=persp;persp.aspect=aspect;persp.fov=Math.max(30,Math.min(95,65*zoom));persp.updateProjectionMatrix();persp.position.copy(walkPos);persp.lookAt(walkPos.clone().add(new T.Vector3(Math.sin(walkYaw)*Math.cos(walkPitch),Math.sin(walkPitch),Math.cos(walkYaw)*Math.cos(walkPitch))))}
    else{camera=ortho;const a=mode==='top'?0:az,e=mode==='top'?Math.PI/2-.001:elev,dist=12;ortho.position.copy(target).add(new T.Vector3(Math.sin(a)*Math.cos(e)*dist,Math.sin(e)*dist,Math.cos(a)*Math.cos(e)*dist));ortho.up.set(0,1,0);ortho.lookAt(target);ortho.updateMatrixWorld();
     // Fit all eight corners in actual camera coordinates; robust on wide and narrow displays.
-    let maxX=0,maxY=0;for(const x of [-W/2-.30,W/2+.30])for(const y of [-.12,h+.08])for(const z of [-L/2-.30,L/2+.30]){const p=new T.Vector3(x,y,z).applyMatrix4(ortho.matrixWorldInverse);maxX=Math.max(maxX,Math.abs(p.x));maxY=Math.max(maxY,Math.abs(p.y))}
+    let maxX=0,maxY=0;for(const x of [-W/2-.30,W/2+.30])for(const y of [-.12,h+.08])for(const z of [-L/2-.30,L/2+.30]){const p=new T.Vector3(x+target.x,y+target.y-h*.37,z+target.z).applyMatrix4(ortho.matrixWorldInverse);maxX=Math.max(maxX,Math.abs(p.x));maxY=Math.max(maxY,Math.abs(p.y))}
     const half=Math.max(maxY,maxX/aspect)*1.12*zoom;ortho.left=-half*aspect;ortho.right=half*aspect;ortho.top=half;ortho.bottom=-half;ortho.updateProjectionMatrix()
    }
    const sideX=camera.position.x<target.x?'left':'right',sideZ=camera.position.z<target.z?'near':'far';
