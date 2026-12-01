@@ -12,6 +12,8 @@ function validate(g){
  for(const x of [p.near_width_mm,p.far_width_mm,p.length_mm,p.nominal_ceiling_mm,e.inner_span_mm,e.trim_width_mm,e.archived_inner_face_height_mm,w.sill_length_mm,w.inner_wall_to_frame_mm,w.sill_projection_mm,w.frame_width_mm,w.wall_plane_niche_width_mm,w.archive_sill_z_mm,w.archive_head_z_mm,s.reveal_mm,s.clearance_from_end_mm,s.width_mm,s.archive_sill_z_mm,s.archive_head_z_mm,r.diameter_mm,r.clear_gap_mm,r.sill_gap_mm])if(!n(x)||x<=0||x>50000)throw Error('Недопустимый размер');
  for(const a of [e.inner_door_edges_plan_x_mm,e.outer_trim_edges_plan_x_mm,w.sill_edges_mm,w.side_overhang_mm,w.display_only_niche_edges_mm,w.display_only_frame_edges_mm,s.provisional_edges_plan_y_mm,r.axis_x_mm])if(!arr(a,2))throw Error('Неверная привязка');
  if(!Array.isArray(p.inner_contour_mm)||p.inner_contour_mm.length!==4||!p.inner_contour_mm.every(a=>arr(a,2)))throw Error('Контур');
+ const contour=[[0,0],[p.near_width_mm,0],[p.far_width_mm,p.length_mm],[0,p.length_mm]];if(!p.inner_contour_mm.every((v,i)=>v.every((x,j)=>near(x,contour[i][j]))))throw Error('Контур не согласован с размерами');
+ if(!near(e.inner_door_edges_plan_x_mm[0]-e.outer_trim_edges_plan_x_mm[0],e.trim_width_mm)||!near(e.outer_trim_edges_plan_x_mm[1]-e.inner_door_edges_plan_x_mm[1],e.trim_width_mm)||!near(w.display_only_niche_edges_mm[1]-w.display_only_niche_edges_mm[0],w.wall_plane_niche_width_mm)||!near(w.display_only_frame_edges_mm[1]-w.display_only_frame_edges_mm[0],w.frame_width_mm)||!near(r.axis_x_mm[0]-w.sill_edges_mm[1]-r.diameter_mm/2,r.sill_gap_mm)||!near(p.length_mm-s.provisional_edges_plan_y_mm[1],s.clearance_from_end_mm))throw Error('Привязки не согласованы');
  if(!near(e.inner_door_edges_plan_x_mm[1]-e.inner_door_edges_plan_x_mm[0],e.inner_span_mm)||!near(w.sill_edges_mm[1]-w.sill_edges_mm[0],w.sill_length_mm)||!near(w.inner_wall_to_frame_mm+w.sill_projection_mm,w.frame_to_front_edge_mm)||!near(r.axis_x_mm[1]-r.axis_x_mm[0],r.diameter_mm+r.clear_gap_mm)||!near(s.provisional_edges_plan_y_mm[1]-s.provisional_edges_plan_y_mm[0],s.width_mm))throw Error('Размерная цепь не замкнута');
  if(e.outer_trim_edges_plan_x_mm[0]<0||e.outer_trim_edges_plan_x_mm[1]>p.near_width_mm||w.sill_edges_mm[0]<0||w.sill_edges_mm[1]>p.far_width_mm||s.provisional_edges_plan_y_mm[0]<0||s.provisional_edges_plan_y_mm[1]>p.length_mm)throw Error('Элемент вне стены');
  return g;
@@ -20,7 +22,7 @@ window.homeTwinOfficeValidate=validate;
 const css=h('style');css.textContent='.office-ui{max-width:1450px;margin:auto;padding:12px 0}.office-ui .office-bar{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:10px 0}.office-ui .office-bar label{display:flex;align-items:center;gap:5px;font-size:13px}.office-ui .office-notice{background:#f7f3e7;padding:12px;border-radius:8px;font-size:13px}.office-ui .office-sheet{background:white;border:1px solid #d6ddd4;border-radius:10px;margin:12px 0;padding:12px;overflow:auto}.office-ui .office-sheet svg{display:block;width:100%;height:auto;max-height:70vh;min-height:240px}.office-ui .office-table{border-collapse:collapse;width:100%;font-size:13px}.office-ui .office-table td,.office-ui .office-table th{border-bottom:1px solid #e3e7e0;text-align:left;padding:7px}.office-ui .office-table td:nth-child(2){font-variant-numeric:tabular-nums;white-space:nowrap}.office-ui .office-tag{font-size:12px;font-weight:600}.office-ui .office-sheet p{color:#69786f;font-size:12px}.office-ui .office-legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12px}.office-ui .office-bar button.active{background:#254b3b;color:white}@media print{body{display:block!important}body>*:not(#workspace){display:none!important}#workspace{display:block!important;margin:0!important;padding:0!important}.office-ui .office-bar{display:none!important}.office-ui .office-sheet{break-inside:avoid;page-break-after:always}.office-ui .office-sheet svg{max-height:85vh}}';D.head.append(css);
 const COLORS={measured:'#175c46',archive:'#61788c',unknown:'#b26b27',ink:'#26352f',fill:'#f1f3ed',glass:'#c4dce6'};
 let geometry=null,active='plan',dimensions=true,furniture=false,all=false,work=null;
-const titles=[['plan','План'],['end','Торцевая стена'],['entrance','Дверная стена'],['side','Боковая стена'],['right','Правая стена'],['enddetail','Торцевое окно · узел'],['sidedetail','Боковое окно · узел'],['pipes','Трубы · узел'],['register','Ведомость']];
+const titles=[['plan','План'],['end','Торцевая стена'],['entrance','Дверная стена'],['side','Боковая стена'],['right','Правая стена'],['enddetail','Торцевое окно · узел'],['sidedetail','Боковое окно · узел'],['pipes','Трубы · узел'],['register','Ведомость'],['model','3D · рабочая геометрия']];
 function chart(view,W,H){
  const svg=D.createElementNS(NS,'svg');svg.setAttribute('viewBox',view);svg.setAttribute('role','img');svg.setAttribute('aria-label','Чертёж кабинета');
  const el=(tag,a,txt)=>{const o=D.createElementNS(NS,tag);for(const [k,v] of Object.entries(a))o.setAttribute(k,String(v));if(txt!=null)o.textContent=txt;svg.append(o);return o};
@@ -33,8 +35,57 @@ function chart(view,W,H){
  return {svg,line,rect,poly,text,circle,dim};
 }
 function table(rows){const t=h('table',null,'office-table'),head=h('tr');for(const s of ['Параметр','мм / значение','Источник'])head.append(h('th',s));t.append(head);for(const [k,v,s] of rows){const tr=h('tr');tr.append(h('td',k),h('td',v==null?'Не измерено':String(v)),h('td',s));t.append(tr)}return t}
+function measuredModel(g){
+ const p=g.plan,e=g.entrance,w=g.end_window,s=g.side_window,r=g.pipes;
+ const A=p.near_width_mm,B=p.far_width_mm,L=p.length_mm,H=p.finished_ceiling_mm??p.nominal_ceiling_mm;
+ const card=h('div'),tools=h('div',null,'office-bar'),stage=D.createElementNS(NS,'svg');
+ stage.setAttribute('viewBox','0 0 1000 680');stage.setAttribute('role','img');stage.setAttribute('aria-label','Интерактивная пространственная геометрия кабинета');stage.setAttribute('tabindex','0');stage.style.cssText='touch-action:none;cursor:grab;min-height:320px;background:#fafbf8;border-radius:9px';
+ let az=-.86,el=.62,zoom=1,cut=true,drag=null;
+ const faces=[],norm={near:[0,-1],far:[0,1],left:[-1,0],right:[1,0]};
+ const add=(pts,color,side='',kind='wall')=>{if(pts.length<3||!pts.flat().every(Number.isFinite))throw Error('Некорректная геометрия 3D');faces.push({pts,color,side,kind})};
+ const floor=p.inner_contour_mm.map(([x,y])=>[x,y,0]);add(floor,'#e1ddce','','floor');
+ const wall=(side,from,to,lo,hi,color='#e6e9e3',kind='wall')=>{if(to<=from||hi<=lo)return;const xy=t=>side==='near'?[t,0]:side==='far'?[t,L]:side==='left'?[0,t]:[A+(B-A)*t/L,t];add([[...xy(from),lo],[...xy(to),lo],[...xy(to),hi],[...xy(from),hi]],color,side,kind)};
+ const opening=(side,width,a,b,z0,z1)=>{wall(side,0,a,0,H);wall(side,b,width,0,H);wall(side,a,b,0,z0);wall(side,a,b,z1,H)};
+ const da=e.inner_door_edges_plan_x_mm,dh=e.actual_height_mm??e.archived_inner_face_height_mm;
+ opening('near',A,da[0],da[1],0,dh);wall('near',e.outer_trim_edges_plan_x_mm[0],da[0],0,dh,'#c7af94','trim');wall('near',da[1],e.outer_trim_edges_plan_x_mm[1],0,dh,'#c7af94','trim');
+ const [na,nb]=w.display_only_niche_edges_mm,[fa,fb]=w.display_only_frame_edges_mm,z0=w.archive_sill_z_mm,z1=w.archive_head_z_mm,fy=L+w.inner_wall_to_frame_mm;
+ opening('far',B,na,nb,z0,z1);
+ add([[na,L,z0],[fa,fy,z0],[fa,fy,z1],[na,L,z1]],'#e0ddd4','far','conditional');
+ add([[nb,L,z0],[fb,fy,z0],[fb,fy,z1],[nb,L,z1]],'#e0ddd4','far','conditional');
+ add([[na,L,z1],[nb,L,z1],[fb,fy,z1],[fa,fy,z1]],'#e0ddd4','far','conditional');
+ add([[fa,fy,z0],[fb,fy,z0],[fb,fy,z1],[fa,fy,z1]],'#b9d9e7','far','glass');
+ add([[w.sill_edges_mm[0],L-w.sill_projection_mm,z0],[w.sill_edges_mm[1],L-w.sill_projection_mm,z0],[w.sill_edges_mm[1],fy,z0],[w.sill_edges_mm[0],fy,z0]],'#f8faf6','far','conditional');
+ const [sa,sb]=s.provisional_edges_plan_y_mm,sz0=s.archive_sill_z_mm,sz1=s.archive_head_z_mm,sx=-s.reveal_mm;
+ opening('left',L,sa,sb,sz0,sz1);
+ add([[0,sa,sz0],[sx,sa,sz0],[sx,sa,sz1],[0,sa,sz1]],'#e0ddd4','left','conditional');
+ add([[0,sb,sz0],[sx,sb,sz0],[sx,sb,sz1],[0,sb,sz1]],'#e0ddd4','left','conditional');
+ add([[0,sa,sz1],[0,sb,sz1],[sx,sb,sz1],[sx,sa,sz1]],'#e0ddd4','left','conditional');
+ add([[sx,sa,sz0],[sx,sb,sz0],[sx,sb,sz1],[sx,sa,sz1]],'#b9d9e7','left','glass');
+ wall('right',0,L,0,H);
+ // Never invent a pipe axis depth, vertical run, wall thickness or furniture size.
+ function draw(){
+  stage.replaceChildren();const ca=Math.cos(az),sa=Math.sin(az),ce=Math.cos(el),se=Math.sin(el);
+  const project=([x,y,z])=>{x-=A/2;y-=L/2;z-=H/2;const d=x*ca+y*sa;return [-x*sa+y*ca,d*se-z*ce,d*ce+z*se]};
+  const allPoints=faces.flatMap(f=>f.pts.map(project)),xs=allPoints.map(v=>v[0]),ys=allPoints.map(v=>v[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+  const scale=Math.min(860/(maxX-minX||1),560/(maxY-minY||1))*zoom,cx=(minX+maxX)/2,cy=(minY+maxY)/2;
+  const visible=faces.filter(f=>!cut||!norm[f.side]||norm[f.side][0]*ca+norm[f.side][1]*sa<=.05).map(f=>({...f,q:f.pts.map(project)})).sort((a,b)=>a.q.reduce((t,v)=>t+v[2],0)/a.q.length-b.q.reduce((t,v)=>t+v[2],0)/b.q.length);
+  for(const f of visible){const poly=D.createElementNS(NS,'polygon');poly.setAttribute('points',f.q.map(q=>[500+(q[0]-cx)*scale,340+(q[1]-cy)*scale].join(',')).join(' '));poly.setAttribute('fill',f.color);poly.setAttribute('stroke',f.kind==='glass'?'#61788c':f.kind==='conditional'?'#b26b27':'#53665b');poly.setAttribute('stroke-width',f.kind==='floor'?'1.8':'1.2');poly.setAttribute('stroke-linejoin','round');if(f.kind==='conditional'||f.kind==='glass')poly.setAttribute('stroke-dasharray','5 3');stage.append(poly)}
+  if(dimensions){const label=D.createElementNS(NS,'text');label.setAttribute('x','20');label.setAttribute('y','32');label.setAttribute('fill','#175c46');label.setAttribute('font-size','17');label.textContent='У входа '+A+' · у окна '+B+' · длина '+L+' (SKP) · мм';stage.append(label)}
+ }
+ const reset=()=>{az=-.86;el=.62;zoom=1;cut=true;cutbox.checked=true;draw()};
+ const cutbox=h('input');cutbox.type='checkbox';cutbox.checked=true;cutbox.onchange=()=>{cut=cutbox.checked;draw()};const label=h('label');label.append(cutbox,D.createTextNode('Разрез · скрывать ближние стены'));
+ tools.append(b('Исходный ракурс',reset),b('Сверху',()=>{el=Math.PI/2-.001;draw()}),b('↶',()=>{az-=Math.PI/4;draw()}),b('↷',()=>{az+=Math.PI/4;draw()}),b('−',()=>{zoom=Math.max(.6,zoom/1.2);draw()}),b('+',()=>{zoom=Math.min(2.5,zoom*1.2);draw()}),label);
+ stage.addEventListener('pointerdown',ev=>{drag=[ev.clientX,ev.clientY];stage.setPointerCapture?.(ev.pointerId);stage.style.cursor='grabbing'});
+ stage.addEventListener('pointermove',ev=>{if(!drag)return;az+=(ev.clientX-drag[0])*.009;el=Math.max(.05,Math.min(Math.PI/2-.001,el+(ev.clientY-drag[1])*.007));drag=[ev.clientX,ev.clientY];draw()});
+ for(const name of ['pointerup','pointercancel','lostpointercapture'])stage.addEventListener(name,()=>{drag=null;stage.style.cursor='grab'});
+ stage.addEventListener('wheel',ev=>{ev.preventDefault();zoom=Math.max(.6,Math.min(2.5,zoom*Math.exp(-ev.deltaY*.001)));draw()},{passive:false});
+ stage.addEventListener('keydown',ev=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(ev.key))return;ev.preventDefault();if(ev.key==='ArrowLeft')az-=.15;if(ev.key==='ArrowRight')az+=.15;if(ev.key==='ArrowUp')el=Math.min(Math.PI/2-.001,el+.1);if(ev.key==='ArrowDown')el=Math.max(.05,el-.1);draw()});
+ card.append(tools,stage,h('p','Пространственная модель из той же базы, что и 2D-листы. Вращение мышью или пальцем, масштаб колесом. Высоты и длина — архив / номинал; толщины стен не заданы. Трубы без глубины и высоты, мебель без точных обмеров намеренно не смоделированы. Это рабочая геометрия, не фотореалистичный SketchUp.'));
+ draw();return card;
+}
 function sheet(id,g){const p=g.plan,e=g.entrance,w=g.end_window,s=g.side_window,r=g.pipes,H=p.nominal_ceiling_mm,L=p.length_mm,A=p.near_width_mm,B=p.far_width_mm,ew=w.display_only_niche_edges_mm,fw=w.display_only_frame_edges_mm,sy=s.provisional_edges_plan_y_mm;
  const card=h('article',null,'office-sheet');card.append(h('h3',titles.find(t=>t[0]===id)[1]));let c;
+ if(id==='model'){card.append(measuredModel(g));return card;}
  const W='Обмер',S='SKP / архив',U='Не измерено',P='Расчёт / условно';
  const add=(rows,notice)=>{if(c)card.append(c.svg);if(rows?.length)card.append(table(rows));if(notice)card.append(h('p',notice));return card};
  const frame=(C,a,b,lo,hi,n)=>{C.rect(a,H-hi,b-a,hi-lo,COLORS.glass,COLORS.archive,'5 3');for(let i=1;i<n;i++)C.line(a+(b-a)*i/n,H-hi,a+(b-a)*i/n,H-lo,COLORS.archive,'5 3')};
@@ -48,12 +99,12 @@ function sheet(id,g){const p=g.plan,e=g.entrance,w=g.end_window,s=g.side_window,
   c.rect(w.sill_edges_mm[0],0,w.sill_length_mm,w.sill_projection_mm,'#e1e9e9',COLORS.measured);
   c.poly([[ew[0],0],[fw[0],-w.inner_wall_to_frame_mm],[fw[1],-w.inner_wall_to_frame_mm],[ew[1],0]],COLORS.glass,COLORS.unknown,'5 3');
   c.rect(-s.reveal_mm,L-sy[1],s.reveal_mm,sy[1]-sy[0],COLORS.glass,COLORS.archive,'5 3');
-  for(const x of r.axis_x_mm)c.circle(x,-100,r.diameter_mm/2,'#bfc4c1',COLORS.unknown);
+  if(n(r.axis_y_mm))for(const x of r.axis_x_mm)c.circle(x,L-r.axis_y_mm,r.diameter_mm/2,'#bfc4c1',COLORS.unknown);
   c.text(B/2,L*.48,'Кабинет',COLORS.ink,'middle',110);c.text(B/2,L*.48+150,'Рабочий контур · ≈'+p.area_m2.toFixed(2)+' м²',COLORS.unknown,'middle',70);
   c.dim([0,0],[B,0],-700);c.dim([0,L],[A,L],550);c.dim([0,0],[0,L],-650,true,'archive');c.dim([0,L-sy[1]],[0,L-sy[0]],-380,true,'archive');
   c.dim([w.sill_edges_mm[0],0],[w.sill_edges_mm[1],0],-430);
   if(furniture&&window.twinGeometry?.data?.photo_layer){const raw=window.twinGeometry.data;const a=raw.engineering.room_geometry['4'].bounds;for(const o of raw.photo_layer.objects.filter(o=>o.room===4)){const [lo,hi]=o.preview_bounds;if(o.id===1009)continue;const x=lo[0]-a[0],y=L-(hi[1]-a[1]);c.rect(x,y,hi[0]-lo[0],hi[1]-lo[1],'#dedbd0',COLORS.unknown,'5 4');c.text(x+(hi[0]-lo[0])/2,y+80,o.name.split(' ').slice(0,2).join(' '),COLORS.unknown,'middle',55)}}
-  return add([['Дверная стена',A,W],['Торцевая стена',B,W],['Длина',L,S],['Площадь',p.area_m2.toFixed(3)+' м²',P]],'Контур условно совмещён по левой стене. Толщины стен, точная прямоугольность и осевой отступ труб не установлены; трубы на плане условны.');
+  return add([['Дверная стена',A,W],['Торцевая стена',B,W],['Длина',L,S],['Площадь',p.area_m2.toFixed(3)+' м²',P]],'Контур условно совмещён по левой стене. Толщины стен, точная прямоугольность и осевой отступ труб не установлены; трубы показаны только на отдельном узле.');
  }
  if(['end','entrance','side','right'].includes(id)){
   const width=id==='end'?B:id==='entrance'?A:L;
@@ -61,7 +112,7 @@ function sheet(id,g){const p=g.plan,e=g.entrance,w=g.end_window,s=g.side_window,
   if(id==='end'){
    frame(c,fw[0],fw[1],w.archive_sill_z_mm,w.archive_head_z_mm,3);
    c.rect(w.sill_edges_mm[0],H-w.archive_sill_z_mm-15,w.sill_length_mm,30,'white',COLORS.measured);
-   for(const x of r.axis_x_mm)c.rect(x-r.diameter_mm/2,0,r.diameter_mm,H,'#bfc4c1',COLORS.unknown,'4 3');
+   if(Array.isArray(r.z_extent_mm)&&r.z_extent_mm.length===2)for(const x of r.axis_x_mm)c.rect(x-r.diameter_mm/2,H-r.z_extent_mm[1],r.diameter_mm,r.z_extent_mm[1]-r.z_extent_mm[0],'#bfc4c1',COLORS.unknown,'4 3');
    c.dim([0,H],[w.sill_edges_mm[0],H],260);c.dim([w.sill_edges_mm[0],H],[w.sill_edges_mm[1],H],260);c.dim([w.sill_edges_mm[1],H],[B,H],260);c.dim([fw[0],0],[fw[1],0],-240,false,'measured',String(w.frame_width_mm));c.dim([B,H-w.archive_sill_z_mm],[B,H],400,true,'archive','≈ '+w.archive_sill_z_mm);
    return add([['Оконный блок',w.frame_width_mm,W],['Ниша у стены',w.wall_plane_niche_width_mm,W],['Подоконник',w.sill_length_mm,W],['Глубина откоса',w.inner_wall_to_frame_mm,W],['Высота подоконника',w.archive_sill_z_mm,S],['Верх проёма',w.archive_head_z_mm,S],['Радиатор / точная высота труб',null,U]],'Высоты, вертикальные деления блока и положения по центру ниши показаны условно. Трубы: горизонтальные привязки по обмерам при трактовке просветов между краями.');
   }
@@ -99,25 +150,25 @@ function sheet(id,g){const p=g.plan,e=g.entrance,w=g.end_window,s=g.side_window,
 }
 function render(){
  if(!work)return;work.replaceChildren();const root=h('div',null,'office-ui');root.append(h('h2','Кабинет · рабочий чертёж'),h('div','Обмеры имеют приоритет. Неподтверждённые параметры не считаются точными.','office-notice'));work.append(root);
- const importBtn=b('Импорт базы кабинета',()=>input.click()),input=h('input');input.type='file';input.accept='.json,application/json';input.hidden=true;
- input.onchange=async()=>{try{const file=input.files[0];if(!file||file.size>1000000)throw Error('Неверный файл');const g=validate(JSON.parse(await file.text()));if(parent.homeTwinOfficeStore)await parent.homeTwinOfficeStore.save(g);geometry=g;render()}catch(err){alert('База не импортирована: '+err.message)}};
- const bar=h('div',null,'office-bar');bar.append(importBtn,input,b('К плану квартиры',()=>window.twinNavigate('plan')));root.append(bar);
- if(!geometry){root.append(h('p','Актуальная база пока не загружена на этом устройстве. Импортируйте готовый JSON из приватного репозитория. Данные не отправляются на сервер.'));const link=h('a','Получить базу в приватном репозитории');link.href='https://github.com/nkuchenov-hash/home-control/blob/main/visualization/office-working-geometry.json';link.target='_blank';link.rel='noopener';root.append(link);return}
+ const bar=h('div',null,'office-bar');bar.append(b('План квартиры · архив',()=>window.twinNavigate('plan')),b('3D всей квартиры · архив',()=>{window.twinPendingRoom=null;window.twinNavigate('three')}));root.append(bar);
+ if(!geometry){root.append(h('p','Актуальная зашифрованная база не загрузилась. Перезагрузите страницу.'));return}
+ root.append(h('p','Ревизия: '+geometry.revision+' · база автоматически загружена после входа.'));
  for(const [id,title] of titles){const el=b(title,()=>{active=id;all=false;render()});el.classList.toggle('active',!all&&active===id);bar.append(el)}
  const toggle=(label,val,cb)=>{const l=h('label'),i=h('input');i.type='checkbox';i.checked=val;i.onchange=()=>{cb(i.checked);render()};l.append(i,D.createTextNode(label));return l};
  bar.append(toggle('Размеры',dimensions,x=>dimensions=x),toggle('Мебель ≈',furniture,x=>furniture=x),toggle('Все листы',all,x=>all=x),b('Печать',()=>{all=true;render();setTimeout(()=>window.print(),100)}));
  const legend=h('div',null,'office-legend');for(const [k,t] of [['measured','Обмер'],['archive','Архив / номинал'],['unknown','Условно / неизвестно']]){const e=h('span','● '+t);e.style.color=COLORS[k];legend.append(e)}root.append(legend);
- for(const id of all?titles.map(t=>t[0]):[active])root.append(sheet(id,geometry));
+ for(const id of all?titles.filter(t=>t[0]!=='model').map(t=>t[0]):[active])root.append(sheet(id,geometry));
 }
-async function install(initial){
- if(window.homeTwinOfficeInstalled)return;window.homeTwinOfficeInstalled=true;
- if(initial)geometry=validate(initial);else if(parent.homeTwinOfficeStore)try{const g=await parent.homeTwinOfficeStore.load();if(g)geometry=validate(g)}catch(err){console.warn('Office data load',err)}
- const nav=D.getElementById('nav');const panel=D.getElementById('workspace');if(!nav||!panel||!window.twinNavigate)throw Error('Home Twin navigation unavailable');
- const btn=b('Кабинет · чертёж',()=>{window.twinNavigate('measurements');work=panel;D.querySelector('header h1').textContent='Кабинет';for(const el of nav.querySelectorAll('button[data-page]'))el.classList.remove('active');btn.classList.add('active');render()});btn.dataset.page='office';nav.insertBefore(btn,nav.querySelector('.foot'));
- const focus=D.getElementById('roomfocus');if(focus){const open=b('Детальный чертёж кабинета',()=>btn.click());focus.insertAdjacentElement('afterend',open);open.hidden=focus.value!=='4';focus.addEventListener('change',()=>{open.hidden=focus.value!=='4'})}
- const orig=window.renderTwinMeasurements;window.renderTwinMeasurements=panel=>{orig(panel);const c=h('article',null,'record');c.append(h('h3','Кабинет · актуальные обмеры'),h('p',geometry?'Рабочая база доступна.':'Требуется импорт актуальной базы.'),b('Открыть чертёж',()=>btn.click()));panel.prepend(c)};
- const tag=D.querySelector('header .pill');if(tag)tag.textContent='Рабочая модель · V12 / архив 3D';
- window.homeTwinOpenOffice=()=>btn.click();
+function install(initial){
+ if(window.homeTwinOfficeInstalled)return;
+ geometry=validate(initial);const nav=D.getElementById('nav');const panel=D.getElementById('workspace');if(!nav||!panel||!window.twinNavigate)throw Error('Home Twin navigation unavailable');
+ window.renderOfficeWorkspace=target=>{work=target;if(window.officeInitialTab){active=window.officeInitialTab;window.officeInitialTab=null;all=false}render()};
+ const open=(tab='plan')=>{window.officeInitialTab=tab;window.twinNavigate('office')};
+ window.homeTwinOpenOffice=open;
+ const focus=D.getElementById('roomfocus');if(focus){const button=b('Кабинет · актуальные обмеры',()=>open());focus.insertAdjacentElement('afterend',button);focus.addEventListener('change',()=>{if(focus.value==='4'){focus.value='';open()}})}
+ const orig=window.renderTwinMeasurements;if(typeof orig==='function')window.renderTwinMeasurements=target=>{orig(target);const c=h('article',null,'record');c.append(h('h3','Кабинет · актуальная единая база'),h('p','Рабочие чертежи и 3D построены из одной ревизии. Остальные данные SketchUp — архив.'),b('Открыть чертёж',()=>open()),b('3D по обмерам',()=>open('model')));target.prepend(c)};
+ const tag=D.querySelector('header .pill');if(tag)tag.textContent='V13 · кабинет / рабочая геометрия; квартира / архив';
+ window.homeTwinOfficeInstalled=true;
 }
 window.homeTwinInstallOffice=install;
 })();
