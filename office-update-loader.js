@@ -13,14 +13,10 @@ window.HomeOffice={
  patch(html,state){
   if(!state.d)return html;
   const replace=(a,b)=>{if(!html.includes(a))throw Error('Несовместимая версия интерфейса: '+a.slice(0,40));html=html.replace(a,b);};
-  replace("const sections=[['plan'","const sections=[['office','Кабинет · обмеры','Рабочая геометрия кабинета',[]],['plan'");
-  replace("const glyph={plan:","const glyph={office:'M3 3h18v18H3z M7 3v18 M3 9h18',plan:");
-  replace("function renderPage(){work.replaceChildren();","function renderPage(){work.replaceChildren();if(active==='office'){window.renderOfficeWorkspace(work);return;}");
-  replace("function showPlan(id){window.twinNavigate('plan');","function showPlan(id){if(Number(id)===4){window.officeInitialTab='plan';window.twinNavigate('office');return;}window.twinNavigate('plan');");
-  replace("function show3D(id){window.twinPendingRoom=id;","function show3D(id){if(Number(id)===4){window.officeInitialTab='model';window.twinNavigate('office');return;}window.twinPendingRoom=id;");
-  html=html.replace("['plan','План квартиры','План и развёртки стен'","['plan','План квартиры · архив','Исходный план SketchUp; актуальные обмеры кабинета в отдельном разделе'");
-  html=html.replace("['three','3D-модель',","['three','3D квартиры · архив',");
-  const src=new URL('office-workspace.js?v=13.1',location.href).href;
+  // Keep the existing navigation and section names. A room is a selection, not a page.
+  replace("roomsel.onchange=()=>{const r=", "roomsel.onchange=()=>{if(roomsel.value==='4'&&window.homeTwinOpenOffice){window.homeTwinOpenOffice('model');return;}const r=");
+  replace("text(svg,x,14500-y,r.name,{'font-size':r.id===5?200:225,'font-weight':600,fill:'#354857','text-anchor':'middle','pointer-events':'none',stroke:'#fff','stroke-width':40,'paint-order':'stroke'});","const label=text(svg,x,14500-y,r.name,{'font-size':r.id===5?200:225,'font-weight':600,fill:'#354857','text-anchor':'middle','pointer-events':'auto',stroke:'#fff','stroke-width':40,'paint-order':'stroke',tabindex:'0',role:'button','aria-label':'Открыть помещение: '+r.name});label.style.cursor='pointer';const openRoom=()=>{if(measuring)return;$('roomfocus').value=String(r.id);$('roomfocus').onchange()};label.addEventListener('click',openRoom);label.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();openRoom()}});");
+  const src=new URL('office-workspace.js?v=13.2',location.href).href;
   const data=JSON.stringify(state.d).replace(/</g,'\\u003c');
   const boot='<script type="application/json" id="office-working-data">'+data+'</script><script src="'+src+'"></script><script>window.homeTwinInstallOffice(JSON.parse(document.getElementById("office-working-data").textContent));</script>';
   const i=html.lastIndexOf('</body>');if(i<0)throw Error('Некорректный HTML');return html.slice(0,i)+boot+html.slice(i);

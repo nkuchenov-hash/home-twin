@@ -149,25 +149,44 @@ function sheet(id,g){const p=g.plan,e=g.entrance,w=g.end_window,s=g.side_window,
  return add([['Ширина у входа',A,W],['Ширина у окна',B,W],['Длина',L,S],['Потолок',H,'Номинал'],['Ниша торца',w.wall_plane_niche_width_mm,W],['Блок торца',w.frame_width_mm,W],['Подоконник',w.sill_length_mm,W],['Откос торца',w.inner_wall_to_frame_mm,W],['Откос сбоку',s.reveal_mm,W],['Дверь',e.inner_span_mm,W],['Толщина внешних стен',null,U],['Габариты мебели',null,U]],'Архив не заменён выдуманными значениями. Источник рабочей геометрии: '+g.revision+'.');
 }
 function render(){
- if(!work)return;work.replaceChildren();const root=h('div',null,'office-ui');root.append(h('h2','Кабинет · рабочий чертёж'),h('div','Обмеры имеют приоритет. Неподтверждённые параметры не считаются точными.','office-notice'));work.append(root);
- const bar=h('div',null,'office-bar');bar.append(b('План квартиры · архив',()=>window.twinNavigate('plan')),b('3D всей квартиры · архив',()=>{window.twinPendingRoom=null;window.twinNavigate('three')}));root.append(bar);
+ if(!work)return;work.replaceChildren();const root=h('div',null,'office-ui');root.append(h('h2','Кабинет'));work.append(root);
+ const bar=h('div',null,'office-bar');root.append(bar);if(work.id==='workspace'){const select=h('select');select.setAttribute('aria-label','Помещение');for(const opt of D.getElementById('roomfocus').options){const o=h('option',opt.textContent);o.value=opt.value;select.append(o)}select.value='4';select.onchange=()=>{window.twinPendingRoom=select.value||null;window.twinNavigate('three')};bar.append(select,b('План кабинета',()=>window.homeTwinOpenOffice('plan')))}else{bar.append(b('3D-модель',()=>window.homeTwinOpenOffice('model')))}
  if(!geometry){root.append(h('p','Актуальная зашифрованная база не загрузилась. Перезагрузите страницу.'));return}
- root.append(h('p','Ревизия: '+geometry.revision+' · база автоматически загружена после входа.'));
- for(const [id,title] of titles){const el=b(title,()=>{active=id;all=false;render()});el.classList.toggle('active',!all&&active===id);bar.append(el)}
+ const source=h('details');source.append(h('summary','Источники размеров'),h('p','Обмеры имеют приоритет. Синим обозначен SKP, охрой — условные или неизвестные параметры. Ревизия: '+geometry.revision));root.append(source);
+ for(const [id,title] of titles.filter(t=>work.id==='workspace'?t[0]==='model':t[0]!=='model')){const el=b(title,()=>{active=id;all=false;render()});el.classList.toggle('active',!all&&active===id);bar.append(el)}
  const toggle=(label,val,cb)=>{const l=h('label'),i=h('input');i.type='checkbox';i.checked=val;i.onchange=()=>{cb(i.checked);render()};l.append(i,D.createTextNode(label));return l};
- bar.append(toggle('Размеры',dimensions,x=>dimensions=x),toggle('Мебель ≈',furniture,x=>furniture=x),toggle('Все листы',all,x=>all=x),b('Печать',()=>{all=true;render();setTimeout(()=>window.print(),100)}));
+ bar.append(toggle('Размеры',dimensions,x=>dimensions=x));if(work.id!=='workspace')bar.append(toggle('Мебель ≈',furniture,x=>furniture=x),toggle('Все листы',all,x=>all=x),b('Печать',()=>{all=true;render();setTimeout(()=>window.print(),100)}));
  const legend=h('div',null,'office-legend');for(const [k,t] of [['measured','Обмер'],['archive','Архив / номинал'],['unknown','Условно / неизвестно']]){const e=h('span','● '+t);e.style.color=COLORS[k];legend.append(e)}root.append(legend);
  for(const id of all?titles.filter(t=>t[0]!=='model').map(t=>t[0]):[active])root.append(sheet(id,geometry));
 }
 function install(initial){
  if(window.homeTwinOfficeInstalled)return;
- geometry=validate(initial);const nav=D.getElementById('nav');const panel=D.getElementById('workspace');if(!nav||!panel||!window.twinNavigate)throw Error('Home Twin navigation unavailable');
- window.renderOfficeWorkspace=target=>{work=target;if(window.officeInitialTab){active=window.officeInitialTab;window.officeInitialTab=null;all=false}render()};
- const open=(tab='plan')=>{window.officeInitialTab=tab;window.twinNavigate('office')};
+ geometry=validate(initial);const nav=D.getElementById('nav'),panel=D.getElementById('workspace'),focus=D.getElementById('roomfocus'),main=D.querySelector('main');
+ if(!nav||!panel||!focus||!main||!window.twinNavigate)throw Error('Home Twin navigation unavailable');
+ const section=main.querySelector('section'),mount=h('div');mount.id='room-drawing';mount.hidden=true;section.append(mount);
+ const integrationStyle=h('style');integrationStyle.textContent='main.room-drawing-active{grid-template-columns:minmax(0,1fr)!important}main.room-drawing-active>aside,main.room-drawing-active>section>:not(.tools):not(#room-drawing){display:none!important}main.room-drawing-active .tools>:not(#roomfocus):not(#reset){display:none!important}#room-drawing[hidden]{display:none!important}#room-drawing .office-ui{padding:0}#workspace.room-model-active{overflow:auto;display:block!important}#workspace.room-model-active[hidden]{display:none!important}@media print{body:has(main.room-drawing-active:not([hidden]))>main{display:block!important;grid-column:auto!important}body:has(main.room-drawing-active:not([hidden]))>#workspace{display:none!important}main.room-drawing-active>section{padding:0}main.room-drawing-active .tools{display:none!important}}';D.head.append(integrationStyle);
+ const oldFocus=focus.onchange;
+ focus.onchange=function(ev){
+  const isOffice=focus.value==='4';
+  main.classList.toggle('room-drawing-active',isOffice);mount.hidden=!isOffice;
+  if(isOffice){work=mount;active=window.officeInitialTab||'plan';window.officeInitialTab=null;all=false;render();return}
+  mount.replaceChildren();if(typeof oldFocus==='function')oldFocus.call(focus,ev);
+ };
+ const original3D=window.renderTwin3D;
+ window.renderTwin3D=function(target){
+  if(Number(window.twinPendingRoom)===4){
+   window.twinPendingRoom=null;target.classList.add('room-model-active');work=target;active='model';all=false;render();return;
+  }
+  target.classList.remove('room-model-active');return original3D(target);
+ };
+ const open=(tab='plan')=>{
+  if(tab==='model'){window.twinPendingRoom=4;window.twinNavigate('three');return}
+  window.twinNavigate('plan');focus.value='4';window.officeInitialTab=tab;focus.onchange();
+ };
  window.homeTwinOpenOffice=open;
- const focus=D.getElementById('roomfocus');if(focus){const button=b('Кабинет · актуальные обмеры',()=>open());focus.insertAdjacentElement('afterend',button);focus.addEventListener('change',()=>{if(focus.value==='4'){focus.value='';open()}})}
- const orig=window.renderTwinMeasurements;if(typeof orig==='function')window.renderTwinMeasurements=target=>{orig(target);const c=h('article',null,'record');c.append(h('h3','Кабинет · актуальная единая база'),h('p','Рабочие чертежи и 3D построены из одной ревизии. Остальные данные SketchUp — архив.'),b('Открыть чертёж',()=>open()),b('3D по обмерам',()=>open('model')));target.prepend(c)};
- const tag=D.querySelector('header .pill');if(tag)tag.textContent='V13 · кабинет / рабочая геометрия; квартира / архив';
+ // Existing room passport and 3D navigation use the same selectors.
+ const orig=window.renderTwinMeasurements;if(typeof orig==='function')window.renderTwinMeasurements=target=>{orig(target);const c=h('article',null,'record');c.append(h('h3','Кабинет'),h('p','Актуальная база обмеров'),b('План и развёртки',()=>open()),b('3D-модель',()=>open('model')));target.prepend(c)};
+ const tag=D.querySelector('header .pill');if(tag)tag.textContent='Рабочая модель';
  window.homeTwinOfficeInstalled=true;
 }
 window.homeTwinInstallOffice=install;
