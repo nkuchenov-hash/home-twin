@@ -46,7 +46,7 @@ function compile(D,g){
    x=mix(mix(basic,dn,clamp((near+350-y)/350,0,1)),en,clamp((y-far+500)/500,0,1));
   }
   if(ox>=oldSidePlane-2&&ox<=x0+100&&oy>=near&&oy<=far)y=mix(y,interpolate(oy,[near,oldS0,oldS1,far],[near,s0,s1,far]),clamp((x0+100-ox)/100,0,1));
-  if(ox>=oldSidePlane-2&&ox<=outerRight&&oy>=far&&oy<=oldEndPlane+150)y+=extension*clamp((oy-far)/oldDepth,0,1)*(ox<=oldRight?1:clamp((outerRight-ox)/(outerRight-oldRight),0,1));
+  // The archived external facade is not moved to an unmeasured plane. Measured reveal/frame geometry is represented separately, with the exterior reference explicitly unverified.
   if(eq(ox,oldRight,.15)&&eq(oy,near,30))y=near;
   if(eq(ox,oldRight,.15)&&eq(oy,far,30))y=far;
   return [x,y,...q.slice(2)];
@@ -58,7 +58,7 @@ function compile(D,g){
  const world={room_id:g.room_id,revision:g.revision,anchor:[x0,near,z],contour,area_m2:area(contour)/1e6,near_width_mm:A,far_width_mm:B,length_mm:L,height_mm:H,
   end:{niche:[n0,n1],frame:[f0,f1],frame_y:frameY,sill:[x0+w.sill_edges_mm[0],x0+w.sill_edges_mm[1]],sill_front_y:far-w.sill_projection_mm,sill_z:z+w.archive_sill_z_mm,head_z:z+w.archive_head_z_mm},
   side:{opening:[s0,s1],frame_x:frameX,sill_z:z+s.archive_sill_z_mm,head_z:z+s.archive_head_z_mm},door:{inner:[d0,d1],outer:[t0,t1],height_mm:e.actual_height_mm??e.archived_inner_face_height_mm},
-  pipe_axis_x:pi.axis_x_mm.map(x=>x+x0),status:'working_conditional_anchor',unresolved:{exterior_wall_thickness:true,frame_plane_niche_width:true,finished_ceiling:p.finished_ceiling_mm==null,door_structural_opening:true,pipe_axis_depth:pi.axis_y_mm==null,pipe_height:pi.z_extent_mm==null,facade_extension_from_archive_mm:extension}};
+  pipe_axis_x:pi.axis_x_mm.map(x=>x+x0),status:'working_conditional_anchor',unresolved:{exterior_wall_thickness:true,frame_plane_niche_width:true,finished_ceiling:p.finished_ceiling_mm==null,door_structural_opening:true,pipe_axis_depth:pi.axis_y_mm==null,pipe_height:pi.z_extent_mm==null,facade_extension_from_archive_mm:extension,exterior_reference_status:'archive_not_field_verified'}};
  assert(eq(world.area_m2,p.area_m2,.00001),'площадь');
  const surfaces=[],features=[],segments=[],C={wall:[235,235,229,255],glass:[178,209,221,255],trim:[202,184,158,255],sill:[241,241,234,255],floor:[166,133,98,255]};
  const add=(pts,kind,side='',status='working_conditional')=>{assert(pts.flat().every(Number.isFinite),'некорректная грань');surfaces.push({pts,color:C[kind]??C.wall,kind,side,status})};
