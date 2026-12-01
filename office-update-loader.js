@@ -1,24 +1,52 @@
-/* Home Twin V13. Loads authenticated geometry with the existing unlock key. No private values or credentials. */
+/* Home Twin: unlock source and survey, then build ONE canonical working apartment model. */
 window.HomeOffice={
  async load(key,entry){
   try{
-   const r=await fetch(new URL('office-v2.enc.json',location.href),{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
-   const p=await r.json();if(p.version!==2||typeof p.iv!=='string'||typeof p.body!=='string'||p.body.length>200000)throw Error('Неверный формат ревизии');
+   const [r,script]=await Promise.all([fetch(new URL('office-v2.enc.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=14',location.href),{cache:'no-store'})]);
+   if(!r.ok||!script.ok)throw Error('Не загружены данные рабочей модели');
+   const p=await r.json();if(p.version!==2||typeof p.iv!=='string'||typeof p.body!=='string'||p.body.length>200000)throw Error('Неверный формат обмеров');
    const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
    const d=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(p.iv)},key,bytes(p.body))));
-   if(d.schema!==1||d.room_id!==4||d.unit!=='mm'||!d.plan||!d.entrance||!d.end_window||!d.side_window||!d.pipes)throw Error('Неверная схема базы');
-   return {d,activated:true,error:''};
-  }catch(e){return {d:null,activated:false,error:'Актуальная база кабинета не подключена: '+e.message};}
+   if(d.schema!==1||!d.room_id||d.unit!=='mm'||!d.plan||!d.entrance||!d.end_window||!d.side_window||!d.pipes)throw Error('Неверная схема обмеров');
+   return {d,engine:await script.text(),error:''};
+  }catch(e){return {d:null,error:'Рабочая база не загружена: '+e.message};}
  },
  patch(html,state){
-  if(!state.d)return html;
-  const replace=(a,b)=>{if(!html.includes(a))throw Error('Несовместимая версия интерфейса: '+a.slice(0,40));html=html.replace(a,b);};
-  // Keep the existing navigation and section names. A room is a selection, not a page.
-  replace("roomsel.onchange=()=>{const r=", "roomsel.onchange=()=>{if(roomsel.value==='4'&&window.homeTwinOpenOffice){window.homeTwinOpenOffice('model');return;}const r=");
-  replace("text(svg,x,14500-y,r.name,{'font-size':r.id===5?200:225,'font-weight':600,fill:'#354857','text-anchor':'middle','pointer-events':'none',stroke:'#fff','stroke-width':40,'paint-order':'stroke'});","const label=text(svg,x,14500-y,r.name,{'font-size':r.id===5?200:225,'font-weight':600,fill:'#354857','text-anchor':'middle','pointer-events':'auto',stroke:'#fff','stroke-width':40,'paint-order':'stroke',tabindex:'0',role:'button','aria-label':'Открыть помещение: '+r.name});label.style.cursor='pointer';const openRoom=()=>{if(measuring)return;$('roomfocus').value=String(r.id);$('roomfocus').onchange()};label.addEventListener('click',openRoom);label.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();openRoom()}});");
-  const src=new URL('office-workspace.js?v=13.2',location.href).href;
+  if(!state.d||!state.engine)throw Error('WORKING: '+(state.error||'Нет рабочей базы'));
+  const replace=(a,b)=>{if(!html.includes(a))throw Error('WORKING: Несовместимый источник: '+a.slice(0,60));html=html.replace(a,b);};
+  const cut=(a,b,next)=>{const i=html.indexOf(a),j=html.indexOf(b,i);if(i<0||j<0)throw Error('WORKING: Несовместимый источник');html=html.slice(0,i)+next+html.slice(j);};
+  // Canonical data is compiled before the initial apartment plan or any other view.
   const data=JSON.stringify(state.d).replace(/</g,'\\u003c');
-  const boot='<script type="application/json" id="office-working-data">'+data+'</script><script src="'+src+'"></script><script>window.homeTwinInstallOffice(JSON.parse(document.getElementById("office-working-data").textContent));</script>';
-  const i=html.lastIndexOf('</body>');if(i<0)throw Error('Некорректный HTML');return html.slice(0,i)+boot+html.slice(i);
+  const boot='<script type="application/json" id="survey-data">'+data+'</script><script>'+state.engine.replace(/<\/script/gi,'<\\/script')+'</script>';
+  replace("<script>\nconst D=JSON.parse(document.getElementById('data').textContent)",boot+"<script>\nconst D=JSON.parse(document.getElementById('data').textContent)");
+  cut('const R=D.measurement_revision, rawWorking=D.models[1]','\nlet i=1,selected=null','window.twinGeometry=window.HomeTwinWorking.compile(D,JSON.parse(document.getElementById("survey-data").textContent));');
+  // No room-specific page, route, alternate plan or alternate 3D renderer.
+  replace("text(svg,x,14500-y,r.name,{'font-size':r.id===5?200:225,'font-weight':600,fill:'#354857','text-anchor':'middle','pointer-events':'none',stroke:'#fff','stroke-width':40,'paint-order':'stroke'});","const label=text(svg,x,14500-y,r.name,{'font-size':r.id===5?200:225,'font-weight':600,fill:'#354857','text-anchor':'middle','pointer-events':'auto',stroke:'#fff','stroke-width':40,'paint-order':'stroke',tabindex:'0',role:'button','aria-label':'Приблизить помещение: '+r.name});label.style.cursor='pointer';const openRoom=()=>{if(measuring)return;$('roomfocus').value=String(r.id);$('roomfocus').onchange()};label.addEventListener('click',openRoom);label.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();openRoom()}});");
+  replace("const a=w.rings[0];const x=a.map(p=>p[0])","if(w.frame_line){line(g,...w.frame_line,{stroke:'#476f85','stroke-width':1.8});continue}const a=w.rings[0];const x=a.map(p=>p[0])");
+  replace("for(const o of E.objects){if($('photoobjects').checked","for(const f of D.working.plan_features){if(f.kind==='sill')el('polygon',{points:f.points.map(q=>q.join(',')).join(' '),fill:'#edf2e8',stroke:'#496451','stroke-width':1,'vector-effect':'non-scaling-stroke'},g);else line(g,...f.points,{stroke:'#8c735a','stroke-width':2.8});}for(const o of E.objects){if($('photoobjects').checked");
+  replace("function roomDimensions(){if(i!==1||!$('dims').checked||!$('roomfocus').value)return;","function roomDimensions(){if(i!==1||!$('dims').checked||!$('roomfocus').value||D.room_measurements[$('roomfocus').value])return;");
+  replace("Math.round(w.width),{'font-size':145","w.label??Math.round(w.width),{'font-size':145");
+  replace("if(($('dims').checked&&!$('roomfocus').value)||selectedDim!=null){for(const d of m.dims){if(!d.a||!d.b)continue;","if($('dims').checked||selectedDim!=null){for(const d of m.dims){if(!d.a||!d.b)continue;if($('roomfocus').value&&selectedDim!==d.id&&d.room_id!==Number($('roomfocus').value))continue;");
+  replace("off=[-dy/l*135,dx/l*135]","off=[-dy/l*(d.offset_mm??135),dx/l*(d.offset_mm??135)]");
+  replace("Math.round(d.length_mm),{'font-size':on?220:150,fill:on?'#b65b25':'#343c42'","(d.source_status==='owner_approximate'?'≈ ':'')+Math.round(d.length_mm),{'font-size':on?220:150,fill:on?'#b65b25':d.source_status==='measured'?'#235c43':'#343c42'");
+  cut("const mr=$('measurement-status');mr.replaceChildren();","$('vertices').textContent","const mr=$('measurement-status');mr.replaceChildren();const strong=document.createElement('b');strong.textContent=i===1?'Единая рабочая модель':'Архив SKP';mr.append(strong,document.createElement('br'),document.createTextNode(i===1?'План, развёртки и 3D используют одну ревизию. Зелёные размеры — обмеры; остальные источники указаны в ведомости.':'Архивные координаты, без новых уточнений.'));");
+  replace("rg.area_m2.toFixed(2)+' м² (SKP)'","rg.area_m2.toFixed(2)+' м² '+(rg.source_status?'(расчёт)':'(SKP)')");
+  replace("['Площадь по SKP',g?g.area_m2.toFixed(2)+' м²'","['Площадь',g?g.area_m2.toFixed(2)+' м² · '+(g.source_status?'расчёт по рабочей геометрии':'SKP')");
+  replace("<p id=\"notice\">Выберите тёмную линию на плане.</p>","<p id=\"notice\">Выберите тёмную линию на плане.</p><div id=\"wall-measurements\" style=\"font-size:12px\"></div>");
+  replace("function renderElevation(){const p=$('elev');p.replaceChildren();","function renderElevation(){const p=$('elev');p.replaceChildren();const detail=$('wall-measurements');detail.replaceChildren();");
+  replace("+' · по рабочей модели';if($('elevdialog').open)showLargeElev()}","+' · по рабочей модели';const rows=i===1?D.working.face_measurements[E.face_to_wall[String(selected)]]:null;if(rows){for(const [name,value,source] of rows){const div=document.createElement('div');div.style.cssText='display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid #e6e9e3';const a=document.createElement('span'),b=document.createElement('span');a.textContent=name;b.textContent=(value==null?'—':value+' мм')+' · '+source;div.append(a,b);detail.append(div)}}if($('elevdialog').open)showLargeElev()}");
+  replace("$('elevnote').textContent=$('notice').textContent}","$('elevnote').textContent=$('notice').textContent;const details=$('wall-measurements').cloneNode(true);details.removeAttribute('id');$('elevlarge').append(details)}");
+  // Use the canonical surfaces in the SAME WebGL scene as every other room.
+  replace("const batches=[];for(const [id,chunks] of groups){let opaque=0","const batches=[];for(const [id,chunks] of groups){if(geom.skipObjects.has(id))continue;let opaque=0");
+  replace("for(let k=0;k<z.nt;k++){const rgba=new Uint8Array(decompressed,z.co+k*4,4)","for(let k=0;k<z.nt;k++){if(id===0){const points=[];for(let j=0;j<3;j++){const vi=v.getUint32(z.to+k*12+j*4,true);if(vi>=z.nv)throw Error('Индекс вершины');const pos=z.vo+vi*12;points.push([v.getInt32(pos,true)/10,v.getInt32(pos+4,true)/10,v.getInt32(pos+8,true)/10])}if(geom.dropTriangle(points))continue;}const rgba=new Uint8Array(decompressed,z.co+k*4,4)");
+  replace("for(const [data,n,t] of [[opa,opaque,false],[tra,transparent,true]])if(n)","for(const [data,n,t] of [[opa,oi/12,false],[tra,ti/12,true]])if(n)");
+  replace("const ph=geom.data.photo_layer;const visualFloors=","const canonicalTriangles=[];for(const face of geom.data.working.surfaces)for(let k=1;k+1<face.pts.length;k++)for(const p of [face.pts[0],face.pts[k],face.pts[k+1]])canonicalTriangles.push({p,c:face.color});if(canonicalTriangles.length){const arr=new ArrayBuffer(canonicalTriangles.length*16),f=new Float32Array(arr),b=new Uint8Array(arr);canonicalTriangles.forEach((v,k)=>{f.set(v.p,k*4);b.set(v.c,k*16+12)});const buf=gl.createBuffer();buffers.push(buf);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,arr,gl.STATIC_DRAW);batches.push({id:0,buf,n:canonicalTriangles.length,t:false,canonical:true})}const ph=geom.data.photo_layer;const visualFloors=");
+  replace("for(const o of meta.objects)sel.append(new Option(o.name.slice(0,100),String(o.id)))","for(const o of meta.objects)if(!geom.skipObjects.has(o.id))sel.append(new Option(o.name.slice(0,100),String(o.id)))");
+  replace("const mn=meta.bounds[0],mx=meta.bounds[1],mid=mn.map((x,j)=>(x+mx[j])/2)","const canonicalPoints=geom.data.working.surfaces.flatMap(f=>f.pts),mn=meta.bounds[0].map((x,j)=>Math.min(x,...canonicalPoints.map(p=>p[j]))),mx=meta.bounds[1].map((x,j)=>Math.max(x,...canonicalPoints.map(p=>p[j]))),mid=mn.map((x,j)=>(x+mx[j])/2)");
+  replace("roomBounds=g?g.bounds.map((v,j)=>v+(j<2?-180:180))","roomBounds=g?(g.display_bounds||g.bounds).map((v,j)=>v+(j<2?-180:180))");
+  // One measurements register for the entire apartment; no independent room database.
+  cut("window.renderTwinMeasurements=work=>{",";new ResizeObserver(()=>{if(!document.querySelector('main').hidden)setview()}","window.renderTwinMeasurements=work=>{work.replaceChildren();work.append(h('h2','Обмеры'),h('p','Единая рабочая база квартиры. Новые обмеры пересчитывают все связанные виды.','desc'));for(const [id,rec] of Object.entries(D.room_measurements)){const room=rooms.find(r=>String(r.id)===id),g=E.room_geometry[id],c=h('article',null,'record');c.append(h('h3',room?.name||'Помещение'),h('p','Площадь: '+g.area_m2.toFixed(3)+' м² · расчёт по рабочему контуру'),btn('На плане',()=>showPlan(Number(id)),'primary'));for(const [group,rows] of Object.entries(D.working.face_measurements)){const wall=E.wallgroups[group];if(String(wall.room_id)!==id)continue;const heading=({near:'Стена входа',far:'Торцевая стена',left:'Левая стена',right:'Правая стена'})[wall.side];c.append(h('h3',heading));for(const [name,value,source] of rows)c.append(h('p',name+': '+(value==null?'не измерено':value+' мм')+' · '+source))}const unresolved=D.working.rooms[id].unresolved;if(unresolved.facade_extension_from_archive_mm>0)c.append(h('p','Граница фасада условная: глубина по обмеру больше архивного сечения. Толщина стены не установлена.','desc'));work.append(c)}const list=h('div',null,'records');for(const d of D.models[1].dims){const c=h('article',null,'record');c.append(h('small',d.label||'Размерная аннотация SKP · '+d.id),h('h3',d.length_mm==null?'Не разрешено':Math.round(d.length_mm*10)/10+' мм'),h('small',d.source_status==='measured'?'Обмер':d.source_status==='owner_approximate'?'Приблизительный обмер':'Архивный источник'));list.append(c)}work.append(h('h3','Размерная ведомость квартиры'),list)}");
+  replace("Рабочая модель · V9","Рабочая модель");
+  return html;
  }
 };
