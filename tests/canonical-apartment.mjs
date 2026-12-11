@@ -300,7 +300,8 @@ assert.ok(r.bathroom_photo_review.blockers.some(q=>q.id==='shaft'));
 for(const c of audit.expected_interface_candidates){
  const bathInterface=[1027,1029,1030].some(id=>id===c.a||id===c.b);
  const hatchInterface=[c.a,c.b].includes(1020)&&[c.a,c.b].includes(1032)&&shaft.hatch_countertop_relation?.source==='owner_measured'&&shaft.hatch_countertop_relation?.crosses_opening===true;
- assert.ok(c.reason&&(bathInterface||hatchInterface),'Unexplained interface overlap');
+ const plumbingInterface=[c.a,c.b].includes(1031)&&[c.a,c.b].includes(1038)&&shaft.lower_box_geometry?.object_id===1031&&r.photo_objects.find(q=>q.id===1031)?.intended_overlap_ids?.some(q=>q.id===1038);
+ assert.ok(c.reason&&(bathInterface||hatchInterface||plumbingInterface),'Unexplained interface overlap');
 }
 const liveLoader=read('office-update-loader.js');
 assert.ok(liveLoader.includes('t:transparent,canonical:true'),'3D loader does not render translucent panes');
