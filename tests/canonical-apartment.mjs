@@ -11,6 +11,7 @@ const db = JSON.parse(read('apartment-db.json'));
 assert.equal(db.schema, 'home-twin-apartment');
 assert.equal(db.unit, 'mm');
 assert.equal(db.version, 1);
+assert.equal(new Set(db.records.architecture.map(a=>a.id)).size,db.records.architecture.length,'Canonical architecture contains duplicate surface IDs');
 const result = {};
 engine.openDatabase(result, db);
 const r = db.records;
@@ -417,6 +418,20 @@ function signature() {
  near(extent(pts,0),opening.width_mm,'Living window glazing width');
  near(extent(pts,2),opening.height_mm,'Living window glazing height');
  assert.equal(opening.actual_frame_width_mm,null,'Unknown actual frame width must remain null');
+ const detail=opening.working_detail;
+ assert.ok(detail&&detail.field_verified===false&&detail.render_only===true,'Living window working detail not marked provisional');
+ const bounds=opening.opening_bounds_world_mm;
+ const frames=detail.element_ids.filter(id=>id.startsWith('living-window-frame-')).map(mesh);
+ assert.equal(frames.length,4,'Four perimeter frame parts required');
+ assert.ok(frames.every(a=>a&&a.parent_window_id===3437783&&a.kind==='frame'&&a.field_verified===false),'Frame does not resolve to canonical window');
+ const fp=frames.flatMap(a=>a.triangles.flat());
+ for(let i=0;i<3;i++)assert.ok(fp.every(p=>p[i]>=bounds[i]-.01&&p[i]<=bounds[i+3]+.01),'Window frame exceeds archive opening');
+ near(extent(fp,0),opening.width_mm,'Frame outer width');near(extent(fp,2),opening.height_mm,'Frame outer height');
+ near(extent(fp,1),detail.frame_depth_mm,'Frame profile depth');
+ const sill=mesh('living-window-sill');assert.ok(sill&&sill.field_verified===false&&sill.parent_window_id===3437783,'Provisional sill missing');
+ assert.equal(detail.actual_pane_count,null,'Unknown pane count must remain unknown');
+ for(const id of detail.element_ids)assert.ok(result.working.surfaces.some(s=>s.entity_id===id),'Canonical window part missing from 3D: '+id);
+
  const cp=r.floors.find(x=>x.id===r.rooms.find(x=>x.id===3).geometry.floor_id);
  assert.ok(cp.rings[0].some(p=>Math.abs(p[0]-wardrobe.working.anchor[0])<.01&&Math.abs(p[1]-ny)<.01),'Entrance threshold footprint not closed');
  const step=mesh('living-entry-floor-level-junction');
