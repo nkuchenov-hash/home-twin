@@ -386,7 +386,16 @@ function applyBathroomShaftSurvey(db){
  const z0=room.geometry.ceiling.world_z_mm-room.geometry.ceiling.height_mm,z1=room.geometry.ceiling.world_z_mm;
  const sr=[[x,Y],[X,Y],[X,y],[x,y],[x,Y]],id=s.id;
  r.walls=r.walls.filter(w=>w.id!==id);r.walls.push({id,rings:[sr],room_ids:[2],source_status:'owner_measured_finished_enclosure_archived_anchor',field_verified:false,dimensions_mm:{depth:s.depth_mm,width_range:s.width_range_mm,working_width:s.working_width_mm},vertical_range_mm:[z0,z1],source_refs:[s.photo_reference],material:s.material,hidden_construction_status:'unknown'});
- const triangles=[];for(const [a,b] of [[q[0],q[1]],[q[1],q[2]]]){const A=[...a,z0],B=[...b,z0],C=[...b,z1],D=[...a,z1];triangles.push([A,B,C],[A,C,D]);}
+ const triangles=[],hp=s.hatch_position_mm,hm=s.hatch_dimensions_mm,hr=s.hatch_recess_geometry;
+ const quad=(A,B,C,D)=>[[A,B,C],[A,C,D]],plane=(x,a,b,c,d)=>quad([x,b,c],[x,a,c],[x,a,d],[x,b,d]);
+ const ya=hp?.horizontal_start_world_y_mm,yb=ya+hm?.width,za=z0+hp?.bottom_above_floor_mm,zb=z0+hp?.top_above_floor_mm;
+ if(hr&&ya>Y&&yb<y&&za>z0&&zb<z1){
+  for(const a of [[Y,ya,z0,z1],[yb,y,z0,z1],[ya,yb,z0,za],[ya,yb,zb,z1]])triangles.push(...plane(X,...a));
+  const bx=X-hr.working_depth_mm;
+  r.architecture=r.architecture.filter(a=>a.id!=='bathroom-hatch-recess');
+  r.architecture.push({id:'bathroom-hatch-recess',room_id:2,kind:'reveal',source_status:'owner_measured_opening_visual_recess_depth',field_verified:false,color:[55,52,48,255],triangles:[...plane(bx,ya,yb,za,zb),...quad([X,ya,za],[bx,ya,za],[bx,ya,zb],[X,ya,zb]),...quad([X,yb,za],[X,yb,zb],[bx,yb,zb],[bx,yb,za]),...quad([X,ya,za],[X,yb,za],[bx,yb,za],[bx,ya,za]),...quad([X,ya,zb],[bx,ya,zb],[bx,yb,zb],[X,yb,zb])]});
+ }else triangles.push(...plane(X,Y,y,z0,z1));
+ const A=[...q[1],z0],B=[...q[2],z0],C=[...q[2],z1],D=[...q[1],z1];triangles.push([A,B,C],[A,C,D]);
  r.architecture=r.architecture.filter(a=>a.id!==id);r.architecture.push({id,room_id:2,kind:'wall',color:[244,241,235,255],source_status:'owner_measured_finished_enclosure_archived_anchor',source_refs:[s.photo_reference],triangles});
  // Retain original segment identifiers and archive endpoints as provenance.
  const seg=(id,a,b)=>{const old=r.segments.find(v=>v.id===id);if(old){old.a=a;old.b=b;old.length=Math.hypot(b[0]-a[0],b[1]-a[1]);old.source_status='mixed_archive_and_owner_shaft_survey';}};
@@ -424,7 +433,10 @@ function completeBathroomDetails(db){
   const s=specs[i],a=p[s.a],b=p[s.b],len=Math.hypot(b[0]-a[0],b[1]-a[1]),u=[(b[0]-a[0])/len,(b[1]-a[1])/len],at=q=>(q[0]-a[0])*u[0]+(q[1]-a[1])*u[1],id=prefix+s.side,details=[];
   const add=(kind,l,h,lo,hi)=>{if(h-l>.01&&hi-lo>.01)details.push({kind,ring:rect(l,h,lo,hi),status});};
   let op=null;if(s.opening){const o=s.opening,t=[at(p[o.a]),at(p[o.b])].sort((a,b)=>a-b);op={kind:o.kind,start_mm:Math.max(0,t[0]),end_mm:Math.min(len,t[1]),bottom_mm:o.lo,top_mm:o.hi,source_status:status};add('wall',0,op.start_mm,0,H);add('wall',op.end_mm,len,0,H);add('wall',op.start_mm,op.end_mm,0,o.lo);add('wall',op.start_mm,op.end_mm,o.hi,H);add(o.kind==='window'?'glass':'door',op.start_mm,op.end_mm,o.lo,o.hi);}
-  else add('wall',0,len,0,H);
+  else if(s.side==='shaft_long'&&r.bathroom_shaft_survey?.hatch_recess_geometry){
+   const hp=r.bathroom_shaft_survey.hatch_position_mm,hm=r.bathroom_shaft_survey.hatch_dimensions_mm,lo=a[1]-hp.horizontal_start_world_y_mm-hm.width,hi=lo+hm.width,bot=hp.bottom_above_floor_mm,top=hp.top_above_floor_mm;
+   if(lo>0&&hi<len&&bot>0&&top<H){add('wall',0,lo,0,H);add('wall',hi,len,0,H);add('wall',lo,hi,0,bot);add('wall',lo,hi,top,H);}else add('wall',0,len,0,H);
+  }else add('wall',0,len,0,H);
   const object_details=[];
   const ids=s.side==='vanity_back'?[1015,1016,1018]:s.side==='vanity_right'?[1017,1015]:[];
   for(const q of r.photo_objects.filter(q=>q.room===2&&(q.wall_sides?.includes(s.side)||(!q.wall_sides&&ids.includes(q.id)))))object_details.push(...makeProjection(q,a,u,len));
@@ -516,7 +528,7 @@ function bathroomGeometryAudit(db){
  const valid=p=>Array.isArray(p)&&p.slice(0,6).length===6&&p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0);
  const collision_candidates=[],expected_interface_candidates=[],invalid_parts=[],outside=[];
  const inside=(x,y)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
- for(const o of parts)for(const p of o.parts){if(!valid(p)){invalid_parts.push(o.id);continue;}const [x,y,z,w,d]=p;const tol=Math.min(.5,w/4,d/4);if(![[x+tol,y+tol],[x+w-tol,y+tol],[x+tol,y+d-tol],[x+w-tol,y+d-tol]].every(q=>inside(...q)))outside.push(o.id);}
+ for(const o of parts)for(const p of o.parts){if(!valid(p)){invalid_parts.push(o.id);continue;}const [x,y,z,w,d]=p;const tol=Math.min(.5,w/4,d/4);const shaft=r.bathroom_shaft_survey,hp=shaft?.hatch_position_mm,hr=shaft?.hatch_recess_geometry;const sx=ring[6]?.[0],base=room.geometry.ceiling.world_z_mm-room.geometry.ceiling.height_mm;if(o.id===1032&&hr&&x>=sx-hr.working_depth_mm-.01&&x+w<=sx+.01&&y>=hp.horizontal_start_world_y_mm-.01&&y+d<=hp.horizontal_start_world_y_mm+shaft.hatch_dimensions_mm.width+.01&&z>=base+hp.bottom_above_floor_mm-.01&&z+p[5]<=base+hp.top_above_floor_mm+.01)continue;if(![[x+tol,y+tol],[x+w-tol,y+tol],[x+tol,y+d-tol],[x+w-tol,y+d-tol]].every(q=>inside(...q)))outside.push(o.id);}
  for(let i=0;i<parts.length;i++)for(let j=i+1;j<parts.length;j++){
   const a=parts[i],b=parts[j];let max=0;
   for(const p of a.parts.filter(valid))for(const q of b.parts.filter(valid)){const v=[0,1,2].map(k=>Math.min(p[k]+p[k+3],q[k]+q[k+3])-Math.max(p[k],q[k]));if(v.every(n=>n>1))max=Math.max(max,v.reduce((x,y)=>x*y,1));}
@@ -535,8 +547,9 @@ function inventoryApartment(db){
  const classify=b=>{if(!hasBounds(b))return null;const a=b[0],z=b[1],tx=Math.min(.5,(z[0]-a[0])/4),ty=Math.min(.5,(z[1]-a[1])/4);const pts=[[a[0]+tx,a[1]+ty],[z[0]-tx,a[1]+ty],[a[0]+tx,z[1]-ty],[z[0]-tx,z[1]-ty],[(a[0]+z[0])/2,(a[1]+z[1])/2]];const matches=floor.filter(f=>pts.every(p=>inside(p,f.ring)));return matches.length===1?matches[0].id:null;};
  function record(o,b,source,roomId,photoRefs){
   const g=hasBounds(b)?b:null,estimated=g?g[1].slice(0,3).map((v,i)=>round(v-g[0][i])):null;
-  const measured=Array.isArray(o.actual_dimensions_mm)&&o.actual_dimensions_mm.length===3&&o.actual_dimensions_mm.every(v=>Number.isFinite(v)&&v>0)?o.actual_dimensions_mm:null;
-  return {id:source+'-'+o.id,source_id:o.id,name:o.name,category:o.category||'photo_object',room_id:roomId??null,room_status:source==='photo'?'photo_assignment':roomId==null?'unresolved':'calculated_from_footprint',source,geometry_bounds_mm:g,dimensions_mm:measured||estimated,dimensions_status:measured?'measured':estimated?'calculated_unverified':'unknown',photo_refs:photoRefs,photo_match_status:source==='photo'?'visual_estimate_not_verified':'not_verified',actual_dimensions_mm:measured,actual_coordinates_mm:o.actual_coordinates_mm??null};
+  const partial=Array.isArray(o.actual_dimensions_mm)&&o.actual_dimensions_mm.length===3&&o.actual_dimensions_mm.some(v=>Number.isFinite(v)&&v>0)?o.actual_dimensions_mm:null;
+  const measured=partial&&partial.every(v=>Number.isFinite(v)&&v>0)?partial:null;
+  return {id:source+'-'+o.id,source_id:o.id,name:o.name,category:o.category||'photo_object',room_id:roomId??null,room_status:source==='photo'?'photo_assignment':roomId==null?'unresolved':'calculated_from_footprint',source,geometry_bounds_mm:g,dimensions_mm:measured||estimated,dimensions_status:measured?'measured':estimated?'calculated_unverified':'unknown',photo_refs:photoRefs,photo_match_status:source==='photo'?'visual_estimate_not_verified':'not_verified',actual_dimensions_mm:partial,actual_coordinates_mm:o.actual_coordinates_mm??null};
  }
  const items=[];
  for(const o of r.objects){const b=[o.min,o.max];items.push(record(o,b,'archive',classify(b),[]));}

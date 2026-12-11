@@ -244,7 +244,7 @@ for(const id of Array.from({length:25},(_,i)=>1015+i)){
   const m=r.bathroom_shaft_survey.hatch_dimensions_mm;
   assert.equal(m.source,'owner_measured');
   assert.deepEqual(fixture.actual_dimensions_mm,[null,m.width,m.height],'Only measured hatch width and height may be asserted; recess depth unknown');
- }else assert.equal(fixture.actual_dimensions_mm,null,'Unmeasured fixture size was asserted: '+id);
+ }else if(fixture.actual_dimensions_mm!==null){assert.ok([1020,1032].includes(id),'Unexpected partially measured fixture: '+id);assert.deepEqual(fixture.actual_dimensions_mm,id===1020?[null,null,27]:[null,400,305]);const item=r.inventory.items.find(x=>x.source_id===id&&x.source==='photo');assert.deepEqual(item?.actual_dimensions_mm,fixture.actual_dimensions_mm);}else assert.equal(fixture.actual_dimensions_mm,null,'Unmeasured fixture size was asserted: '+id);
  assert.equal(fixture.actual_coordinates_mm,null,'Unmeasured fixture coordinates asserted: '+id);
  assert.notEqual(fixture.field_verified,true,'Photographic estimate mislabeled as measured: '+id);
 }
@@ -288,6 +288,9 @@ const shaft=r.bathroom_shaft_survey;
 assert.equal(shaft.depth_mm,165);
 assert.deepEqual(shaft.width_range_mm,[503,504]);
 assert.equal(shaft.working_width_mm,503.5);
+if(shaft.lower_box_geometry){const o=r.photo_objects.find(q=>q.id===1031),b=o.preview_bounds;assert.deepEqual(b[1].map((v,i)=>Math.round(v-b[0][i])),[600,324,245]);assert.equal(o.parts.length,3);}
+if(shaft.hatch_recess_geometry){const o=r.photo_objects.find(q=>q.id===1032);assert.equal(shaft.hatch_position_mm.top_above_floor_mm,995);assert.equal(shaft.hatch_position_mm.bottom_above_floor_mm,690);assert.ok(r.architecture.some(q=>q.id==='bathroom-hatch-recess'));const e=r.elevations.find(q=>q.id==='bathroom-elevation-shaft_long').geometry;assert.equal(e.details.filter(q=>q.kind==='wall').length,4);assert.ok(o.parts[0][0]<floorRing[6][0]);}
+
 assert.ok(Math.abs(distance(floorRing[6],floorRing[7])-503.5)<.001,'Shaft width in floor');
 assert.ok(Math.abs(distance(floorRing[7],floorRing[8])-165)<.001,'Shaft depth in floor');
 assert.ok(Math.abs(polygonArea(shaft.archive_floor_ring)-polygonArea(floorRing)-165*503.5)<.01,'Shaft area deducted');
