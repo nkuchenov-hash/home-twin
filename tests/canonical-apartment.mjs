@@ -293,6 +293,14 @@ function signature() {
  assert.equal(block.dimensions.measured_thickness_mm,null,'Estimate must not be presented as measured');
  near(block.dimensions.thickness_mm,cupboard.foam_block_archive_geometry_thickness_mm,'Archive block geometry preserved');
  assert.equal(cupboard.foam_block_thickness_mm,100);
+ assert.equal(cupboard.plywood_attachment,'direct_to_foam_block');
+ assert.equal(cupboard.intermediate_gypsum_board,false);
+ assert.equal(ply.materials.substrate_wall_id,block.id);
+ assert.equal(ply.materials.intermediate_gap_mm,0);
+ assert.equal(cupboard.adjacent_wall_total_thickness_mm,110);
+ assert.equal(cupboard.adjacent_wall_measured_total_thickness_mm,null);
+ near(Math.max(...block.rings[0].map(v=>v[1])),Math.min(...ply.rings[0].map(v=>v[1])),'Plywood must contact foam block without gap');
+ near(cupboard.adjacent_wall_model_thickness_mm,block.dimensions.thickness_mm+ply.dimensions.model_thickness_mm,'Model assembly thickness');
  assert.equal(ply.materials.composition.plywood_mm,10);
  assert.ok(result.working.surfaces.some(a=>a.entity_id===ply.id),'Plywood surface missing in 3D');
  const floor=r.floors.find(a=>a.id===wardrobe.geometry.floor_id);
