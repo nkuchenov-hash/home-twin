@@ -193,6 +193,37 @@ function triangulateFace(loops,normal){
  }
  return out;
 }
+function restoreBathroomFloor(db){
+ const r=db.records,room=r.rooms.find(x=>x.id===2);
+ if(!room)return false;
+ const existing=room.geometry&&r.floors.find(f=>f.id===room.geometry.floor_id);
+ if(existing?.rings?.[0]?.length>=4&&existing.area>0)return false;
+ // The archived internal wall segments already define the bathroom.
+ // Bridge only the real door and window along the clear-floor perimeter.
+ // No measurements or coordinates are embedded in public source code.
+ const refs=[[3436929,'b'],[3436929,'a'],[3436921,'a'],[3438171,'b'],[3436891,'b'],[3436898,'b'],[3436869,'b'],[3438128,'a'],[3438139,'b']];
+ const outline=refs.map(([id,end])=>r.segments.find(s=>s.id===id)?.[end]?.slice(0,2));
+ if(outline.some(p=>!p||p.length!==2||!p.every(Number.isFinite)))return false;
+ const base=r.architecture.find(f=>f.source_ref===3436929||f.id==='face-3436929');
+ const z=base&&Math.min(...base.triangles.flat().map(p=>p[2]));
+ if(!Number.isFinite(z))return false;
+ const gross=area(outline)/1e6,b=bounds(outline);
+ if(gross<=0||b[2]<=b[0]||b[3]<=b[1])return false;
+ const ring=[...outline,outline[0]],floorId=-9802,status='calculated_unverified',source_refs=[...new Set(refs.map(v=>v[0]))];
+ const triangles=triangulateFace([outline.map(p=>[...p,z])],[0,0,1]);
+ if(!triangles.length)return false;
+ const ta=triangles.reduce((sum,t)=>sum+area(t.map(p=>p.slice(0,2))),0)/1e6;
+ assert(Math.abs(ta-gross)<1e-6,'контур пола ванной');
+ r.floors=r.floors.filter(f=>f.id!==floorId);
+ r.floors.push({id:floorId,rings:[ring],area:gross,source_status:status,source_refs});
+ room.geometry={floor_id:floorId,bounds:b,area_m2:gross,status:'archive_wall_contour_reconstructed',source_status:status,source_refs};
+ r.architecture=r.architecture.filter(f=>f.id!=='floor-room-2');
+ r.architecture.push({id:'floor-room-2',kind:'floor',source_status:status,color:[166,133,98,255],triangles});
+ const labels=['Стена у ванны','Простенок до дверного проёма','Дверной проём по архиву','Простенок у выступа','Глубина выступа','Стена до выступа','Простенок у окна','Оконный проём по архиву','Простенок у ванны'];
+ r.measurements=r.measurements.filter(d=>!(d.id<=-98020&&d.id>=-98028&&d.room_id===2));
+ for(let i=0;i<outline.length;i++){const a=outline[i],b=outline[(i+1)%outline.length];r.measurements.push({id:-98020-i,room_id:2,a:[...a,z],b:[...b,z],length_mm:Math.hypot(b[0]-a[0],b[1]-a[1]),label:labels[i],offset_mm:210,source_status:status,observed_mm:null});}
+ return true;
+}
 function makeDatabase(geom,survey){
  const D=geom.data,E=D.engineering,M=D.models[1],W=D.working,cp=o=>JSON.parse(JSON.stringify(o));
  const rooms=D.user_confirmations.rooms.map(r=>({...r,geometry:E.room_geometry[String(r.id)]||null,measurement:D.room_measurements[String(r.id)]||null,working:W.rooms[String(r.id)]||null}));
@@ -215,6 +246,7 @@ function makeDatabase(geom,survey){
   records:{rooms,walls,uncertain_walls:uncertain,elevations,windows,floors:E.floors,objects,photo_objects:D.photo_layer.objects,measurements:M.dims,segments:M.segments,context:M.context,faces:M.faces,architecture,engineering_observations:D.user_confirmations.known_objects||[],plan_features:W.plan_features,lighting:W.living_lighting||null},
   meta:{base,user:{...user_confirmations,rooms:undefined,known_objects:undefined},photo:{...photo_layer,objects:undefined},model:{...M,segments:undefined,faces:undefined,dims:undefined,context:undefined},engineering:{...E,walls:undefined,inferred_walls:undefined,wallgroups:undefined,windows:undefined,floors:undefined,objects:undefined,room_geometry:undefined},working:{...W,rooms:undefined,surfaces:undefined,face_measurements:undefined,plan_features:undefined,living_lighting:undefined},skip_asset_ids:[...geom.skipObjects],source_records:source_records||{}}};
  assert(rooms.length>=8&&walls.length>0&&architecture.length>0,'полнота базы');
+ restoreBathroomFloor(db);
  return cp(db);
 }
 function calculateDatabase(db){
@@ -241,6 +273,7 @@ function rightWallSurfaces(db){
 
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
+ restoreBathroomFloor(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
  const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));
