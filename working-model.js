@@ -194,26 +194,53 @@ function triangulateFace(loops,normal){
  return out;
 }
 function restoreBathroomPartition(db){
- const r=db.records,id='wall-bathroom-corridor-shaft';
- if(r.walls.some(w=>w.id===id)||r.uncertain_walls.some(w=>w.id===id))return false;
- const ref=[3436898,3436891,3436650,3437971,3438171],s=ref.map(id=>r.segments.find(v=>v.id===id));
- if(s.some(v=>!v))return false;
- const [inner,step,outer,office,jamb]=s;
- const x0=inner.a[0],x1=outer.a[0],y0=step.a[1],y1=office.a[1];
- // The source walls form the two sides of the solid stepped service shaft.
- // Preserve the real bathroom doorway ending at y0; never extend through it.
- if(![x0,x1,y0,y1].every(Number.isFinite)||x1<=x0||y1<=y0||Math.abs(inner.b[0]-x0)>2||Math.abs(outer.b[0]-x1)>2||Math.abs(jamb.a[0]-x1)>2||Math.abs(jamb.a[1]-y0)>2||Math.abs(step.b[0]-x0)>2)return false;
- const arch=r.architecture.find(a=>a.source_ref===3436898||a.id==='face-3436898');
+ const r=db.records,id='wall-bathroom-corridor-shaft',refs=[3436898,3436891,3436650,3437971,3438171];
+ const [inner,step,outer,office,jamb]=refs.map(id=>r.segments.find(v=>v.id===id));
+ if(!inner||!step||!outer||!office||!jamb)return false;
+ const a=inner.a.slice(0,2),b=jamb.a.slice(0,2),c=outer.a.slice(0,2),d=[office.b[0],office.a[1]],f=inner.b.slice(0,2);
+ // Join the current office-side wall edge rather than the obsolete
+ // archival rectangle. The door ends at the original jamb.
+ const candidates=r.walls.filter(w=>w.id!==id).flatMap(w=>w.rings).flat();
+ const near=candidates.filter(p=>Math.abs(p[1]-d[1])<2&&p[0]>=f[0]-5&&p[0]<d[0]-100).sort((a,b)=>a[0]-b[0])[0];
+ const q=near||[f[0],d[1]],outline=[a,b,c,d,q,f].filter((p,i,all)=>i===0||Math.hypot(p[0]-all[i-1][0],p[1]-all[i-1][1])>.01);
+ if(!outline.flat().every(Number.isFinite)||b[0]<=a[0]||Math.abs(b[1]-a[1])>2||d[1]<=f[1]||Math.abs(step.b[0]-a[0])>2||area(outline)<=0)return false;
+ const arch=r.architecture.find(v=>v.source_ref===3436898||v.id==='face-3436898');
  if(!arch?.triangles?.length)return false;
- const zs=arch.triangles.flat().map(p=>p[2]),z0=Math.min(...zs),z1=Math.max(...zs);
+ const zs=arch.triangles.flat().map(p=>p[2]),z0=Math.min(...zs),z1=Math.max(...zs),status='calculated_unverified';
  if(!Number.isFinite(z0)||!Number.isFinite(z1)||z1-z0<1800)return false;
- const ring=[[x0,y0],[x1,y0],[x1,y1],[x0,y1],[x0,y0]],status='calculated_unverified';
- r.walls.push({id,rings:[ring],source_status:status,field_verified:false,source_refs:ref,room_ids:[2,3,4],vertical_range_mm:[z0,z1],opening_status:'source_wall_geometry'});
- // The archived vertical faces already exist in the 3D model; add the
- // missing solid section caps so the top view and database agree.
- const triangles=[];
- for(const z of [z0,z1])triangles.push(...triangulateFace([ring.slice(0,-1).map(p=>[...p,z])],[0,0,1]));
- if(triangles.length)r.architecture.push({id,kind:'wall',source_status:status,color:[229,230,224,255],triangles});
+ const ring=[...outline,outline[0]],triangles=[];
+ for(const z of [z0,z1])triangles.push(...triangulateFace([outline.map(p=>[...p,z])],[0,0,1]));
+ if(!triangles.length)return false;
+ r.walls=r.walls.filter(w=>w.id!==id);r.uncertain_walls=r.uncertain_walls.filter(w=>w.id!==id);r.architecture=r.architecture.filter(w=>w.id!==id);
+ r.walls.push({id,rings:[ring],source_status:status,field_verified:false,source_refs:refs,room_ids:[2,3,4],vertical_range_mm:[z0,z1],opening_status:'source_wall_geometry'});
+ r.architecture.push({id,kind:'wall',source_status:status,color:[229,230,224,255],triangles});return true;
+}
+function alignBathroomFixtures(db){
+ const r=db.records,room=r.rooms.find(x=>x.id===2),wall=r.segments.find(x=>x.id===3436898),back=r.segments.find(x=>x.id===3436869);
+ const vanity=r.photo_objects.find(x=>x.id===1015),mirror=r.photo_objects.find(x=>x.id===1016),socket=r.photo_objects.find(x=>x.id===1017);
+ if(!room?.geometry||!wall||!back||!vanity||!mirror||!socket)return false;
+ const right=wall.a[0],rear=back.a[1],left=room.geometry.bounds[0],status='visual_estimate_not_verified';
+ if(![right,rear,left].every(Number.isFinite)||right-left<1100)return false;
+ const partBounds=parts=>[Array.from({length:3},(_,i)=>Math.min(...parts.map(p=>p[i]))),Array.from({length:3},(_,i)=>Math.max(...parts.map(p=>p[i]+p[i+3])))];
+ const relocate=(o,dx,dy)=>{o.parts=o.parts.map(p=>[p[0]+dx,p[1]+dy,...p.slice(2)]);o.preview_bounds=partBounds(o.parts);o.plan_rings=rectangleOutline(o.parts.map(([x,y,z,dx,dy])=>[x,y,x+dx,y+dy]));o.geometry_status=status;};
+ // Photo shows the cabinet flush against the tiled right and back walls,
+ // with the toilet to the left. Retain its estimated size, not the bad origin.
+ const vb=partBounds(vanity.parts),dx=right-2-vb[1][0],dy=rear-2-vb[1][1];relocate(vanity,dx,dy);
+ const mb=partBounds(mirror.parts),newCenter=(vanity.preview_bounds[0][0]+vanity.preview_bounds[1][0])/2;relocate(mirror,newCenter-(mb[0][0]+mb[1][0])/2,rear-2-mb[1][1]);
+ const sb=partBounds(socket.parts);relocate(socket,right-2-sb[1][0],0);
+ vanity.anchor='По фото: вплотную к правой и задней стенам; габариты расчётные.';
+ mirror.anchor='По фото: овальное зеркало над раковиной, привязка расчётная.';
+ socket.anchor='По фото: на правой стене рядом с тумбой; высота и продольная привязка не измерены.';
+ mirror.part_shapes=['ellipse_y'];vanity.part_shapes=['box','box','basin','box','box','box'];
+ // Toilet visible to the left of the vanity. Model only a plausible visual
+ // placeholder constrained by available space. Do not claim a measured size.
+ const gap=vanity.preview_bounds[0][0]-left;
+ if(gap>320){
+ const width=Math.min(395,gap-30),x=left+(gap-width)/2,y=rear-690,z=17.07;
+ const parts=[[x+width*.18,y+100,z,width*.64,470,350,'#f1f0eb'],[x,y+20,z+320,width,510,125,'#eeeae1'],[x+8,y+30,z+437,width-16,470,23,'#63442e'],[x+20,rear-195,z+420,width-40,190,340,'#f2f0ec']];
+ const o={id:1018,room:2,name:'Унитаз (визуальная реконструкция)',anchor:'Слева от тумбы на фотографии. Модель и размеры не идентифицированы.',photos:[1,2],status:'photo_observed',geometry_status:status,actual_dimensions_mm:null,actual_coordinates_mm:null,parts,part_shapes:['oval_z','basin','seat','box'],preview_bounds:partBounds(parts)};
+ if(!r.photo_objects.some(q=>q.id===1018&&Number(q.room)!==2)){r.photo_objects=r.photo_objects.filter(q=>q.id!==1018);r.photo_objects.push(o);}
+ }
  return true;
 }
 function restoreBathroomFloor(db){
@@ -271,6 +298,7 @@ function makeDatabase(geom,survey){
  assert(rooms.length>=8&&walls.length>0&&architecture.length>0,'полнота базы');
  restoreBathroomFloor(db);
  restoreBathroomPartition(db);
+ alignBathroomFixtures(db);
  ensureCanonicalRoomFloors(db);
  inventoryApartment(db);
  return cp(db);
@@ -703,6 +731,7 @@ function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
  restoreBathroomPartition(db);
+ alignBathroomFixtures(db);
  completeOfficeDetails(db);
  removeUnsupportedWardrobeLining(db);
  ensureCanonicalRoomFloors(db);
