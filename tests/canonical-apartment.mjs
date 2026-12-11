@@ -21,6 +21,11 @@ assert.equal(r.rooms.length, 9);
 assert.equal(new Set(r.rooms.map(room => room.id)).size, r.rooms.length);
 assert.equal(new Set(r.photo_objects.map(item => item.id)).size, r.photo_objects.length);
 assert.equal(r.inventory.items.length, r.objects.length + r.photo_objects.length);
+const scopedPhotoRefs=new Set(r.photo_objects.flatMap(o=>(o.photos||[]).map(photo=>String(o.room)+':'+String(photo))));
+assert.equal(r.inventory.photo_ref_identity,'room_id:photo_index');
+assert.equal(r.inventory.photo_refs.length,scopedPhotoRefs.size,'Photo references merged across different rooms');
+for(const photoRef of scopedPhotoRefs)assert.ok(r.inventory.photo_refs.includes(photoRef),'Missing room-scoped image reference: '+photoRef);
+
 const distance = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1]);
 const orient = (a,b,c) => (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
 function crossing(a,b,c,d) {
