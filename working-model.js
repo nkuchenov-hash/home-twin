@@ -21,7 +21,7 @@ function compileAdditionalRooms(D,g){
   const sideX=ext(side.loops.flat(),0)[0],sideY=ext(side.loops.flat(),1)[0];
   const z=ext(D.root_faces_2018.find(f=>f.id===3438717).loops.flat(),2)[0],H=rec.height_mm??2550,t=rec.partition_thickness_mm??75,dh=rec.opening_height_mm??2100;
   const u=y0+rec.external_wall_to_opening_mm,v=u+rec.opening_width_mm;
-  if(![x0,y0,x1,y1,z,H,t,dh,u,v].every(Number.isFinite)||Math.abs(x1-sideX)>30||u<=y0||v>=y1||t<=0||dh>=H)continue;
+  if(![x0,y0,x1,y1,z,H,t,dh,u,v].every(Number.isFinite)||Math.abs(x1-sideX)>30||u<=y0||v>=y1||t<=0||dh>H)continue;
   const contour=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]],closed=[...contour,contour[0]],floorId=-9000;
   const status='provisional_anchor_measured_dimensions',color=[35,65,52,255];
   const surface=(pts,kind='wall')=>W.surfaces.push({pts,color:kind==='floor'?[166,133,98,255]:color,kind,side:'wardrobe',status});
@@ -42,10 +42,10 @@ function compileAdditionalRooms(D,g){
   surface(contour.map(p=>[...p,z+1]),'floor');
   const gross=area(contour)/1e6;
   E.floors.push({id:floorId,rings:[closed],area:gross,source_status:status});
-  E.room_geometry[String(id)]={floor_id:floorId,bounds:[x0,y0,x1,y1],display_bounds:[x0,y0,x1,y1],area_m2:gross,status,source_status:status};
+  E.room_geometry[String(id)]={floor_id:floorId,bounds:[x0,y0,x1,y1],display_bounds:[x0,y0,x1,y1],area_m2:gross,area_type:rec.dimension_reference==='external'?'external_envelope':'unknown',clear_floor_area_m2:null,status,source_status:status};
   const parent=D.user_confirmations.rooms.find(r=>r.id===rec.parent_room_id);
   if(parent){parent.archive_label_xy_mm=parent.label_xy_mm;parent.label_xy_mm=[x0-650,y1+1150];parent.notes='Гардеробная: новый обмер; положение перегородок предварительное.'}
-  D.user_confirmations.rooms.push({id,name:'Гардеробная',label_xy_mm:[(x0+x1)/2,(y0+y1)/2],nominal_ceiling_mm:H,ceiling_actual_mm:rec.height_mm??null,notes:'Положение, ориентация проёма, высота и толщина перегородок предварительные.',working_only:true});
+  D.user_confirmations.rooms.push({id,name:'Гардеробная',label_xy_mm:[(x0+x1)/2,(y0+y1)/2],nominal_ceiling_mm:H,ceiling_actual_mm:rec.height_mm??null,notes:rec.dimension_reference==='external'?'Наружные размеры; проём до потолка. Толщина перегородок и положение предварительные.':'Положение, ориентация проёма, высота и толщина перегородок предварительные.',working_only:true});
   const row=(n,v,s='обмер')=>[n,v,s],flat=(a,b,c,d)=>[[[a,b],[c,b],[c,d],[a,d]]];
   function elevation(name,n,a,b,rings,rows,parts){
    const face=-9100-n,group='wardrobe-'+name;
@@ -54,16 +54,61 @@ function compileAdditionalRooms(D,g){
    for(const [p,q] of parts??[[a,b]])M.segments.push({id:face,a:p,b:q,length:Math.hypot(q[0]-p[0],q[1]-p[1]),source_status:status});
   }
   const hw=y1-y0,ww=x1-x0,off=u-y0,ow=v-u;
-  elevation('left',1,[x0,y0],[x0,y1],[flat(0,0,off,H),flat(off+ow,0,hw,H),flat(off,dh,off+ow,H)],
-   [row('Длина',hw),row('От края до прохода',off),row('Ширина прохода',ow),row('Оставшийся простенок',hw-off-ow,'расчёт при выбранной ориентации'),row('Высота прохода',rec.opening_height_mm??null,'не измерено'),row('Толщина перегородки',rec.partition_thickness_mm??null,'не измерено')],[[[x0,y0],[x0,u]],[[x0,v],[x0,y1]]]);
+  elevation('left',1,[x0,y0],[x0,y1],[flat(0,0,off,H),flat(off+ow,0,hw,H),...(dh<H?[flat(off,dh,off+ow,H)]:[])],
+   [row('Длина',hw),row('От края до прохода',off),row('Ширина прохода',ow),row('Оставшийся простенок',hw-off-ow,'расчёт при выбранной ориентации'),row('Высота прохода',rec.opening_height_mm??null,rec.opening_height_mm==null?'не измерено':'обмер'),row('Высота потолка',rec.height_mm??null,rec.height_mm==null?'не измерено':'обмер'),row('Фанера',rec.wall_materials?.plywood_mm??null,rec.wall_materials?.plywood_mm!=null?'со слов владельца':'не измерено'),row('Толщина перегородки (гипсокартон + фанера)',rec.partition_thickness_mm??null,'не измерено')],[[[x0,y0],[x0,u]],[[x0,v],[x0,y1]]]);
   elevation('right',2,[x1,y0],[x1,y1],[flat(0,0,hw,H)],[row('Длина',hw)]);
   elevation('near',3,[x0,y0],[x1,y0],[flat(0,0,ww,H)],[row('Ширина',ww)]);
   elevation('far',4,[x0,y1],[x1,y1],[flat(0,0,ww,H)],[row('Ширина',ww)]);
   let di=-9200;const dim=(a,b,label,source_status='measured',offset_mm=350)=>M.dims.push({id:di--,a:[...a,z],b:[...b,z],length_mm:Math.hypot(b[0]-a[0],b[1]-a[1]),label,offset_mm,source_status,room_id:id});
   dim([x0,y1],[x1,y1],'Ширина', 'measured',-500);dim([x1,y0],[x1,y1],'Длина','measured',-550);
-  dim([x0,y0],[x0,u],'До прохода');dim([x0,u],[x0,v],'Проход');dim([x0,v],[x0,y1],'Остаток простенка','owner_approximate');
+  dim([x0,y0],[x0,u],'До прохода');dim([x0,u],[x0,v],'Проход');dim([x0,v],[x0,y1],'Остаток простенка',rec.opening_wall_axis==='long'?'calculated':'owner_approximate');
   D.room_measurements[String(id)]=rec;
-  W.rooms[String(id)]={room_id:id,revision:rec.revision,anchor:[x0,y0,z],contour,area_m2:gross,height_mm:H,status,unresolved:{anchor:true,opening_axis:true,partition_thickness:rec.partition_thickness_mm==null,opening_height:rec.opening_height_mm==null,finished_ceiling:rec.height_mm==null},assumptions:{opening_wall:'long_side_hall_corner',partition_thickness_mm:t,opening_height_mm:dh,area_type:'rectangle_not_verified_clear_floor'}};
+  W.rooms[String(id)]={room_id:id,revision:rec.revision,anchor:[x0,y0,z],contour,area_m2:gross,height_mm:H,status,unresolved:{anchor:true,opening_axis:rec.opening_wall_axis!=='long',partition_thickness:rec.partition_thickness_mm==null,opening_height:rec.opening_height_mm==null,finished_ceiling:rec.height_mm==null},assumptions:{opening_wall:'long_side_hall_corner',partition_thickness_mm:t,opening_height_mm:dh,area_type:rec.dimension_reference==='external'?'external_envelope':'rectangle_not_verified_clear_floor'}};
+ }
+}
+
+
+/* Reflected ceiling plan and optional project geometry, derived from the same
+   apartment frame. Actual power outlet and ceiling finish dimensions unmeasured. */
+function compileLivingLighting(D,g){
+ const req=g.living_lighting;if(!req)return;
+ const E=D.engineering,W=D.working,M=D.models[1],ward=W.rooms['9'];
+ const wall=D.root_faces_2018.find(f=>f.id===3438717),north=D.root_faces_2018.find(f=>f.id===3437137),kitchen=D.root_faces_2018.find(f=>f.id===3440234);
+ if(!wall||!north||!kitchen)return;
+ const x0=ext(wall.loops.flat(),0)[0],x1=ext(kitchen.loops.flat(),0)[0],y1=ext(north.loops.flat(),1)[0],y0=ward?bounds(ward.contour)[3]:11052,z=ext(wall.loops.flat(),2)[0]+req.ceiling_height_mm;
+ if(x1-x0<2200||y1-y0<2200)return;
+ const cx=(x0+x1)/2,cy=(y0+y1)/2,pad=250;
+ const region=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]];
+ const color={white:[235,232,223,255],green:[31,58,47,255],black:[42,42,42,255],light:[255,232,174,255]};
+ const make=(arr,a,b,c,d,lo,hi,col)=>{if(c<=a||d<=b||hi<=lo)return;const p=[[a,b],[c,b],[c,d],[a,d]];for(let i=0;i<4;i++){const q=p[i],r=p[(i+1)%4];arr.push({pts:[[...q,lo],[...r,lo],[...r,hi],[...q,hi]],color:col})}arr.push({pts:p.map(q=>[...q,lo]),color:col},{pts:p.map(q=>[...q,hi]),color:col})};
+ const ceiling=[];make(ceiling,x0,y0,x1,y1,z,z+12,color.white);const border=125;
+ make(ceiling,x0,y0,x1,y0+border,z-18,z,color.green);make(ceiling,x0,y1-border,x1,y1,z-18,z,color.green);make(ceiling,x0,y0+border,x0+border,y1-border,z-18,z,color.green);make(ceiling,x1-border,y0+border,x1,y1-border,z-18,z,color.green);
+ const xa=x0+pad,xb=x1-pad,ya=y0+pad,yb=y1-pad,feed=[xb,cy]; // schematic, not an electrical survey
+ const defs={
+  linear:{name:'Прямой чёрный трек',segments:[[[xa,cy],[xb,cy]]]},
+  l_shape:{name:'Г-образный трек',segments:[[[xa,cy],[xb,cy]],[[xb,cy],[xb,yb]]]},
+  t_shape:{name:'Т-образный трек',segments:[[[xa,cy],[xb,cy]],[[cx,ya],[cx,yb]]]},
+  parallel:{name:'Два параллельных трека',segments:[[[xa,cy-650],[xb,cy-650]],[[xa,cy+650],[xb,cy+650]],[[xb,cy-650],[xb,cy+650]]]},
+  frame:{name:'Прямоугольная система',segments:[[[xa,ya],[xb,ya]],[[xb,ya],[xb,yb]],[[xb,yb],[xa,yb]],[[xa,yb],[xa,ya]]]},
+  white_linear:{name:'Прямой белый трек',segments:[[[xa,cy],[xb,cy]]],white:true}
+ };
+ const designs={};
+ for(const id of req.schemes){const def=defs[id];if(!def)continue;const surfaces=[],fixtures=[],col=def.white?color.white:color.black;
+  for(const [a,b] of def.segments){const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy),ux=dx/len,uy=dy/len;
+   make(surfaces,Math.min(a[0],b[0])-20,Math.min(a[1],b[1])-20,Math.max(a[0],b[0])+20,Math.max(a[1],b[1])+20,z-35,z,col);
+   if(len<850)continue;
+   const cnt=Math.max(2,Math.floor(len/620));
+   for(let j=0;j<cnt;j++){const f=(j+.5)/cnt,x=a[0]+dx*f,y=a[1]+dy*f,type=j%2===1?'diffuse':'spot';fixtures.push({x,y,type,axis:[ux,uy]});
+    if(type==='diffuse'){const half=Math.min(210,len/cnt*.33),xx=Math.abs(ux)*half+Math.abs(uy)*16,yy=Math.abs(uy)*half+Math.abs(ux)*16;make(surfaces,x-xx,y-yy,x+xx,y+yy,z-45,z-35,color.light)}
+    else{const lo=z-115,hi=z-35,r=34,n=16,ring=Array.from({length:n},(_,i)=>[x+r*Math.cos(i*2*Math.PI/n),y+r*Math.sin(i*2*Math.PI/n)]);for(let i=0;i<n;i++){const a=ring[i],b=ring[(i+1)%n];surfaces.push({pts:[[...a,lo],[...b,lo],[...b,hi],[...a,hi]],color:col});surfaces.push({pts:[[x,y,lo],[...a,lo],[...b,lo]],color:color.light})}}
+   }
+  }
+  designs[id]={...def,surfaces,fixtures,total_length_mm:def.segments.reduce((v,[a,b])=>v+Math.hypot(b[0]-a[0],b[1]-a[1]),0)};
+ }
+ W.living_lighting={...req,region,z,ceiling,designs,feed_estimate:feed,placement_status:'provisional_main_zone_only',border_width_mm:border,actual_finish_geometry_status:'photo_inspired_not_measured'};
+ const near=D.root_faces_2018.find(f=>f.id===3437215);if(near&&ward){const n=ext(near.loops.flat(),1)[0],w=ward.contour[0][0],left=x0+60,poly=[[left,n],[w,n],[w,y0],[x1,y0],[x1,y1],[x0,y1],[x0,n+250],[left,n+250]],closed=[...poly,poly[0]];
+  E.floors.push({id:-9500,rings:[closed],area:area(poly)/1e6,source_status:'approximate_archive_contour'});
+  E.room_geometry['5']={floor_id:-9500,bounds:bounds(poly),area_m2:area(poly)/1e6,source_status:'approximate_archive_contour',status:'provisional_living_excludes_wardrobe_envelope'};
  }
 }
 
@@ -181,6 +226,7 @@ function compile(D,g){
   return all(q=>q[0]>=oldN0-2&&q[0]<=oldN1+2&&q[1]>=far-1&&q[1]<=oldEndPlane+2&&q[2]>=ns.sill_z-5&&q[2]<=ns.head_z+5)||all(q=>q[0]>=oldSidePlane-2&&q[0]<=x0+2&&q[1]>=refs.jamb_lower_y_mm-2&&q[1]<=refs.jamb_upper_y_mm+2&&q[2]>=ss.sill_z-5&&q[2]<=ss.head_z+5);
  }
  compileAdditionalRooms(D,g);
+ compileLivingLighting(D,g);
  return {data:D,revision:D.working,point,skipObjects,dropTriangle};
 }
 window.HomeTwinWorking={compile};
