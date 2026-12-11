@@ -163,11 +163,11 @@ for(const label of ['Ширина у входа','Ширина у окна','Д�
 const bath=r.rooms.find(x=>x.id===2);
 const audit=r.bathroom_geometry_audit;
 assert.ok(bath&&audit,'Bathroom audit missing');
-assert.equal(audit.elevation_count,6);
+assert.equal(audit.elevation_count,8);
 assert.equal(audit.opening_count,2);
 const floorRing=r.floors.find(q=>q.id===bath.geometry.floor_id)?.rings?.[0];
-assert.ok(floorRing?.length===10,'Unexpected bathroom architectural wall contour');
-const wallSpecs=[['bath',0,1],['entrance',1,3],['step',3,4],['vanity_right',4,5],['vanity_back',5,6],['window',6,0]];
+assert.ok(floorRing?.length===12,'Unexpected bathroom architectural wall contour');
+const wallSpecs=[['bath',0,1],['entrance',1,3],['step',3,4],['vanity_right',4,5],['vanity_back',5,6],['window',8,0],['shaft_long',6,7],['shaft_return',7,8]];
 const solid3D=result.working.surfaces.filter(f=>['architecture','wall','reveal','frame'].includes(f.kind));
 const sub3=(a,b)=>a.map((v,i)=>v-b[i]);
 const cross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
@@ -226,9 +226,9 @@ assert.ok(photographedVanity.parts.filter(q=>q[6]==='#e5dac6').length===2,'Two c
 const photographedSpeaker=r.photo_objects.find(q=>q.id===1019);
 assert.equal(photographedSpeaker.plan_role,'visual_only','Speaker must not clutter architectural drawing');
 assert.ok(photographedSpeaker.parts.some(q=>q[7]?.shape==='cylinder'),'Speaker lacks cylindrical 3D geometry');
-assert.equal(r.wall_finishes.filter(x=>x.room_id===2).length,6,'Six photographed wall finishes must be present');
+assert.equal(r.wall_finishes.filter(x=>x.room_id===2).length,8,'Six photographed wall finishes must be present');
 const photoFinishedSides=new Set(r.wall_finishes.map(x=>x.side));
-assert.deepEqual(photoFinishedSides,new Set(['bath','entrance','step','vanity_right','vanity_back','window']));
+assert.deepEqual(photoFinishedSides,new Set(['bath','entrance','step','vanity_right','vanity_back','window','shaft_long','shaft_return']));
 for(const finish of r.wall_finishes){
  assert.equal(finish.field_verified,true,'Owner-confirmed tile dimensions missing');
  assert.equal(finish.actual_tile_width_mm,180);
@@ -246,7 +246,7 @@ for(const finish of r.wall_finishes){
 }
 for(const side of ['entrance','window']){
  const e=r.elevations.find(q=>q.geometry.room_id===2&&q.geometry.side===side).geometry;
- const [a,b]=side==='entrance'?[floorRing[1],floorRing[3]]:[floorRing[6],floorRing[0]],len=Math.hypot(b[0]-a[0],b[1]-a[1]),op=e.opening;
+ const [a,b]=side==='entrance'?[floorRing[1],floorRing[3]]:[floorRing[8],floorRing[0]],len=Math.hypot(b[0]-a[0],b[1]-a[1]),op=e.opening;
  for(const f of r.architecture.filter(q=>q.id.startsWith('bathroom-photo-finish-'+side)))for(const tri of f.triangles){const mid=tri[0].map((_,i)=>tri.reduce((s,p)=>s+p[i],0)/3),u=((mid[0]-a[0])*(b[0]-a[0])+(mid[1]-a[1])*(b[1]-a[1]))/len,z=mid[2]-ceilingZero;assert.ok(!(u>op.start_mm+1&&u<op.end_mm-1&&z>op.bottom_mm+1&&z<op.top_mm-1),'Tile finish covers opening');}
 }
 assert.equal(photographedVanity.part_shapes.length,photographedVanity.parts.length);
@@ -255,6 +255,15 @@ assert.ok(r.photo_objects.find(q=>q.id===1021).parts.some(q=>q[7]?.shape==='tube
 assert.ok(r.photo_objects.find(q=>q.id===1023).parts.length>=10);
 assert.ok(r.photo_objects.find(q=>q.id===1026).parts.length>=8);
 assert.ok(r.architecture.some(q=>q.id.startsWith('bathroom-photo-floor-')));
+const shaft=r.bathroom_shaft_survey;
+assert.equal(shaft.depth_mm,165);
+assert.deepEqual(shaft.width_range_mm,[503,504]);
+assert.equal(shaft.working_width_mm,503.5);
+assert.ok(Math.abs(distance(floorRing[6],floorRing[7])-503.5)<.001,'Shaft width in floor');
+assert.ok(Math.abs(distance(floorRing[7],floorRing[8])-165)<.001,'Shaft depth in floor');
+assert.ok(Math.abs(polygonArea(shaft.archive_floor_ring)-polygonArea(floorRing)-165*503.5)<.01,'Shaft area deducted');
+assert.ok(r.walls.some(w=>w.id===shaft.id),'Shaft absent from plan');
+assert.ok(result.working.surfaces.some(s=>s.entity_id===shaft.id),'Shaft absent from 3D');
 assert.ok(r.bathroom_photo_review.blockers.some(q=>q.id==='shaft'));
 for(const c of audit.expected_interface_candidates)assert.ok(c.reason&&[1027,1029,1030].some(id=>id===c.a||id===c.b),'Unexplained interface overlap');
 const liveLoader=read('office-update-loader.js');
