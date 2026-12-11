@@ -5,6 +5,68 @@ const assert=(v,m)=>{if(!v)throw Error('Геометрия: '+m)};
 const ext=(p,j)=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))],bounds=p=>[ext(p,0)[0],ext(p,1)[0],ext(p,0)[1],ext(p,1)[1]];
 const area=r=>Math.abs(r.reduce((a,p,i)=>{const q=r[(i+1)%r.length];return a+p[0]*q[1]-q[0]*p[1]},0))/2;
 function interpolate(v,x,y){if(v<x[0]||v>x[x.length-1])return v;let i=0;while(i<x.length-2&&v>x[i+1])i++;return mix(y[i],y[i+1],(v-x[i])/(x[i+1]-x[i]));}
+
+/* Additional room surveys compile into the same plan, elevations and 3D surfaces.
+   The wardrobe anchor is a provisional interpretation of the hall-side archive
+   corner. Measured lengths do not certify its position or wall construction. */
+function compileAdditionalRooms(D,g){
+ const E=D.engineering,M=D.models[1],W=D.working;
+ for(const rec of g.additional_surveys||[]){
+  if(rec.id!=='wardrobe')continue;
+  const id=9,src=D.root_faces_2018.find(f=>f.id===3437215),side=D.root_faces_2018.find(f=>f.id===3440234);
+  if(!src||!side||D.user_confirmations.rooms.some(r=>r.id===id))continue;
+  const pts=src.loops.flat(),near=ext(pts,1)[0],edge=pts.filter(p=>p[0]>5000&&p[0]<6000).map(p=>p[0]);
+  if(!edge.length)continue;
+  const x0=Math.min(...edge),y0=near,x1=x0+rec.width_mm,y1=y0+rec.length_mm;
+  const sideX=ext(side.loops.flat(),0)[0],sideY=ext(side.loops.flat(),1)[0];
+  const z=ext(D.root_faces_2018.find(f=>f.id===3438717).loops.flat(),2)[0],H=rec.height_mm??2550,t=rec.partition_thickness_mm??75,dh=rec.opening_height_mm??2100;
+  const u=y0+rec.external_wall_to_opening_mm,v=u+rec.opening_width_mm;
+  if(![x0,y0,x1,y1,z,H,t,dh,u,v].every(Number.isFinite)||Math.abs(x1-sideX)>30||u<=y0||v>=y1||t<=0||dh>=H)continue;
+  const contour=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]],closed=[...contour,contour[0]],floorId=-9000;
+  const status='provisional_anchor_measured_dimensions',color=[35,65,52,255];
+  const surface=(pts,kind='wall')=>W.surfaces.push({pts,color:kind==='floor'?[166,133,98,255]:color,kind,side:'wardrobe',status});
+  const rect=(a,b,c,d)=>[[a,b],[c,b],[c,d],[a,d],[a,b]];
+  function box(a,b,c,d,lo,hi,section=true){
+   if(c<=a||d<=b||hi<=lo)return;
+   if(section)E.inferred_walls.push({rings:[rect(a,b,c,d)],status,source_face:null});
+   const q=[[a,b],[c,b],[c,d],[a,d]];
+   for(let j=0;j<4;j++){const p=q[j],r=q[(j+1)%4];surface([[...p,lo],[...r,lo],[...r,hi],[...p,hi]])}
+   surface(q.map(p=>[...p,hi]));surface(q.map(p=>[...p,lo]));
+  }
+  // Existing hall wall and kitchen-side plane are retained. The unmeasured
+  // new thickness is drawn inward so it does not narrow the existing hall door.
+  box(x0,y0,x0+t,u,z,z+H);box(x0,v,x0+t,y1-t,z,z+H);
+  box(x0,u,x0+t,v,z+dh,z+H,false);
+  box(x0,y1-t,x1,y1,z,z+H);
+  if(sideY>y0)box(x1-t,y0,x1,Math.min(sideY,y1-t),z,z+H);
+  surface(contour.map(p=>[...p,z+1]),'floor');
+  const gross=area(contour)/1e6;
+  E.floors.push({id:floorId,rings:[closed],area:gross,source_status:status});
+  E.room_geometry[String(id)]={floor_id:floorId,bounds:[x0,y0,x1,y1],display_bounds:[x0,y0,x1,y1],area_m2:gross,status,source_status:status};
+  const parent=D.user_confirmations.rooms.find(r=>r.id===rec.parent_room_id);
+  if(parent){parent.archive_label_xy_mm=parent.label_xy_mm;parent.label_xy_mm=[x0-650,y1+1150];parent.notes='Гардеробная: новый обмер; положение перегородок предварительное.'}
+  D.user_confirmations.rooms.push({id,name:'Гардеробная',label_xy_mm:[(x0+x1)/2,(y0+y1)/2],nominal_ceiling_mm:H,ceiling_actual_mm:rec.height_mm??null,notes:'Положение, ориентация проёма, высота и толщина перегородок предварительные.',working_only:true});
+  const row=(n,v,s='обмер')=>[n,v,s],flat=(a,b,c,d)=>[[[a,b],[c,b],[c,d],[a,d]]];
+  function elevation(name,n,a,b,rings,rows,parts){
+   const face=-9100-n,group='wardrobe-'+name;
+   E.wallgroups[group]={faces:[face],rings,width:Math.hypot(b[0]-a[0],b[1]-a[1]),height:H,source_status:status,room_id:id,side:name};
+   E.face_to_wall[String(face)]=group;W.face_measurements[group]=rows;
+   for(const [p,q] of parts??[[a,b]])M.segments.push({id:face,a:p,b:q,length:Math.hypot(q[0]-p[0],q[1]-p[1]),source_status:status});
+  }
+  const hw=y1-y0,ww=x1-x0,off=u-y0,ow=v-u;
+  elevation('left',1,[x0,y0],[x0,y1],[flat(0,0,off,H),flat(off+ow,0,hw,H),flat(off,dh,off+ow,H)],
+   [row('Длина',hw),row('От края до прохода',off),row('Ширина прохода',ow),row('Оставшийся простенок',hw-off-ow,'расчёт при выбранной ориентации'),row('Высота прохода',rec.opening_height_mm??null,'не измерено'),row('Толщина перегородки',rec.partition_thickness_mm??null,'не измерено')],[[[x0,y0],[x0,u]],[[x0,v],[x0,y1]]]);
+  elevation('right',2,[x1,y0],[x1,y1],[flat(0,0,hw,H)],[row('Длина',hw)]);
+  elevation('near',3,[x0,y0],[x1,y0],[flat(0,0,ww,H)],[row('Ширина',ww)]);
+  elevation('far',4,[x0,y1],[x1,y1],[flat(0,0,ww,H)],[row('Ширина',ww)]);
+  let di=-9200;const dim=(a,b,label,source_status='measured',offset_mm=350)=>M.dims.push({id:di--,a:[...a,z],b:[...b,z],length_mm:Math.hypot(b[0]-a[0],b[1]-a[1]),label,offset_mm,source_status,room_id:id});
+  dim([x0,y1],[x1,y1],'Ширина', 'measured',-500);dim([x1,y0],[x1,y1],'Длина','measured',-550);
+  dim([x0,y0],[x0,u],'До прохода');dim([x0,u],[x0,v],'Проход');dim([x0,v],[x0,y1],'Остаток простенка','owner_approximate');
+  D.room_measurements[String(id)]=rec;
+  W.rooms[String(id)]={room_id:id,revision:rec.revision,anchor:[x0,y0,z],contour,area_m2:gross,height_mm:H,status,unresolved:{anchor:true,opening_axis:true,partition_thickness:rec.partition_thickness_mm==null,opening_height:rec.opening_height_mm==null,finished_ceiling:rec.height_mm==null},assumptions:{opening_wall:'long_side_hall_corner',partition_thickness_mm:t,opening_height_mm:dh,area_type:'rectangle_not_verified_clear_floor'}};
+ }
+}
+
 function compile(D,g){
  const E=D.engineering,R=D.measurement_revision,refs=R.raw_refs,M=D.models[1],p=g.plan,w=g.end_window,s=g.side_window,e=g.entrance,pi=g.pipes;
  const A=p.near_width_mm,B=p.far_width_mm,L=p.length_mm,H=p.finished_ceiling_mm??p.nominal_ceiling_mm;
@@ -118,6 +180,7 @@ function compile(D,g){
   if(all(q=>inY(q)&&eq(q[0],x0,1))||all(q=>inY(q)&&eq(q[0],oldRight,1))||all(q=>inX(q)&&eq(q[1],near,1))||all(q=>inX(q)&&eq(q[1],far,1)))return true;
   return all(q=>q[0]>=oldN0-2&&q[0]<=oldN1+2&&q[1]>=far-1&&q[1]<=oldEndPlane+2&&q[2]>=ns.sill_z-5&&q[2]<=ns.head_z+5)||all(q=>q[0]>=oldSidePlane-2&&q[0]<=x0+2&&q[1]>=refs.jamb_lower_y_mm-2&&q[1]<=refs.jamb_upper_y_mm+2&&q[2]>=ss.sill_z-5&&q[2]<=ss.head_z+5);
  }
+ compileAdditionalRooms(D,g);
  return {data:D,revision:D.working,point,skipObjects,dropTriangle};
 }
 window.HomeTwinWorking={compile};
