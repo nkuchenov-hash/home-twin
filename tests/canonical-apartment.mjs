@@ -288,6 +288,11 @@ function signature() {
  for(const id of cupboard.door_ids)assert.ok(r.objects.some(a=>a.id===id)&&!db.meta.skip_asset_ids.includes(id),'Cupboard door absent: '+id);
  const block=r.walls.find(a=>a.id===cupboard.foam_block_wall_id),ply=r.uncertain_walls.find(a=>a.id===cupboard.plywood_wall_id);
  assert.equal(block.materials.composition.foam_concrete_block,true);
+ assert.equal(block.materials.nominal_thickness_mm,100,'Owner approximate foam block size missing');
+ assert.equal(block.materials.nominal_thickness_status,'owner_approximate_not_measured');
+ assert.equal(block.dimensions.measured_thickness_mm,null,'Estimate must not be presented as measured');
+ near(block.dimensions.thickness_mm,cupboard.foam_block_archive_geometry_thickness_mm,'Archive block geometry preserved');
+ assert.equal(cupboard.foam_block_thickness_mm,100);
  assert.equal(ply.materials.composition.plywood_mm,10);
  assert.ok(result.working.surfaces.some(a=>a.entity_id===ply.id),'Plywood surface missing in 3D');
  const floor=r.floors.find(a=>a.id===wardrobe.geometry.floor_id);
