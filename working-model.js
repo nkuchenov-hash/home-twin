@@ -341,6 +341,43 @@ function correctWardrobeOpening(db){
 
 /* Rebuild office detail records at database opening. All inputs are in the
    canonical room survey and world coordinates. No separate office renderer. */
+
+/* Union of axis-aligned rectangular parts, without filling empty gaps
+   between disconnected objects (e.g. the two radiators in the office). */
+function rectangleOutline(rects){
+ const boxes=rects.filter(p=>p.length===4&&p.every(Number.isFinite)&&p[2]>p[0]&&p[3]>p[1]);if(!boxes.length)return [];
+ const xs=[...new Set(boxes.flatMap(p=>[p[0],p[2]]))].sort((a,b)=>a-b),ys=[...new Set(boxes.flatMap(p=>[p[1],p[3]]))].sort((a,b)=>a-b);
+ const used=Array.from({length:xs.length-1},(_,i)=>Array.from({length:ys.length-1},(_,j)=>boxes.some(b=>xs[i]>=b[0]&&xs[i+1]<=b[2]&&ys[j]>=b[1]&&ys[j+1]<=b[3])));
+ const edges=new Map(),key=p=>p.join(','),emit=(a,b)=>{const k=key(a);if(!edges.has(k))edges.set(k,[]);edges.get(k).push(b);},on=(i,j)=>used[i]?.[j]===true;
+ for(let i=0;i<xs.length-1;i++)for(let j=0;j<ys.length-1;j++)if(on(i,j)){
+  const a=[xs[i],ys[j]],b=[xs[i+1],ys[j]],c=[xs[i+1],ys[j+1]],d=[xs[i],ys[j+1]];
+  if(!on(i,j-1))emit(a,b);if(!on(i+1,j))emit(b,c);if(!on(i,j+1))emit(c,d);if(!on(i-1,j))emit(d,a);
+ }
+ const rings=[];while(edges.size){const start=edges.keys().next().value,ring=[start.split(',').map(Number)];let k=start,guard=0;
+  do{const v=edges.get(k);if(!v?.length)break;const p=v.pop();if(!v.length)edges.delete(k);ring.push(p);k=key(p);if(++guard>xs.length*ys.length*4)throw Error('контур предмета');}while(k!==start);
+  if(k===start&&ring.length>=4)rings.push(ring);
+ }
+ return rings;
+}
+function officeFurnitureProjections(db,room){
+ const r=db.records,w=room.working,[x0,near,z]=w.anchor,far=near+w.length_mm,L=w.length_mm,A=w.near_width_mm,B=w.far_width_mm,R=Math.hypot(L,A-B),right=y=>x0+A+(B-A)*(y-near)/L;
+ const projected={near:[],far:[],left:[],right:[]};
+ for(const o of r.photo_objects.filter(q=>Number(q.room)===room.id)){
+  const parts=(o.parts||[]).filter(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0));if(!parts.length)continue;
+  o.plan_rings=rectangleOutline(parts.map(([x,y,z,dx,dy])=>[x,y,x+dx,y+dy]));
+  const by={near:[],far:[],left:[],right:[]};
+  for(const [x,y,h,dx,dy,dz] of parts){
+   const distances=[['near',Math.abs(y-near)],['far',Math.abs(far-y-dy)],['left',Math.abs(x-x0)],['right',Math.abs(right(y+dy/2)-x-dx)]].sort((a,b)=>a[1]-b[1]);
+   const side=distances[0][0];if(distances[0][1]>600)continue;
+   const a=side==='near'||side==='far'?x-x0:side==='right'?(y-near)*R/L:y-near;
+   const width=side==='near'||side==='far'?dx:side==='right'?dy*R/L:dy;
+   by[side].push([a,h-z,a+width,h+dz-z]);
+  }
+  for(const side of Object.keys(by)){const rings=rectangleOutline(by[side]);if(rings.length)projected[side].push({id:o.id,name:o.name,kind:'furniture',rings,status:'visual_estimate'});}
+ }
+ for(const e of r.elevations.filter(q=>q.geometry?.room_id===room.id))e.geometry.object_details=projected[e.geometry.side]||[];
+}
+
 function completeOfficeDetails(db){
  const r=db.records,room=r.rooms.find(q=>q.id===db.survey.room_id),g=room?.measurement,w=room?.working;
  if(!g?.entrance||!w?.door||!w.end||!w.side||!w.anchor)return;
@@ -415,6 +452,7 @@ function completeOfficeDetails(db){
  }
  w.unresolved={...w.unresolved,door_leaf_thickness:ep.leaf_thickness_mm==null,door_swing:ep.swing==null,sill_thickness:g.end_window.sill_thickness_mm==null};
  room.ceiling_actual_mm=g.plan.finished_ceiling_mm??room.ceiling_actual_mm;
+ officeFurnitureProjections(db,room);
  // Derive an office inventory with independent confidence status and bounds checks.
  w.inventory=[...r.objects.filter(o=>{const c=o.min.map((p,j)=>(p+o.max[j])/2);return c[0]>=x0&&c[0]<=x0+w.near_width_mm&&c[1]>=near&&c[1]<=far;}).map(o=>({id:o.id,name:o.name,bounds:[o.min,o.max],status:'archive_unverified'})),...r.photo_objects.filter(o=>Number(o.room)===room.id).map(o=>({id:o.id,name:o.name,bounds:o.preview_bounds,status:'visual_estimate'}))];
 }
@@ -606,5 +644,5 @@ function compile(D,g){
  compileExteriorSections(D,g);
  return {data:D,revision:D.working,point,skipObjects,dropTriangle};
 }
-window.HomeTwinWorking={correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails};
+window.HomeTwinWorking={correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline};
 })();
