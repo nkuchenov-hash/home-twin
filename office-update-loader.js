@@ -2,7 +2,7 @@
 window.HomeOffice={
  async load(key,entry){
   try{
-   const [r,script]=await Promise.all([fetch(new URL('apartment-db-v1.enc.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=30',location.href),{cache:'no-store'})]);
+   const [r,script]=await Promise.all([fetch(new URL('apartment-db-v1.enc.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=29',location.href),{cache:'no-store'})]);
    if(!r.ok||!script.ok)throw Error('Не загружена единая база квартиры');
    const p=await r.json();if(p.version!==1||p.format!=='home-twin-apartment'||typeof p.iv!=='string'||typeof p.body!=='string'||p.body.length>12000000)throw Error('Неверный формат базы');
    const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -96,6 +96,7 @@ window.HomeOffice={
   replace('</head>', '<style>#plan,#elev,#elevlarge,#elevlarge svg{filter:grayscale(1)}#plan .cut-wall,#plan .uncertain-wall{fill:url(#ht-wall-hatch);stroke:#252525;stroke-width:1.55;stroke-dasharray:none}#plan .dim-number.measured,#plan .dim-number.archived{fill:#303030;stroke:#fff;stroke-width:20}#plan .selection-wall{stroke:#252525}#plan .room-label:hover,#plan .room-label:focus{fill:#222}#plan .feature-hit:hover .window-symbol,#plan .feature-hit:focus .window-symbol,#plan .feature-hit.is-selected .window-symbol{stroke:#333}#plan .feature-hit:hover .feature-outline,#plan .feature-hit:focus .feature-outline,#plan .feature-hit.is-selected .feature-outline{stroke:#333;fill:#eee}@media print{svg{filter:grayscale(1)!important}}</style></head>');
   // Legacy photo-floor polygons must never compete with canonical floor meshes.
   html=html.replace(/const visualFloors=\[[^\n]*?\];/,'const visualFloors=[];');
+  html=html.replace('for(const o of ph.objects){const verts=o.parts.flatMap(q=>partVertices(q,o))',"function meshFixture(q,o,i){\n const shape=o.part_shapes?.[i];if(!['ellipse_y','oval_z','basin','seat'].includes(shape))return partVertices(q,o);\n const [x,y,z,w,d,h,c]=q,color=rgb(c),out=[],N=48,axis=shape==='ellipse_y'?1:2;\n function vertex(t,scale,level){const co=Math.cos(t),si=Math.sin(t);return axis===1?[x+w/2+w/2*scale*co,y+d*level,z+h/2+h/2*scale*si]:[x+w/2+w/2*scale*co,y+d/2+d/2*scale*si,z+h*level];}\n function tri(a,b,c){const u=b.map((v,j)=>v-a[j]),v=c.map((v,j)=>v-a[j]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],len=Math.hypot(...n);if(len<.0001)return;for(const p of [a,b,c])out.push([...p,...n.map(t=>t/len),color]);}\n const profile=shape==='basin'?[[0,0],[.44,0],[.73,.14],[.94,.62],[1,.93],[.99,1],[.89,1],[.76,.68],[.53,.29],[.15,.22],[0,.22]]:shape==='seat'?[[.72,0],[.96,0],[1,.35],[.98,.88],[.94,1],[.72,1],[.68,.7],[.68,.25],[.72,0]]:[[0,0],[.98,0],[1,.15],[1,.85],[.98,1],[0,1]];\n for(let j=0;j<profile.length-1;j++)for(let k=0;k<N;k++){const a=k*Math.PI*2/N,b=(k+1)*Math.PI*2/N,p=vertex(a,...profile[j]),q=vertex(b,...profile[j]),r=vertex(b,...profile[j+1]),s=vertex(a,...profile[j+1]);tri(p,q,r);tri(p,r,s);}\n return out;\n}\nfor(const o of ph.objects){const verts=o.parts.flatMap((q,i)=>meshFixture(q,o,i))");
   return html;
  }
 };
