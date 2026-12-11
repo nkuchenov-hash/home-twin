@@ -222,7 +222,7 @@ window.renderTwin3D=async function(work){
    const g=new T.BoxGeometry(w/1000,H/1000,d/1000,16,16,16),p=g.attributes.position,uv=g.attributes.uv;
    for(let i=0;i<p.count;i++){let a=[p.getX(i),p.getY(i),p.getZ(i)];const c=a.map((t,j)=>Math.max(-core[j],Math.min(core[j],t)));const n=a.map((t,j)=>t-c[j]),l=Math.hypot(...n)||1;a=c.map((t,j)=>t+r*n[j]/l);
     // subtle upholstery crown, bounded by the source estimate
-    p.setXYZ(i,...a);uv.setXY(i,uv.getX(i)*d/300,uv.getY(i)*H/300)
+    if(q[7]?.shape==='tapered_upholstery'){const t=Math.max(0,Math.min(1,a[1]/(2*halves[1])+.5)),f=a[0]/(2*halves[0])+.5,lo=q[7].bottom_inset_start||0,hi=q[7].bottom_inset_end||0;a[0]=(lo*(1-t)+f*(1-(lo+hi)*(1-t))-.5)*2*halves[0];}p.setXYZ(i,...a);uv.setXY(i,uv.getX(i)*d/300,uv.getY(i)*H/300)
    }g.computeVertexNormals();smooth(g);
    const m=addMesh(g,material(o.cushionMaterial||'sofa',o.cushionColor),o.id,'',false,o.name);m.position.set(...local(x+w/2,y+d/2,z+H/2));return m
   }
