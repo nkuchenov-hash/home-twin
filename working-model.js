@@ -812,10 +812,9 @@ function completeOfficeDetails(db){
   for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length];add(id,kind,[[...a,lo],[...b,lo],[...b,hi],[...a,hi]],[b[1]-a[1],a[0]-b[0],0],source);}
  };
  const detail=(side,kind,a,b,l,h)=>{if(b>a&&h>l)parts[side].push({kind,status,ring:[[a,l-z],[b,l-z],[b,h-z],[a,h-z]]});};
- const leaf=ep.leaf_thickness_mm??40,dh=door.height_mm;
+ const leaf=ep.leaf_thickness_mm??40,dh=door.height_mm,swing=ep.swing??null;
  if(door.inner[1]>door.inner[0]&&dh>0&&dh<H&&leaf>0){
   const [a,b]=door.inner,ring=[[a,near-leaf],[b,near-leaf],[b,near],[a,near]];
-  const swing=ep.swing??null;
   const leftInward=swing?.hinges_viewpoint==='corridor_facing_office'&&swing.hinge_side==='left'&&swing.direction==='inward';
   // The door is shown closed in 3D until its actual full-open angle and adjacent wall are surveyed.
   // A conventional quarter-arc in the common 2D plan documents the confirmed hinge and opening side, not a measured angle.
