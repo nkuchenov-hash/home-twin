@@ -859,6 +859,74 @@ function applyRoomPhotoSurvey(db,room){
  room.working.photo_reconstruction={source_count:survey.source_count,objects:mapped.length,status:'visual_geometry_not_photogrammetry',verified:false,source_date:survey.source_date};
 }
 
+/* Appearance from the seven original office photographs. All estimated
+ * finish modules are render-only and never change surveyed structural dimensions. */
+function completeOfficePhotoFinish(db,room,finish){
+ const r=db.records,w=room.working,[x0,y0,z0]=w.anchor,L=w.length_mm,y1=y0+L;
+ const right=y=>x0+w.near_width_mm+(w.far_width_mm-w.near_width_mm)*(y-y0)/L;
+ const prefix='office-photo-finish-';
+ r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix));
+ if(!finish)return;
+ const add=(id,kind,color,triangles,source_status)=>{
+  if(triangles.length)r.architecture.push({id:prefix+id,room_id:room.id,kind,color,triangles,render_only:true,field_verified:false,source_status,source_refs:finish.source_refs});
+ };
+ const quad=(out,a,b,c,d)=>out.push([a,b,c],[a,c,d]);
+ const f=finish.floor,groups=f.colors.map(()=>[]),pw=f.working_plank_width_mm,pl=f.working_plank_length_mm,g=f.working_joint_mm;
+ for(let i=0,x=x0;x<right(y0)-1;x+=pw,i++){
+  for(let j=0,y=y0-(i%3)*pl/3;y<y1;y+=pl,j++){
+   const ya=Math.max(y0,y+g/2),yb=Math.min(y1,y+pl-g/2),xa=x+g/2;
+   const xb1=Math.min(right(ya),x+pw-g/2),xb2=Math.min(right(yb),x+pw-g/2);
+   if(yb-ya<1||Math.min(xb1,xb2)-xa<1)continue;
+   const z=z0+.8;
+   quad(groups[(i*7+j*11)%groups.length],[xa,ya,z],[xb1,ya,z],[xb2,yb,z],[xa,yb,z]);
+  }
+ }
+ for(let i=0;i<groups.length;i++)add('floor-'+i,'finish',f.colors[i],groups[i],f.source_status);
+ const b=finish.baseboard,h=b.working_height_mm,t=b.working_depth_mm,base=[];
+ const strip=(a,c,n)=>{
+  const p=[a[0]+n[0]*t,a[1]+n[1]*t],q=[c[0]+n[0]*t,c[1]+n[1]*t];
+  const zz=z0+.9,hi=z0+h;
+  quad(base,[...p,zz],[...q,zz],[...q,hi],[...p,hi]);
+  quad(base,[...a,hi],[...c,hi],[...q,hi],[...p,hi]);
+  quad(base,[...a,zz],[...p,zz],[...p,hi],[...a,hi]);
+  quad(base,[...c,zz],[...q,zz],[...q,hi],[...c,hi]);
+ };
+ strip([x0,y0],[x0,y1],[1,0]);
+ strip([right(y0),y0],[right(y1),y1],[-1,0]);
+ strip([x0,y1],[right(y1),y1],[0,-1]);
+ const [da,dbb]=w.door.outer;
+ if(da>x0+1)strip([x0,y0],[da,y0],[0,1]);
+ if(right(y0)>dbb+1)strip([dbb,y0],[right(y0),y0],[0,1]);
+ add('baseboard','finish',b.color,base,b.source_status);
+ const door=finish.door,leaf=w.door.leaf;
+ for(const a of r.architecture)if(a.kind==='trim'&&a.id.startsWith('working-face-')&&a.triangles.flat().every(p=>Math.abs(p[1]-y0)<.01&&p[0]>=da-.01&&p[0]<=dbb+.01))a.color=door.trim_color;
+ if(leaf?.mesh_plan_ring?.length===4){
+  const ring=leaf.mesh_plan_ring,lo=leaf.bottom_z_mm,hi=lo+leaf.height_mm;
+  // Both door faces show two framed panels; the photographed proportions are estimates.
+  const panels=[],hardware=[];
+  for(const [a,c] of [[ring[0],ring[3]],[ring[1],ring[2]]]){
+   const len=Math.hypot(c[0]-a[0],c[1]-a[1]),ux=(c[0]-a[0])/len,uy=(c[1]-a[1])/len;
+   const center=ring.reduce((s,p)=>[s[0]+p[0]/4,s[1]+p[1]/4],[0,0]);
+   const nx0=-uy,ny0=ux,sign=((a[0]-center[0])*nx0+(a[1]-center[1])*ny0)>0?1:-1,nx=nx0*sign,ny=ny0*sign;
+   const p=(u,z,d=.7)=>[a[0]+u*ux+d*nx,a[1]+u*uy+d*ny,z];
+   const band=(u,v,l,h)=>quad(panels,p(u,l),p(v,l),p(v,h),p(u,h));
+   const inset=95,stroke=12;
+   for(const [l,h] of [[lo+150,lo+840],[lo+975,hi-145]]){
+    band(inset,inset+stroke,l,h);band(len-inset-stroke,len-inset,l,h);
+    band(inset+stroke,len-inset-stroke,l,l+stroke);band(inset+stroke,len-inset-stroke,h-stroke,h);
+   }
+   const u=len-65,hh=lo+990;
+   const block=(u0,u1,zl,zh,d0,d1)=>{
+    const A=p(u0,zl,d0),B=p(u1,zl,d0),C=p(u1,zh,d0),D=p(u0,zh,d0),E=p(u0,zl,d1),F=p(u1,zl,d1),G=p(u1,zh,d1),H=p(u0,zh,d1);
+    quad(hardware,A,B,C,D);quad(hardware,E,F,G,H);quad(hardware,A,B,F,E);quad(hardware,B,C,G,F);quad(hardware,C,D,H,G);quad(hardware,D,A,E,H);
+   };
+   block(u-15,u+15,hh-26,hh+26,.9,5);block(u-8,u+8,hh-8,hh+8,5,45);block(u-90,u+9,hh-8,hh+8,45,60);
+  }
+  add('door-panels','finish',door.panel_color,panels,door.source_status);
+  add('door-hardware','finish',door.handle_color,hardware,door.source_status);
+ }
+}
+
 function completeOfficeDetails(db){
  const r=db.records,room=r.rooms.find(q=>q.id===db.survey.room_id),g=room?.measurement,w=room?.working;
  if(!g?.entrance||!w?.door||!w.end||!w.side||!w.anchor)return;
@@ -890,7 +958,8 @@ function completeOfficeDetails(db){
   door.top_trim_width_mm=newOuter-newInner;
   door.top_trim_width_status=ep.top_trim_width_mm!=null?'owner_confirmed':ep.actual_height_mm!=null?'calculated_from_two_measured_heights':'assumed_equal_to_side_trim';
  }
- const color={frame:[247,246,242,255],glass:[178,209,221,255],sill:[241,241,234,255],door:[204,189,167,255]};
+ const finish=db.survey.photo_surveys?.find(s=>s.room_id===room.id)?.room_finish;
+ const color={frame:[247,246,242,255],glass:finish?.glass?.color??[178,209,221,255],sill:[241,241,234,255],door:finish?.door?.leaf_color??[204,189,167,255]};
  const status='calculated_unverified',prefix='office-detail-';
  const architecture=[],plan=[],parts={near:[],far:[],left:[]};
  const add=(id,kind,pts,normal,source=status)=>{
@@ -990,6 +1059,7 @@ function completeOfficeDetails(db){
  officeFurnitureProjections(db,room);
  completeOfficeCeiling(db,room);
  completeOfficeExterior(db,room);
+ completeOfficePhotoFinish(db,room,finish);
  // Derive an office inventory with independent confidence status and bounds checks.
  w.inventory=[...r.objects.filter(o=>{const c=o.min.map((p,j)=>(p+o.max[j])/2);return c[0]>=x0&&c[0]<=x0+w.near_width_mm&&c[1]>=near&&c[1]<=far;}).map(o=>({id:o.id,name:o.name,bounds:[o.min,o.max],status:o.current_model===false?'superseded_photo':'archive_unverified'})),...r.photo_objects.filter(o=>Number(o.room)===room.id).map(o=>({id:o.id,name:o.name,bounds:o.preview_bounds,status:'visual_estimate'}))];
 }
