@@ -2,7 +2,7 @@
 window.HomeOffice={
  async load(key,entry){
   try{
-   const [r,script]=await Promise.all([fetch(new URL('apartment-db-v1.enc.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=29',location.href),{cache:'no-store'})]);
+   const [r,script]=await Promise.all([fetch(new URL('apartment-db-v1.enc.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=30',location.href),{cache:'no-store'})]);
    if(!r.ok||!script.ok)throw Error('Не загружена единая база квартиры');
    const p=await r.json();if(p.version!==1||p.format!=='home-twin-apartment'||typeof p.iv!=='string'||typeof p.body!=='string'||p.body.length>12000000)throw Error('Неверный формат базы');
    const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -97,6 +97,7 @@ window.HomeOffice={
   // Legacy photo-floor polygons must never compete with canonical floor meshes.
   html=html.replace(/const visualFloors=\[[^\n]*?\];/,'const visualFloors=[];');
   html=html.replace('for(const o of ph.objects){const verts=o.parts.flatMap(q=>partVertices(q,o))',"function meshFixture(q,o,i){\n const shape=o.part_shapes?.[i];if(!['ellipse_y','oval_z','basin','seat'].includes(shape))return partVertices(q,o);\n const [x,y,z,w,d,h,c]=q,color=rgb(c),out=[],N=48,axis=shape==='ellipse_y'?1:2;\n function vertex(t,scale,level){const co=Math.cos(t),si=Math.sin(t);return axis===1?[x+w/2+w/2*scale*co,y+d*level,z+h/2+h/2*scale*si]:[x+w/2+w/2*scale*co,y+d/2+d/2*scale*si,z+h*level];}\n function tri(a,b,c){const u=b.map((v,j)=>v-a[j]),v=c.map((v,j)=>v-a[j]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],len=Math.hypot(...n);if(len<.0001)return;for(const p of [a,b,c])out.push([...p,...n.map(t=>t/len),color]);}\n const profile=shape==='basin'?[[0,0],[.44,0],[.73,.14],[.94,.62],[1,.93],[.99,1],[.89,1],[.76,.68],[.53,.29],[.15,.22],[0,.22]]:shape==='seat'?[[.72,0],[.96,0],[1,.35],[.98,.88],[.94,1],[.72,1],[.68,.7],[.68,.25],[.72,0]]:[[0,0],[.98,0],[1,.15],[1,.85],[.98,1],[0,1]];\n for(let j=0;j<profile.length-1;j++)for(let k=0;k<N;k++){const a=k*Math.PI*2/N,b=(k+1)*Math.PI*2/N,p=vertex(a,...profile[j]),q=vertex(b,...profile[j]),r=vertex(b,...profile[j+1]),s=vertex(a,...profile[j+1]);tri(p,q,r);tri(p,r,s);}\n return out;\n}\nfor(const o of ph.objects){const verts=o.parts.flatMap((q,i)=>meshFixture(q,o,i))");
+  html=html.replace("const detail=$('wall-measurements');detail.replaceChildren();","const detail=$('wall-measurements');detail.replaceChildren();const groups=Object.entries(E.wallgroups).filter(([id,g])=>String(g.room_id)===$('roomfocus').value&&g.faces?.length);if(i===1&&groups.length){const chooser=document.createElement('select');chooser.setAttribute('aria-label','Развёртка стены');chooser.style.cssText='width:100%;margin:4px 0 10px';chooser.append(new Option('Выберите стену',''));for(const [id,g] of groups){const face=String(g.faces[0]);const o=new Option(g.name||({'near':'Дверная стена','far':'Торцевая стена','left':'Левая стена','right':'Правая стена'}[g.side])||'Стена '+id,face);o.selected=E.face_to_wall[String(selected)]===id;chooser.append(o)}chooser.onchange=()=>{if(!chooser.value)return;selected=Number(chooser.value);selectedDim=null;selectedFeature=null;render()};detail.append(chooser)}");
   return html;
  }
 };
