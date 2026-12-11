@@ -229,7 +229,13 @@ assert.equal(r.photo_objects.filter(q=>q.room===2).length,25,'Bathroom photograp
 for(const id of Array.from({length:25},(_,i)=>1015+i)){
  const fixture=r.photo_objects.find(q=>q.id===id);
  assert.ok(fixture?.parts?.length,'Missing photographed bathroom element: '+id);
- assert.equal(fixture.actual_dimensions_mm,null,'Unmeasured fixture size was asserted: '+id);
+ if(fixture.owner_measurement?.source==='owner_measured'){
+  const m=fixture.owner_measurement;
+  assert.ok([m.width,m.depth,m.height].every(v=>Number.isFinite(v)&&v>0),'Invalid owner fixture measurement: '+id);
+  assert.deepEqual(fixture.actual_dimensions_mm,[m.width,m.depth,m.height],'Owner fixture measurement lost: '+id);
+  const item=r.inventory.items.find(x=>x.source_id===id&&x.source==='photo');
+  assert.deepEqual(item?.actual_dimensions_mm,fixture.actual_dimensions_mm,'Fixture inventory measurement differs: '+id);
+ }else assert.equal(fixture.actual_dimensions_mm,null,'Unmeasured fixture size was asserted: '+id);
  assert.equal(fixture.actual_coordinates_mm,null,'Unmeasured fixture coordinates asserted: '+id);
  assert.notEqual(fixture.field_verified,true,'Photographic estimate mislabeled as measured: '+id);
 }
@@ -373,6 +379,17 @@ function signature() {
  near(cupboard.adjacent_wall_model_thickness_mm,block.dimensions.thickness_mm+ply.dimensions.model_thickness_mm,'Model assembly thickness');
  assert.equal(ply.materials.composition.plywood_mm,10);
  assert.ok(result.working.surfaces.some(a=>a.entity_id===ply.id),'Plywood surface missing in 3D');
+ const cabinets=wardrobe.geometry.cabinet_reconstruction;
+ assert.equal(cabinets.actual_depth_mm,585,'Owner cabinet depth lost');
+ const bodies=cabinets.object_ids.map(id=>r.photo_objects.find(a=>a.id===id)).map(o=>{
+  assert.equal(o.actual_depth_mm,585);
+  const ys=o.plan_rings[0].map(p=>p[1]);return [Math.min(...ys),Math.max(...ys)];
+ }).sort((a,b)=>a[0]-b[0]);
+ for(const b of bodies)near(b[1]-b[0],585,'Wardrobe cabinet body depth');
+ assert.ok(bodies[0][1]<jambs[0].b[1]&&bodies[1][0]>jambs[1].a[1],'Cabinets must be recessed behind jambs');
+ near(bodies[1][0]-bodies[0][1],cabinets.clearance_between_units_mm,'Wardrobe cabinet clear distance');
+ assert.ok(cabinets.clearance_between_units_mm>m.opening_width_mm,'Cabinets obstruct opening');
+ assert.equal(cabinets.owner_entry_constraint.actual_clearance_mm,null,'Provisional clearance must not be presented as measured');
  const floor=r.floors.find(a=>a.id===wardrobe.geometry.floor_id);
  near(Math.min(...floor.rings[0].map(p=>p[1])),cupboard.wardrobe_finish_plane_y_mm,'Wardrobe floor must start behind cupboard and plywood');
  assert.ok(r.architecture.find(a=>a.id==='floor-room-9').triangles.every(tr=>tr.every(p=>p[1]>=cupboard.wardrobe_finish_plane_y_mm-.01)),'3D wardrobe floor intrudes into cupboard');
