@@ -571,7 +571,7 @@ function calculateDatabase(db){
  add(id,'Дверь: высота',w.door.height_mm,room.measurement?.entrance?.actual_height_mm!=null,'обмер / SKP');
  add(id,'Дверь: толщина полотна',w.door.leaf.thickness_mm,false,'расчётный визуальный параметр');
  const ownerSwing=room.measurement?.entrance?.swing;
- out.push({entity:id,label:'Дверь: направление открывания',value_mm:null,value_text:ownerSwing?.status==='owner_confirmed'?'Петли слева из коридора, внутрь к стене':null,status:ownerSwing?.status==='owner_confirmed'?'confirmed':'unknown',method:ownerSwing?.status==='owner_confirmed'?'со слов владельца; угол открывания не измерен':'нет фактических данных'});
+ out.push({entity:id,label:'Дверь: направление открывания',value_mm:null,value_text:ownerSwing?.status==='owner_confirmed'?'Петли слева из кабинета (справа из коридора), внутрь к стене':null,status:ownerSwing?.status==='owner_confirmed'?'confirmed':'unknown',method:ownerSwing?.status==='owner_confirmed'?'со слов владельца; угол открывания не измерен':'нет фактических данных'});
  add(id,'Торцевой подоконник: толщина',w.end.sill_thickness_mm,false,'расчётный визуальный параметр');
  if(w.side.sill){add(id,'Боковой подоконник: длина',w.side.sill.length_mm,false,'расчёт по аналогии');add(id,'Боковой подоконник: выступ',w.side.sill.projection_mm,false,'расчёт по аналогии');add(id,'Боковой подоконник: толщина',w.side.sill.thickness_mm,false,'расчётный визуальный параметр');}
  }
@@ -816,14 +816,17 @@ function completeOfficeDetails(db){
  const leaf=ep.leaf_thickness_mm??40,dh=door.height_mm,swing=ep.swing??null;
  if(door.inner[1]>door.inner[0]&&dh>0&&dh<H&&leaf>0){
   const [a,b]=door.inner,ring=[[a,near-leaf],[b,near-leaf],[b,near],[a,near]];
-  const leftInward=swing?.hinges_viewpoint==='corridor_facing_office'&&swing.hinge_side==='left'&&swing.direction==='inward';
-  // The door is shown closed in 3D until its actual full-open angle and adjacent wall are surveyed.
-  // A conventional quarter-arc in the common 2D plan documents the confirmed hinge and opening side, not a measured angle.
-  const hinge=leftInward?[a,near]:null,openLeaf=leftInward?[[a-leaf/2,near],[a+leaf/2,near],[a+leaf/2,near+b-a],[a-leaf/2,near+b-a]]:null;
-  door.leaf={thickness_mm:leaf,height_mm:dh,plan_ring:ring,status,position:'closed_visual_reference',swing,hinge_side:leftInward?'left_from_corridor':null,hinge_plan_xy:hinge,schematic_open_plan_ring:openLeaf,schematic_open_angle_deg:leftInward?90:null,open_angle_status:swing?.open_angle_deg==null?'not_measured':'owner_confirmed'};
+  // Convert the owner's viewing direction to the local plan, which looks into the room from the corridor.
+  const fromRoom=swing?.hinges_viewpoint==='office_facing_corridor',fromHall=swing?.hinges_viewpoint==='corridor_facing_office';
+  const knownInward=(fromRoom||fromHall)&&['left','right'].includes(swing?.hinge_side)&&swing.direction==='inward';
+  const hingeRight=knownInward&&(fromRoom?swing.hinge_side==='left':swing.hinge_side==='right');
+  const hx=hingeRight?b:a,free=hingeRight?a:b,radius=b-a;
+  // Closed 3D leaf and conventional 90-degree plan symbol are not a measured full-open angle.
+  const hinge=knownInward?[hx,near]:null,openLeaf=knownInward?[[hx-leaf/2,near],[hx+leaf/2,near],[hx+leaf/2,near+radius],[hx-leaf/2,near+radius]]:null;
+  door.leaf={thickness_mm:leaf,height_mm:dh,plan_ring:ring,status,position:'closed_visual_reference',swing,hinge_side:knownInward?(hingeRight?'right_from_corridor':'left_from_corridor'):null,hinge_plan_xy:hinge,schematic_open_plan_ring:openLeaf,schematic_open_angle_deg:knownInward?90:null,open_angle_status:swing?.open_angle_deg==null?'not_measured':'owner_confirmed'};
   prism('door','door',ring,z,z+dh);
   plan.push({kind:'door_leaf',entity_id:prefix+'door',points:ring,status});
-  if(leftInward)plan.push({kind:'door_swing',entity_id:prefix+'door',points:[[a,near],[b,near],[a,near+b-a]],radius_mm:b-a,status:'owner_confirmed_hinge_direction_schematic_angle'});
+  if(knownInward)plan.push({kind:'door_swing',entity_id:prefix+'door',points:[[hx,near],[free,near],[hx,near+radius]],radius_mm:radius,sweep:hingeRight?0:1,status:'owner_confirmed_hinge_direction_schematic_angle'});
   detail('near','door',a-x0,b-x0,z,z+dh);
  }
  const depth=g.exterior_wall_defaults?.frame_depth_mm;
@@ -871,7 +874,7 @@ function completeOfficeDetails(db){
   const retained=old.filter(f=>!['frame','glass','sill','door'].includes(f.kind));
   e.geometry.details=[...retained,...extra];if(retained.length)e.geometry.rings=e.geometry.details.map(f=>[f.ring]);
   const replaceRows=(rows)=>{const names=new Set(rows.map(q=>q[0]));e.measurements=[...e.measurements.filter(q=>!names.has(q[0])),...rows];};
-  if(side==='near')replaceRows([['Высота двери',dh,ep.actual_height_mm==null?'архив SKP, не уточнено':'обмер'],['Толщина полотна',leaf,'расчёт, не уточнено'],['Открывание',swing?.status==='owner_confirmed'?'Петли слева (вид из коридора), внутрь к стене':null,swing?.status==='owner_confirmed'?'со слов владельца':'не уточнено']]);
+  if(side==='near')replaceRows([['Высота двери',dh,ep.actual_height_mm==null?'архив SKP, не уточнено':'обмер'],['Толщина полотна',leaf,'расчёт, не уточнено'],['Открывание',swing?.status==='owner_confirmed'?'Петли слева из кабинета (справа из коридора), внутрь к стене':null,swing?.status==='owner_confirmed'?'со слов владельца':'не уточнено']]);
   else replaceRows([['Толщина подоконника',thick,'расчёт, не уточнено'],['Глубина оконного блока',depth??null,depth==null?'не уточнено':'типовой обмер']]);
  }
  w.unresolved={...w.unresolved,door_leaf_thickness:ep.leaf_thickness_mm==null,door_swing:ep.swing==null,sill_thickness:g.end_window.sill_thickness_mm==null};
