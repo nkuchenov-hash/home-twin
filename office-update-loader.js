@@ -2,7 +2,7 @@
 window.HomeOffice={
  async load(key,entry){
   try{
-   const [r,script]=await Promise.all([fetch(new URL('apartment-db.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=36',location.href),{cache:'no-store'})]);
+   const [r,script]=await Promise.all([fetch(new URL('apartment-db.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=37',location.href),{cache:'no-store'})]);
    if(!r.ok||!script.ok)throw Error('Не загружена единая рабочая база квартиры');
    const db=await r.json();
    if(db.schema!=='home-twin-apartment'||db.version!==1||db.unit!=='mm'||!db.records||!db.survey)throw Error('Неверная схема базы');

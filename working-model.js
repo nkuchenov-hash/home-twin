@@ -602,7 +602,19 @@ function officeFurnitureProjections(db,room){
  const projected={near:[],far:[],left:[],right:[]};
  for(const o of r.photo_objects.filter(q=>Number(q.room)===room.id)){
   const parts=(o.parts||[]).filter(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0));if(!parts.length)continue;
-  o.plan_rings=rectangleOutline(parts.map(([x,y,z,dx,dy])=>[x,y,x+dx,y+dy]));
+  // Preserve circular silhouettes for objects entirely made of vertical
+  // round parts (plants, pots, pendant lights). AABB unions made them boxes.
+  const round=parts.filter(p=>p[7]?.axis==='z'&&['ellipsoid','cylinder'].includes(p[7]?.shape));
+  const others=parts.filter(p=>!round.includes(p));
+  if(round.length&&!others.length){
+   const contains=(a,b)=>a[0]>=b[0]-0.01&&a[1]>=b[1]-0.01&&a[0]+a[3]<=b[0]+b[3]+0.01&&a[1]+a[4]<=b[1]+b[4]+0.01;
+   const circles=round.filter((p,i)=>!round.some((q,j)=>i!==j&&contains(p,q)&&(p[3]*p[4]<q[3]*q[4]-0.01||(Math.abs(p[3]*p[4]-q[3]*q[4])<=0.01&&i>j))));
+   o.plan_rings=circles.map(([x,y,z,dx,dy])=>Array.from({length:32},(_,i)=>{const a=i*2*Math.PI/32;return [x+dx/2+dx/2*Math.cos(a),y+dy/2+dy/2*Math.sin(a)]}));
+   o.plan_shape_status='photo_reference_round_components';
+  }else{
+   o.plan_rings=rectangleOutline(parts.map(([x,y,z,dx,dy])=>[x,y,x+dx,y+dy]));
+   o.plan_shape_status='photo_reference_bounding_components';
+  }
   const by={near:[],far:[],left:[],right:[]};
   for(const [x,y,h,dx,dy,dz] of parts){
    const distances=[['near',Math.abs(y-near)],['far',Math.abs(far-y-dy)],['left',Math.abs(x-x0)],['right',Math.abs(right(y+dy/2)-x-dx)]].sort((a,b)=>a[1]-b[1]);
