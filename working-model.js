@@ -503,6 +503,83 @@ function completeOfficeCeiling(db,room){
  w.ceiling={height_mm:height,world_z_mm:top,contour:ring,area_m2:area(ring)/1e6,source_status:g.plan.finished_ceiling_mm!=null?'confirmed_height_calculated_contour':'calculated_unverified'};
 }
 
+
+/* Build local exterior window sections from the room survey, including the
+   full depth of the frame and reveal. Archive exterior faces are clipped
+   locally; the perimeter of neighbouring rooms is not extrapolated. */
+function subtractBox(poly,box){
+ let inside=poly,parts=[];
+ for(const [j,k,sign] of [[0,box[0],1],[0,box[2],-1],[1,box[1],1],[1,box[3],-1],...(box.length===6?[[2,box[4],1],[2,box[5],-1]]:[])]){
+  if(inside.length<3)break;
+  const yes=[],no=[];
+  for(let i=0;i<inside.length;i++){
+   const p=inside[i],q=inside[(i+1)%inside.length],u=sign*(p[j]-k),v=sign*(q[j]-k);
+   (u>=-1e-8?yes:no).push(p);
+   if((u>=-1e-8)!==(v>=-1e-8)){const t=u/(u-v),a=p.map((n,m)=>n+(q[m]-n)*t);if(a.every(Number.isFinite)){yes.push(a);no.push(a);}}
+  }
+  if(no.length>=3)parts.push(no);inside=yes;
+ }
+ return {parts,inside};
+}
+function completeOfficeExterior(db,room){
+ const r=db.records,w=room.working,g=room.measurement,t=g?.exterior_wall_defaults;
+ if(!t||!w?.end||!w?.side||!w.anchor)return;
+ const [x0,near,z]=w.anchor,far=near+w.length_mm,H=w.height_mm,B=w.far_width_mm,N=w.end,S=w.side;
+ const depth=t.frame_depth_mm,out=t.external_reveal_mm,outerX=S.frame_x-depth-out,outerY=N.frame_y+depth+out;
+ const prefix='office-envelope-',status='calculated_unverified',color=[229,230,224,255],solid=[],walls=[];
+ const sections=[
+ {id:'left',axis:1,inside:x0,frame:S.frame_x,outer:outerX,start:near,end:far,niche:S.opening,opening:S.frame,low:S.frame_bottom_z,high:S.head_z},
+ {id:'far',axis:0,inside:far,frame:N.frame_y,outer:outerY,start:outerX,end:x0+B,niche:N.niche,opening:N.frame,low:N.frame_bottom_z,high:N.head_z}
+ ];
+ const crossArea=t=>{const [a,b,c]=t,u=b.map((v,j)=>v-a[j]),v=c.map((n,j)=>n-a[j]);return Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])/2;};
+ const fan=p=>p.slice(1,-1).map((q,i)=>[p[0],q,p[i+2]]).filter(t=>crossArea(t)>.00001);
+ const prism=(id,ring,lo,hi)=>{
+  const triangles=[...triangulateFace([ring.map(p=>[...p,lo])],[0,0,1]),...triangulateFace([ring.map(p=>[...p,hi])],[0,0,1])];
+  for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length];triangles.push(...fan([[...a,lo],[...b,lo],[...b,hi],[...a,hi]]));}
+  solid.push({id:prefix+id,kind:'wall',room_id:room.id,source_status:status,color,triangles});
+ };
+ for(const s of sections){
+  const pos=(u,n)=>s.axis===0?[u,n]:[n,u];
+  const [a,b]=s.niche,[c,d]=s.opening;
+  assert([a,b,c,d,s.low,s.high,s.outer].every(Number.isFinite)&&s.start<a&&b<s.end&&d>c&&s.high>s.low&&s.low>z&&s.high<z+H,'оконный узел фасада');
+  const piers=[[pos(s.start,s.inside),pos(a,s.inside),pos(c,s.frame),pos(c,s.outer),pos(s.start,s.outer)],[pos(b,s.inside),pos(s.end,s.inside),pos(s.end,s.outer),pos(d,s.outer),pos(d,s.frame)]];
+  const opening=[pos(a,s.inside),pos(c,s.frame),pos(c,s.outer),pos(d,s.outer),pos(d,s.frame),pos(b,s.inside)];
+  for(let i=0;i<piers.length;i++){const p=piers[i];walls.push({id:prefix+s.id+'-pier-'+i,rings:[[...p,p[0]]],source_status:status,field_verified:false,room_ids:[room.id],vertical_range_mm:[z,z+H]});prism(s.id+'-pier-'+i,p,z,z+H);}
+  prism(s.id+'-below',opening,z,s.low);prism(s.id+'-above',opening,s.high,z+H);
+  const win=r.windows.find(q=>q.frame_line&&q.frame_line.every(p=>Math.abs(p[1-s.axis]-s.frame)<.02)&&Math.abs(Math.min(...q.frame_line.map(p=>p[s.axis]))-c)<.02);
+  if(win){win.rings=[[...opening,opening[0]]];win.exterior_geometry_status=status;win.wall_normal_thickness_mm=Math.abs(s.outer-s.inside);}
+ }
+ const boxes=[[outerX-1,near,x0,far,z-1,z+H+1],[outerX-1,far,x0+B,outerY+1,z-1,z+H+1]];
+ // Split source triangles along the exact two local wall strips.
+ r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix)).map(a=>{
+  if(!['architecture','wall','reveal'].includes(a.kind)||!a.triangles.length)return a;
+  let changed=false;
+  const triangles=a.triangles.flatMap(t=>{
+   let polys=[t];for(const box of boxes){polys=polys.flatMap(p=>{const q=subtractBox(p,box);if(q.inside.length<3||fan(q.inside).length===0)return [p];changed=true;return q.parts;});}
+   return polys.flatMap(fan);
+  });return changed?{...a,triangles}:a;
+ }).filter(a=>a.triangles.length);
+ r.architecture.push(...solid);
+ // The cut-plane rings follow the same piers, without rendering the wall
+ // above and below the window as opaque plan geometry.
+ r.walls=r.walls.filter(a=>!a.id.startsWith(prefix)).map(a=>{
+  let changed=false,rings=a.rings;
+  for(const box of boxes){rings=rings.flatMap(raw=>{
+   const p=raw.slice();if(p.length>1&&Math.hypot(p[0][0]-p.at(-1)[0],p[0][1]-p.at(-1)[1])<.001)p.pop();
+   const q=subtractBox(p,box.slice(0,4));if(q.inside.length<3||area(q.inside)<.01)return [raw];changed=true;
+   return q.parts.filter(v=>area(v)>.01).map(v=>[...v,v[0]]);
+  });}
+  return changed?{...a,rings}:a;
+ }).filter(a=>a.rings.length);
+ r.walls.push(...walls);
+ w.exterior={status,outer_left_x_mm:outerX,outer_end_y_mm:outerY,left_thickness_mm:x0-outerX,end_thickness_mm:outerY-far,reference:'Внутренний контур сохранён; наружные плоскости по расчётной цепочке окон. Сопряжения с соседними участками не подтверждены.'};
+ for(const e of r.elevations.filter(q=>q.geometry?.room_id===room.id)){
+  const s=sections.find(v=>v.id===e.geometry.side);if(!s)continue;
+  const labels=['Наружный откос','Расчётная толщина стены'];
+  e.measurements=[...e.measurements.filter(v=>!labels.includes(v[0])),[labels[0],out,'типовой приблизительный обмер'],[labels[1],Math.abs(s.outer-s.inside),'расчёт, не уточнено']];
+ }
+}
+
 function completeOfficeDetails(db){
  const r=db.records,room=r.rooms.find(q=>q.id===db.survey.room_id),g=room?.measurement,w=room?.working;
  if(!g?.entrance||!w?.door||!w.end||!w.side||!w.anchor)return;
@@ -579,6 +656,7 @@ function completeOfficeDetails(db){
  room.ceiling_actual_mm=g.plan.finished_ceiling_mm??room.ceiling_actual_mm;
  officeFurnitureProjections(db,room);
  completeOfficeCeiling(db,room);
+ completeOfficeExterior(db,room);
  // Derive an office inventory with independent confidence status and bounds checks.
  w.inventory=[...r.objects.filter(o=>{const c=o.min.map((p,j)=>(p+o.max[j])/2);return c[0]>=x0&&c[0]<=x0+w.near_width_mm&&c[1]>=near&&c[1]<=far;}).map(o=>({id:o.id,name:o.name,bounds:[o.min,o.max],status:'archive_unverified'})),...r.photo_objects.filter(o=>Number(o.room)===room.id).map(o=>({id:o.id,name:o.name,bounds:o.preview_bounds,status:'visual_estimate'}))];
 }
