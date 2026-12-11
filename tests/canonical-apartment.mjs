@@ -91,6 +91,17 @@ assert.equal(ow.dimension_audit.conflicts.length,0,'Office survey-geometry confl
 assert.ok(ow.dimension_audit.records>=48,'Incomplete office dimensions');
 const photoOffice=r.photo_objects.filter(o=>Number(o.room)===office.id);
 assert.equal(photoOffice.length,16,'Missing office photo objects');
+// Architectural plans are not interior decoration inventories. Retain the objects in 3D.
+const planRoles=new Set(['furniture','fixed_equipment','visual_only']);
+assert.ok(r.photo_objects.every(o=>planRoles.has(o.plan_role)),'Photo object lacks canonical drawing visibility');
+const visualOnlyNames=['Синий ковёр','Растения на подоконнике','Растение у акустики','Две картины за спинкой дивана','Подвесной светильник'];
+for(const name of visualOnlyNames){
+ const o=photoOffice.find(x=>x.name===name);
+ assert.equal(o?.plan_role,'visual_only','Decor wrongly included on architectural drawing: '+name);
+ assert.ok(o?.parts?.length,'Decor was removed from the canonical 3D source: '+name);
+}
+assert.ok(photoOffice.some(x=>x.name==='Сине-зелёный диван'&&x.plan_role==='furniture'),'Sofa vanished from drawing');
+assert.ok(photoOffice.some(x=>x.name==='Рабочий стол'&&x.plan_role==='furniture'),'Desk vanished from drawing');
 assert.equal(photoOffice.reduce((sum,o)=>sum+o.parts.length,0),226,'Office photographed components missing');
 assert.ok(photoOffice.every(o=>o.plan_rings?.length&&o.plan_rings.every(r=>r.length>=3&&r.flat().every(Number.isFinite))),'Invalid office furniture plan');
 const sillPlants=photoOffice.find(o=>o.name==='Растения на подоконнике');
@@ -174,6 +185,9 @@ const once=signature();
 engine.openDatabase(result,db);
 assert.equal(signature(),once,'Duplicate geometry generated on reload');
 const loader=read('office-update-loader.js');
+assert.ok(loader.includes("!['furniture','fixed_equipment'].includes(o.plan_role)"),'Shared 2D plan does not filter decorative objects');
+assert.ok(loader.includes("(wg.object_details||[]).filter(d=>P.objects.some"),'Wall elevations do not filter decorative objects');
+assert.ok(loader.includes("for(const o of ph.objects){const verts=o.parts"),'3D objects are unexpectedly filtered');
 assert.ok(loader.includes("new URL('apartment-db.json'"),'Site not using current canonical apartment database');
 assert.ok(loader.includes('type="checkbox" checked> Размеры</label><select id="dimlevel"'),'Engineering dimensions are hidden on first open');
 assert.ok(!loader.includes('Обстановка по фото ≈\',\'<input id="photoobjects" type="checkbox">'),'Office furniture is forced off on first open');
