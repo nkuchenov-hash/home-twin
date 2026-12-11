@@ -65,7 +65,6 @@ window.HomeOffice={
   replace("view=[a[0]-550,14500-a[3]-550,a[2]-a[0]+1100,a[3]-a[1]+1100]","const pad=$('dims').checked?1050:650;view=[a[0]-pad,14500-a[3]-pad,a[2]-a[0]+2*pad,a[3]-a[1]+2*pad]");
   replace("$('reset').onclick=()=>","$('dimlevel').onchange=render;$('dims').onchange=()=>{if($('roomfocus').value)$('roomfocus').onchange();else render()};$('reset').onclick=()=>");
   replace("b.textContent='№ '+(n+1)+' · '+fmt(d.length_mm);","b.textContent=(d.label||'№ '+(n+1))+' · '+fmt(d.length_mm);");
-  replace("fill:'#e5e9e4','fill-rule':'evenodd',stroke:'#343c42','stroke-width':1","fill:'#f1f2f3','fill-rule':'evenodd',stroke:'#343c42','stroke-width':.9");
   replace("const p=$('elev');p.replaceChildren();","const p=$('elev');p.replaceChildren();");
 
   if(state.d.living_lighting){
