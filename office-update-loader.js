@@ -93,6 +93,8 @@ window.HomeOffice={
   // Engineering drawings are monochrome. Provenance is not visual geometry:
   // measured and calculated walls, hatches, symbols and dimensions use the same style.
   replace('</head>', '<style>#plan,#elev,#elevlarge,#elevlarge svg{filter:grayscale(1)}#plan .cut-wall,#plan .uncertain-wall{fill:url(#ht-wall-hatch);stroke:#252525;stroke-width:1.55;stroke-dasharray:none}#plan .dim-number.measured,#plan .dim-number.archived{fill:#303030;stroke:#fff;stroke-width:20}#plan .selection-wall{stroke:#252525}#plan .room-label:hover,#plan .room-label:focus{fill:#222}#plan .feature-hit:hover .window-symbol,#plan .feature-hit:focus .window-symbol,#plan .feature-hit.is-selected .window-symbol{stroke:#333}#plan .feature-hit:hover .feature-outline,#plan .feature-hit:focus .feature-outline,#plan .feature-hit.is-selected .feature-outline{stroke:#333;fill:#eee}@media print{svg{filter:grayscale(1)!important}}</style></head>');
+  // Legacy photo-floor polygons must never compete with canonical floor meshes.
+  html=html.replace(/const visualFloors=\[[^\n]*?\];/,'const visualFloors=[];');
   return html;
  }
 };
