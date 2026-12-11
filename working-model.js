@@ -271,8 +271,39 @@ function makeDatabase(geom,survey){
  assert(rooms.length>=8&&walls.length>0&&architecture.length>0,'полнота базы');
  restoreBathroomFloor(db);
  restoreBathroomPartition(db);
+ ensureCanonicalRoomFloors(db);
  inventoryApartment(db);
  return cp(db);
+}
+function ensureCanonicalRoomFloors(db){
+ const r=db.records;
+ const living=r.rooms.find(x=>x.id===5);
+ // Older source revisions have no living floor. Recover it from the eight
+ // archived wall corner endpoints only when the wardrobe has not been added.
+ if(living&&!living.geometry&&!r.rooms.some(x=>x.id===9)){
+  const refs=[[3437137,'a'],[3437159,'b'],[3440234,'a'],[3440234,'b'],[3437215,'b'],[3437215,'a'],[3438770,'a'],[3438668,'b']];
+  const outline=refs.map(([id,end])=>r.segments.find(s=>s.id===id)?.[end]?.slice(0,2));
+  if(outline.every(p=>p?.length===2&&p.every(Number.isFinite))&&area(outline)>0){
+   const id=-9805,source_refs=[...new Set(refs.map(v=>v[0]))],a=area(outline)/1e6;
+   r.floors=r.floors.filter(f=>f.id!==id);
+   r.floors.push({id,rings:[[...outline,outline[0]]],area:a,source_status:'calculated_unverified',source_refs});
+   living.geometry={floor_id:id,bounds:bounds(outline),area_m2:a,source_status:'calculated_unverified',status:'archive_wall_contour_reconstructed',source_refs};
+  }
+ }
+ for(const room of r.rooms.filter(q=>q.id===2||q.id===5)){
+  const f=r.floors.find(q=>q.id===room.geometry?.floor_id);
+  if(!f?.rings?.length)continue;
+  const sourceId=room.id===2?3436929:3437137;
+  const wall=r.architecture.find(q=>q.source_ref===sourceId||q.id==='face-'+sourceId);
+  if(!wall?.triangles?.length)continue;
+  const z=Math.min(...wall.triangles.flat().map(p=>p[2]));
+  if(!Number.isFinite(z))continue;
+  const triangles=triangulateFace(f.rings.map(ring=>ring.map(p=>[...p.slice(0,2),z])),[0,0,1]);
+  if(!triangles.length)continue;
+  const id='floor-room-'+room.id;
+  r.architecture=r.architecture.filter(q=>q.id!==id);
+  r.architecture.push({id,room_id:room.id,kind:'floor',source_status:f.source_status||'calculated_unverified',color:room.id===2?[56,57,54,255]:[174,168,155,255],triangles});
+ }
 }
 function inventoryApartment(db){
  const r=db.records,rooms=r.rooms,valid=p=>Array.isArray(p)&&p.length>=3&&p.slice(0,3).every(Number.isFinite);
@@ -541,6 +572,7 @@ function openDatabase(D,db){
  restoreBathroomPartition(db);
  completeOfficeDetails(db);
  removeUnsupportedWardrobeLining(db);
+ ensureCanonicalRoomFloors(db);
  inventoryApartment(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
