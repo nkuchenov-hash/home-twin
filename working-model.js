@@ -279,6 +279,7 @@ function calculateDatabase(db){
  for(const room of r.rooms){const b=room.geometry?.bounds;if(b){add('room-'+room.id,'Габарит X',b[2]-b[0]);add('room-'+room.id,'Габарит Y',b[3]-b[1]);}add('room-'+room.id,'Высота потолка',room.ceiling_actual_mm??room.nominal_ceiling_mm,room.ceiling_actual_mm!=null);}
  for(const w of r.windows){add('window-'+w.id,'Ширина',w.width,w.field_verified);add('window-'+w.id,'Глубина',w.frame_depth_mm??w.depth,w.field_verified&&w.frame_depth_mm!=null);if(w.section){for(const [label,key] of [['Внутренний откос','internal_reveal_mm'],['Толщина оконного блока','frame_depth_mm'],['Наружный откос','external_reveal_mm'],['Толщина стены по цепочке','wall_thickness_mm']])add('window-'+w.id,label,w.section[key],false,key==='wall_thickness_mm'?'расчёт по типовому узлу':'типовой узел / индивидуальный обмер');}}
  for(const room of r.rooms){const w=room.working;if(!w?.door?.leaf)continue;const id='room-'+room.id;
+ add(id,'Потолок: отметка от пола',w.ceiling?.height_mm??null,room.measurement?.plan?.finished_ceiling_mm!=null,'обмер / расчёт');
  add(id,'Дверь: высота',w.door.height_mm,room.measurement?.entrance?.actual_height_mm!=null,'обмер / SKP');
  add(id,'Дверь: толщина полотна',w.door.leaf.thickness_mm,false,'расчётный визуальный параметр');
  add(id,'Дверь: направление открывания',null,false,'не уточнено');
@@ -378,6 +379,21 @@ function officeFurnitureProjections(db,room){
  for(const e of r.elevations.filter(q=>q.geometry?.room_id===room.id))e.geometry.object_details=projected[e.geometry.side]||[];
 }
 
+
+/* Canonical ceiling, derived from the same closed contour as the floor.
+   Preserve imported upper wall faces; they are not room ceilings. */
+function completeOfficeCeiling(db,room){
+ const w=room.working,g=room.measurement;if(!w?.contour||!w.anchor||!g?.plan)return;
+ const r=db.records,z=w.anchor[2],height=g.plan.finished_ceiling_mm??w.height_mm,top=z+height,ring=w.contour.slice();
+ if(ring.length>1&&Math.hypot(ring[0][0]-ring.at(-1)[0],ring[0][1]-ring.at(-1)[1])<.001)ring.pop();
+ if(ring.length!==4||!ring.flat().every(Number.isFinite)||!Number.isFinite(top))return;
+ const id='office-confirmed-ceiling',triangles=triangulateFace([ring.map(p=>[...p,top])],[0,0,1]);
+ assert(Math.abs(triangles.reduce((sum,t)=>sum+area(t.map(p=>p.slice(0,2))),0)-area(ring))<.1,'площадь потолка кабинета');
+ r.architecture=r.architecture.filter(a=>a.id!==id);
+ r.architecture.push({id,kind:'ceiling',room_id:room.id,source_status:g.plan.finished_ceiling_mm!=null?'owner_confirmed_height_calculated_contour':'calculated_unverified',color:[235,233,226,255],triangles});
+ w.ceiling={height_mm:height,world_z_mm:top,contour:ring,area_m2:area(ring)/1e6,source_status:g.plan.finished_ceiling_mm!=null?'confirmed_height_calculated_contour':'calculated_unverified'};
+}
+
 function completeOfficeDetails(db){
  const r=db.records,room=r.rooms.find(q=>q.id===db.survey.room_id),g=room?.measurement,w=room?.working;
  if(!g?.entrance||!w?.door||!w.end||!w.side||!w.anchor)return;
@@ -453,6 +469,7 @@ function completeOfficeDetails(db){
  w.unresolved={...w.unresolved,door_leaf_thickness:ep.leaf_thickness_mm==null,door_swing:ep.swing==null,sill_thickness:g.end_window.sill_thickness_mm==null};
  room.ceiling_actual_mm=g.plan.finished_ceiling_mm??room.ceiling_actual_mm;
  officeFurnitureProjections(db,room);
+ completeOfficeCeiling(db,room);
  // Derive an office inventory with independent confidence status and bounds checks.
  w.inventory=[...r.objects.filter(o=>{const c=o.min.map((p,j)=>(p+o.max[j])/2);return c[0]>=x0&&c[0]<=x0+w.near_width_mm&&c[1]>=near&&c[1]<=far;}).map(o=>({id:o.id,name:o.name,bounds:[o.min,o.max],status:'archive_unverified'})),...r.photo_objects.filter(o=>Number(o.room)===room.id).map(o=>({id:o.id,name:o.name,bounds:o.preview_bounds,status:'visual_estimate'}))];
 }
