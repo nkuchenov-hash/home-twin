@@ -44,7 +44,13 @@ for(const room of r.rooms) {
   }
  }
  const calculated=polygonArea(poly)/1e6;
- assert.ok(Math.abs(calculated-room.geometry.area_m2)<.001,'Room area inconsistent: '+room.name);
+ const referenceArea=room.geometry.area_type==='external_envelope'?room.geometry.clear_floor_area_m2:room.geometry.area_m2;
+ assert.ok(Number.isFinite(referenceArea),'Missing clear floor area: '+room.name);
+ assert.ok(Math.abs(calculated-referenceArea)<.001,'Room clear floor area inconsistent: '+room.name);
+ if(room.geometry.area_type==='external_envelope'){
+  const w=room.measurement?.width_mm,l=room.measurement?.length_mm;
+  assert.ok(w>0&&l>0&&Math.abs(room.geometry.area_m2-w*l/1e6)<.001,'External envelope area inconsistent: '+room.name);
+ }
 }
 // Cabinet geometry and its 2D/3D views are derived from this same canonical DB.
 const office=r.rooms.find(x=>x.id===4);
