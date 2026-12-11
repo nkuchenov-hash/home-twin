@@ -327,6 +327,60 @@ function inventoryApartment(db){
  const result={items,photo_refs:[...new Set(items.flatMap(o=>o.photo_refs))],rooms:rooms.map(room=>{const a=items.filter(o=>o.room_id===room.id);return {id:room.id,name:room.name,has_floor:floor.some(f=>f.id===room.id),archive_objects:a.filter(o=>o.source==='archive').length,photo_objects:a.filter(o=>o.source==='photo').length,confirmed_dimensions:a.filter(o=>o.dimensions_status==='measured').length};}),unassigned:items.filter(o=>o.room_id==null).length,photo_archive_completeness:'unknown',photo_match_verified:false};
  r.inventory=result;return result;
 }
+
+function officeMeasurementAudit(db){
+ const r=db.records,room=r.rooms.find(o=>o.id===db.survey.room_id),g=room?.measurement,w=room?.working;
+ if(!g||!w?.anchor||!w.end||!w.side||!w.door)return [];
+ const id='room-'+room.id,rows=[],[x0,near,z]=w.anchor,far=near+w.length_mm;
+ const append=(key,label,observation,geometry,status,method='обмер / рабочая геометрия',unit='мм')=>{
+  const v=Number.isFinite(observation)?observation:null,k=Number.isFinite(geometry)?geometry:null;
+  const residual=v!=null&&k!=null?k-v:null,verified=status==='measured'&&v!=null&&(residual==null||Math.abs(residual)<.51);
+  rows.push({entity:id+'-'+key,label,value_mm:k??v,unit,status:verified?'confirmed':k==null&&v==null?'unknown':'calculated_unverified',observed_mm:v,calculated_mm:k,residual_mm:residual,method,observation_status:status});
+ };
+ const p=g.plan,e=g.entrance,n=g.end_window,s=g.side_window,pi=g.pipes,N=w.end,S=w.side;
+ const add=(...args)=>append(...args);
+ add('width-entrance','Ширина у входа',p.near_width_mm,w.near_width_mm,'measured');
+ add('width-end','Ширина у торца',p.far_width_mm,w.far_width_mm,'measured');
+ add('length','Длина кабинета',p.length_mm,w.length_mm,'approximate','1597 + 1453 + 2198; рабочая цепочка');
+ add('height','Высота потолка',p.finished_ceiling_mm,w.height_mm,'measured');
+ add('door-span','Ширина между наличниками',e.inner_span_mm,w.door.inner[1]-w.door.inner[0],'measured');
+ add('door-trim','Ширина наличника',e.trim_width_mm,w.door.inner[0]-w.door.outer[0],'measured');
+ add('door-long','Длинный простенок до внутреннего края наличника',e.inner_door_edges_plan_x_mm[0],w.door.inner[0]-x0,'measured');
+ add('door-short','Короткий простенок до внутреннего края наличника',p.near_width_mm-e.inner_door_edges_plan_x_mm[1],x0+w.near_width_mm-w.door.inner[1],'measured');
+ for(const [key,a,b,dep,niche] of [['end',n,N,n.inner_wall_to_frame_mm,n.wall_plane_niche_width_mm],['side',s,S,s.reveal_mm,s.width_mm]]){
+  const prefix=key==='end'?'Торцевое окно':'Боковое окно';
+  add(key+'-frame-width',prefix+': ширина рамы',a.frame_width_mm,b.frame[1]-b.frame[0],key==='end'?'measured':'approximate');
+  add(key+'-niche-width',prefix+': ширина ниши',niche,key==='end'?b.niche[1]-b.niche[0]:b.opening[1]-b.opening[0],key==='end'?'measured':'archive');
+  add(key+'-reveal',prefix+': внутренний откос',dep,key==='end'?b.frame_y-far:x0-b.frame_x,'measured');
+  add(key+'-frame-height',prefix+': высота рамы',a.frame_height_mm,b.head_z-b.frame_bottom_z,'measured');
+  add(key+'-sill-z',prefix+': высота подоконника',a.sill_top_z_mm,b.sill_z-z,'measured');
+  add(key+'-bottom',prefix+': низ рамы',a.frame_bottom_z_mm,b.frame_bottom_z-z,'measured');
+  add(key+'-head',prefix+': верх рамы',null,b.head_z-z,'calculated','низ + высота');
+  add(key+'-head-clear',prefix+': от верха до потолка',null,z+w.height_mm-b.head_z,'calculated','высота потолка − верх рамы');
+  if(a.section){add(key+'-frame-depth',prefix+': глубина блока',a.section.frame_depth_mm,b.frame_depth_mm,'approximate','типовой обмер');
+    add(key+'-external-reveal',prefix+': наружный откос',a.section.external_reveal_mm,null,'approximate','типовой обмер');
+    add(key+'-wall-depth',prefix+': толщина стены',null,a.section.wall_thickness_mm,'calculated','внутренний откос + блок + наружный откос');}
+ }
+ add('side-end-clear','Боковое окно: от торца до рамы',s.end_corner_to_window_mm,far-S.frame[1],'measured');
+ add('side-entry-clear','Боковое окно: от входа до рамы',s.window_to_entrance_wall_mm,S.frame[0]-near,'measured');
+ add('end-sill-width','Торцевой подоконник: длина',n.sill_length_mm,N.sill[1]-N.sill[0],'measured');
+ add('end-sill-left','Торцевой подоконник: от левого угла',n.sill_edges_mm[0],N.sill[0]-x0,'measured');
+ add('end-sill-right','Торцевой подоконник: до правого угла',p.far_width_mm-n.sill_edges_mm[1],x0+w.far_width_mm-N.sill[1],'measured');
+ add('end-sill-proj','Торцевой подоконник: выступ',n.sill_projection_mm,far-N.sill_front_y,'measured');
+ add('end-sill-left-overhang','Торцевой подоконник: левый выступ',n.side_overhang_mm[0],null,'measured','исходный обмер; не заменять расчётной центровкой');
+ add('end-sill-right-overhang','Торцевой подоконник: правый выступ',n.side_overhang_mm[1],null,'measured','исходный обмер; не заменять расчётной центровкой');
+ add('end-niche-residual','Разница ширины ниши по двум цепочкам',null,n.sill_length_mm-n.side_overhang_mm[0]-n.side_overhang_mm[1]-n.wall_plane_niche_width_mm,'calculated','сохранено исходное расхождение, не корректировать обмеры');
+ const pipe=w.pipes;
+ if(pipe){add('pipe-diameter','Трубы: диаметр',pi.diameter_mm,pipe.diameter_mm,'measured');add('pipe-gap','Трубы: просвет',pi.clear_gap_mm,pipe.axis_x_mm[1]-pipe.axis_x_mm[0]-pipe.diameter_mm,'measured');add('pipe-axis-gap','Трубы: межосевое расстояние',null,pipe.axis_x_mm[1]-pipe.axis_x_mm[0],'calculated');add('pipe-sill-gap','Трубы: от подоконника до края первой трубы',pi.sill_gap_mm,pipe.axis_x_mm[0]-pipe.diameter_mm/2-N.sill[1],'measured');add('pipe-wall-gap','Трубы: от стены до края',pi.wall_clearance_mm,far-pipe.axis_y_mm-pipe.diameter_mm/2,'approximate');add('pipe-height','Трубы: высота',pi.z_extent_mm?pi.z_extent_mm[1]-pi.z_extent_mm[0]:null,pipe.z_extent_mm?pipe.z_extent_mm[1]-pipe.z_extent_mm[0]:null,'measured');}
+ const lights=r.objects.filter(o=>o.category==='lighting'&&o.min[1]>=near&&o.max[1]<=far&&o.min[0]>=x0&&o.max[0]<=x0+w.near_width_mm+200);
+ w.engineering={status:'partial',lighting_archive:lights.map(o=>({id:o.id,name:o.name,bounds_mm:[o.min,o.max],status:'archive_not_confirmed_current'})),sockets:{status:'unknown',coordinates_mm:null,count:null},switches:{status:'unknown',coordinates_mm:null,count:null},wiring:{status:'unknown',routes:null}};
+ add('lighting-count','Светильники: количество в архиве',null,lights.length,'archive','SKP; актуальность не подтверждена','шт.');
+ add('socket-count','Розетки: количество',null,null,'unknown','нет фактических данных','шт.');
+ add('switch-count','Выключатели: количество',null,null,'unknown','нет фактических данных','шт.');
+ w.dimension_audit={records:rows.length,confirmed:rows.filter(r=>r.status==='confirmed').length,conflicts:rows.filter(r=>r.observation_status==='measured'&&r.residual_mm!=null&&Math.abs(r.residual_mm)>.51),engineering_status:'partial'};
+ return rows;
+}
+
 function calculateDatabase(db){
  const r=db.records,out=[],add=(entity,label,value,verified=false,method='геометрия')=>out.push({entity,label,value_mm:value==null?null:Math.round(value*100)/100,status:value==null?'unknown':verified?'confirmed':'calculated_unverified',method});
  for(const w of [...r.walls,...r.uncertain_walls]){const p=w.rings[0],b=bounds(p);add(w.id,'Габарит X',b[2]-b[0]);add(w.id,'Габарит Y',b[3]-b[1]);for(let i=0;i<p.length-1;i++)add(w.id,'Грань '+(i+1),Math.hypot(p[i+1][0]-p[i][0],p[i+1][1]-p[i][1]));if(w.vertical_range_mm)add(w.id,'Высота',w.vertical_range_mm[1]-w.vertical_range_mm[0]);}
@@ -345,6 +399,7 @@ function calculateDatabase(db){
  for(const d of r.measurements){if(d.a&&d.b){const length=Math.hypot(...d.a.map((v,j)=>v-d.b[j]));if(d.observed_mm===undefined)d.observed_mm=d.source_status==='measured'?d.length_mm:null;d.calculated_mm=length;d.residual_mm=d.observed_mm==null?null:length-d.observed_mm;d.length_mm=length;const agrees=d.observed_mm!=null&&Math.abs(d.residual_mm)<.5;if(d.observed_mm!=null)d.source_status=agrees?'measured':'calculated_unverified';}add('dimension-'+d.id,d.label||'Размер',d.length_mm,d.source_status==='measured','координаты концов');const rec=out.at(-1);rec.observed_mm=d.observed_mm??null;rec.residual_mm=d.residual_mm??null;}
  for(const e of r.elevations){const w=e.geometry;add('elevation-'+e.id,'Ширина развёртки',w.width);add('elevation-'+e.id,'Высота развёртки',w.height);}
  for(const s of r.segments)add('segment-'+s.id,'Длина отрезка',Math.hypot(...s.a.map((v,i)=>v-s.b[i])),s.source_status==='measured','координаты концов');
+ out.push(...officeMeasurementAudit(db));
  return out;
 }
 
@@ -756,5 +811,5 @@ function compile(D,g){
  compileExteriorSections(D,g);
  return {data:D,revision:D.working,point,skipObjects,dropTriangle};
 }
-window.HomeTwinWorking={correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline};
+window.HomeTwinWorking={correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
 })();
