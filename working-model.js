@@ -866,6 +866,23 @@ function removeUnsupportedWardrobeLining(db){
 
 
 /* Printable engineering sheets are derived on demand, never a second model. */
+// Render-only triangle normalization: eliminate exactly coincident faces with
+// identical category/material, without editing the canonical records.
+function uniqueRenderTriangles(surfaces){
+ const out=[],seen=new Set(),scale=1e5;
+ for(const f of surfaces){
+  const poly=f.pts||[];
+  if(poly.length<3)continue;
+  for(let i=1;i+1<poly.length;i++){
+   const pts=[poly[0],poly[i],poly[i+1]];
+   if(pts.some(p=>!Array.isArray(p)||p.length!==3||p.some(x=>!Number.isFinite(x))))continue;
+   const token=f.kind+'|'+(f.color||[]).join(',')+'|'+pts.map(p=>p.map(x=>Math.round(x*scale)).join(':')).sort().join(';');
+   if(seen.has(token))continue;
+   seen.add(token);out.push({...f,pts});
+  }
+ }
+ return out;
+}
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
@@ -886,6 +903,7 @@ function openDatabase(D,db){
  D.engineering={...m.engineering,walls:r.walls.map(w=>w.rings),inferred_walls:r.uncertain_walls,wallgroups:Object.fromEntries(r.elevations.map(e=>[e.id,e.geometry])),windows:r.windows,floors:r.floors,objects:r.objects,room_geometry};
  D.photo_layer={...m.photo,objects:r.photo_objects};D.room_measurements=room_measurements;
  D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map(pts=>({pts,color:a.color,kind:a.kind,status:a.source_status,entity_id:a.id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
+ D.working.surfaces=uniqueRenderTriangles(D.working.surfaces);
  D.source_records=m.source_records;D.canonical=db;D.root_faces_2018=[];
  const translations=new Map(r.objects.map(o=>[o.id,o.asset_translation_mm||[0,0,0]]));
  const skipObjects=new Set([0,...m.skip_asset_ids]);const point=(p,id)=>{const t=translations.get(id)||[0,0,0];return p.map((v,j)=>v+(t[j]||0));};
