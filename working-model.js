@@ -797,6 +797,57 @@ function removeUnsupportedWardrobeLining(db){
  }
 }
 
+
+/* Printable engineering sheets are derived on demand, never a second model. */
+function officeEngineeringSheets(db,showFurniture=true,showDims=true){
+ const r=db.records,room=r.rooms.find(o=>o.id===db.survey.room_id),w=room?.working;if(!w?.anchor)return [];
+ const [x0,y0,z0]=w.anchor,L=w.length_mm,A=w.near_width_mm,B=w.far_width_mm,H=w.height_mm,N=w.end,S=w.side;
+ const F=v=>Math.round(v*10)/10,fmt=v=>String(F(v)).replace('.',','),local=p=>[p[0]-x0,p[1]-y0];
+ const esc=s=>String(s).replace(/[&<>"']/g,v=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[v]));
+ const page=(name,width,height)=>{let buf=[];const X=p=>[F(p[0]),F(height-p[1])],line=(a,b,c='thin')=>{a=X(a);b=X(b);buf.push('<line x1="'+a[0]+'" y1="'+a[1]+'" x2="'+b[0]+'" y2="'+b[1]+'" class="'+c+'"/>')},poly=(p,c='thin')=>{if(p?.length>2)buf.push('<polygon points="'+p.map(q=>X(q).join(',')).join(' ')+'" class="'+c+'"/>')},txt=(p,v,rot=0,c='label')=>{p=X(p);buf.push('<text x="'+p[0]+'" y="'+p[1]+'" class="'+c+'"'+(rot?' transform="rotate('+rot+' '+p[0]+' '+p[1]+')"':'')+'>'+esc(v)+'</text>')};
+ const dim=(a,b,off,vertical=false,value=null)=>{if(!showDims)return;const u=vertical?0:1,pa=a.slice(),pb=b.slice();pa[u]=pb[u]=off;line(a,pa,'dim');line(b,pb,'dim');line(pa,pb,'dim');for(const q of [pa,pb])line([q[0]-25,q[1]-25],[q[0]+25,q[1]+25],'thin');const mid=[(pa[0]+pb[0])/2,(pa[1]+pb[1])/2];mid[u]+=vertical?-75:55;txt(mid,value??fmt(Math.hypot(b[0]-a[0],b[1]-a[1])),vertical?-90:0,'dimension');};
+ const circle=(p,rad,c='thin')=>{p=X(p);buf.push('<circle cx="'+p[0]+'" cy="'+p[1]+'" r="'+rad+'" class="'+c+'"/>')};
+ const finish=(view)=>({name,svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="'+view.join(' ')+'" role="img" aria-label="'+esc(name)+'"><style>.thin,.wall,.furniture,.glass,.sill,.pipe,.dim{stroke:#252525;stroke-width:6;fill:none;stroke-linejoin:round}.wall{fill:#dfdfdf;stroke-width:9}.furniture{fill:#f4f4f4;stroke-width:5}.glass{fill:#fff;stroke-width:4}.sill{fill:#eee}.pipe{fill:#ddd}.dim{stroke-width:3}.label,.dimension{font:80px Arial,sans-serif;fill:#222;text-anchor:middle;dominant-baseline:middle}.dimension{font-size:72px;paint-order:stroke;stroke:#fff;stroke-width:16;stroke-linejoin:round}</style>'+buf.join('')+'</svg>'});return{line,poly,txt,dim,circle,finish};};
+ const sheets=[],p=page('План кабинета',A,L);
+ p.poly(w.contour.map(local),'thin');
+ for(const wall of r.walls.filter(q=>q.id.startsWith('office-envelope-')))for(const ring of wall.rings)p.poly(ring.map(local),'wall');
+ // Internal partitions are represented by their verified interior face; do not invent their thickness.
+ p.line([A,0],[B,L]);p.line([0,0],[w.door.inner[0]-x0,0]);p.line([w.door.inner[1]-x0,0],[A,0]);
+ for(const q of r.windows.filter(q=>q.exterior_geometry_status))for(const ring of q.rings)p.poly(ring.map(local),'glass');
+ for(const q of r.windows.filter(q=>q.exterior_geometry_status&&q.frame_profile_polygon))p.poly(q.frame_profile_polygon.map(local),'sill');
+ for(const q of r.plan_features.filter(q=>q.kind==='sill'&&q.points.every(a=>a[0]>=x0-500&&a[0]<=x0+A+20&&a[1]>=y0&&a[1]<=y0+L+500)))p.poly(q.points.map(local),'sill');
+ if(w.door.leaf)p.poly(w.door.leaf.plan_ring.map(local),'furniture');
+ if(showFurniture)for(const o of r.photo_objects.filter(q=>Number(q.room)===room.id&&!q.name.includes('светильник')))for(const ring of o.plan_rings||[])p.poly(ring.map(local),'furniture');
+ if(w.pipes)for(const a of w.pipes.axis_x_mm)p.circle([a-x0,w.pipes.axis_y_mm-y0],w.pipes.diameter_mm/2,'pipe');
+ p.dim([0,0],[A,0],-650);p.dim([0,L],[B,L],L+800);p.dim([0,0],[0,L],-1050,true);
+ for(const [a,b] of [[0,S.frame[0]-y0],[S.frame[0]-y0,S.frame[1]-y0],[S.frame[1]-y0,L]])p.dim([0,a],[0,b],-770,true);
+ for(const [a,b] of [[0,w.door.inner[0]-x0],[w.door.inner[0]-x0,w.door.inner[1]-x0],[w.door.inner[1]-x0,A]])p.dim([a,0],[b,0],-380);
+ for(const [a,b] of [[0,N.sill[0]-x0],[N.sill[0]-x0,N.sill[1]-x0],[N.sill[1]-x0,B]])p.dim([a,L],[b,L],L+530);
+ p.txt([A/2,L/2+300],fmt(w.area_m2)+' м²',0);sheets.push(p.finish([-1320,-1040,A+1680,L+1840]));
+ for(const side of ['far','left','right','near']){
+  const e=r.elevations.find(q=>q.geometry?.room_id===room.id&&q.geometry.side===side);if(!e)continue;
+  const g=e.geometry,W=g.width,hh=g.height,k=page(({far:'Торцевая стена',left:'Левая стена',right:'Правая стена',near:'Стена с дверью'})[side],W,hh);
+  for(const d of g.details||[])k.poly(d.ring,d.kind==='wall'?'wall':d.kind==='pipe'?'pipe':d.kind==='glass'?'glass':d.kind==='sill'?'sill':'thin');
+  if(showFurniture)for(const o of g.object_details||[])for(const ring of o.rings)k.poly(ring,'furniture');
+  k.dim([0,0],[W,0],-420);k.dim([0,0],[0,hh],-380,true);
+  const win=side==='far'?N:side==='left'?S:null;
+  if(win){const start=win.frame[0]-(side==='far'?x0:y0),end=win.frame[1]-(side==='far'?x0:y0),lo=win.frame_bottom_z-z0,hi=win.head_z-z0;
+   for(const [a,b] of [[0,start],[start,end],[end,W]])k.dim([a,hh],[b,hh],hh+290);
+   for(const [a,b] of [[0,lo],[lo,hi],[hi,hh]])k.dim([W,a],[W,b],W+260,true);
+  }
+  if(side==='near'){const a=w.door.inner[0]-x0,b=w.door.inner[1]-x0;for(const [u,v] of [[0,a],[a,b],[b,W]])k.dim([u,hh],[v,hh],hh+290);k.dim([W,0],[W,w.door.height_mm],W+260,true);}
+  sheets.push(k.finish([-650,-490,W+1250,hh+1200]));
+ }
+ for(const [name,rec,win] of [['Сечение торцевого окна',room.measurement.end_window,N],['Сечение бокового окна',room.measurement.side_window,S]]){
+  const sec=rec.section;if(!sec)continue;const inside=sec.internal_reveal_mm,dep=sec.frame_depth_mm,out=sec.external_reveal_mm,T=inside+dep+out,k=page(name,T,700);
+  k.poly([[0,250],[inside,250],[inside,430],[0,430]],'wall');k.poly([[inside,250],[inside+dep,250],[inside+dep,430],[inside,430]],'glass');k.poly([[inside+dep,250],[T,250],[T,430],[inside+dep,430]],'wall');
+  for(const [a,b] of [[0,inside],[inside,inside+dep],[inside+dep,T]])k.dim([a,250],[b,250],120);k.dim([0,250],[T,250],0);k.txt([0,560],'Комната',0);k.txt([T,560],'Улица',0);
+  // Larger scale for the compact section, including dimensions.
+  sheets.push(k.finish([-220,-100,T+440,900]));
+ }
+ return sheets;
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
@@ -989,5 +1040,5 @@ function compile(D,g){
  compileExteriorSections(D,g);
  return {data:D,revision:D.working,point,skipObjects,dropTriangle};
 }
-window.HomeTwinWorking={correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
+window.HomeTwinWorking={officeEngineeringSheets,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
 })();
