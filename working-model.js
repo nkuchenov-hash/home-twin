@@ -408,6 +408,28 @@ function completeBathroomDetails(db){
  assert(Math.abs(tris.reduce((n,t)=>n+area(t.map(q=>q.slice(0,2))),0)-area(outline))<.1,'площадь потолка ванной');
  r.architecture=r.architecture.filter(q=>q.id!==ceilingId);
  r.architecture.push({id:ceilingId,room_id:2,kind:'ceiling',source_status:status,color:[241,240,236,255],triangles:tris});
+ // Visual glazing is a derivative of the same archived window and opening.
+ // A single pane is displayed; number of sashes and the exact glass depth
+ // remain unknown, so neither the archive nor field dimensions are altered.
+ const glazingId='bathroom-window-glazing';
+ r.architecture=r.architecture.filter(q=>q.id!==glazingId);
+ const archiveWindow=r.windows.find(q=>q.id===3434296);
+ const windowElevation=r.elevations.find(q=>q.id===prefix+'window')?.geometry?.opening;
+ const wr=archiveWindow?.rings?.[0];
+ if(wr?.length>=4&&windowElevation?.kind==='window'){
+  const xs=wr.map(q=>q[0]),ys=wr.map(q=>q[1]);
+  const xlo=Math.min(...xs),xhi=Math.max(...xs),ylo=Math.min(...ys),yhi=Math.max(...ys);
+  const lo=z0+windowElevation.bottom_mm,hi=z0+windowElevation.top_mm;
+  const span=yhi-ylo,expected=windowElevation.end_mm-windowElevation.start_mm;
+  if([xlo,xhi,ylo,yhi,lo,hi].every(Number.isFinite)&&xhi-xlo>10&&hi-lo>100&&Math.abs(span-expected)<3){
+   const x=(xlo+xhi)/2,a=[x,ylo,lo],b=[x,yhi,lo],c=[x,yhi,hi],d=[x,ylo,hi];
+   r.architecture.push({id:glazingId,room_id:2,kind:'glass',color:[182,205,216,95],
+    source_status:'calculated_unverified',field_verified:false,render_only:true,
+    source_refs:[3434296],plane_status:'window_depth_visual_estimate_not_measured',
+    triangles:[[a,b,c],[a,c,d]]});
+  }
+ }
+
  room.geometry.ceiling={height_mm:H,world_z_mm:z0+H,area_m2:area(outline)/1e6,source_status:status,actual_height_mm:room.ceiling_actual_mm??null};
  room.geometry.openings=r.elevations.filter(e=>e.geometry.room_id===2&&e.geometry.opening).map(e=>({...e.geometry.opening,side:e.geometry.side}));
  return true;
