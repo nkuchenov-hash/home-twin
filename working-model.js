@@ -608,6 +608,26 @@ function completeOfficeExterior(db,room){
  }
 }
 
+
+/* An actual photo survey can replace archived objects without destroying the
+   original record. Local geometry is translated using the canonical room anchor. */
+function applyRoomPhotoSurvey(db,room){
+ const survey=db.survey.photo_surveys?.find(q=>q.room_id===room.id);
+ if(!survey||!room.working?.anchor)return;
+ const r=db.records,anchor=room.working.anchor,ids=new Set(survey.objects.map(q=>q.id)),hidden=new Set(survey.superseded_archive_ids||[]);
+ const mapped=survey.objects.map(o=>{
+  const parts=o.parts.map(p=>[p[0]+anchor[0],p[1]+anchor[1],p[2]+anchor[2],...p.slice(3)]);
+  const bounds=[Array.from({length:3},(_,j)=>Math.min(...parts.map(p=>p[j]))),Array.from({length:3},(_,j)=>Math.max(...parts.map(p=>p[j]+p[j+3])))];
+  assert(parts.length&&parts.every(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0)),'фотокомпоненты');
+  return {...o,room:room.id,parts,preview_bounds:bounds,photos:o.photos||[],status:'photo_reference_reconstruction',geometry_status:'visual_estimate_not_measured',actual_dimensions_mm:null,actual_coordinates_mm:null};
+ });
+ r.photo_objects=[...r.photo_objects.filter(q=>!ids.has(q.id)),...mapped];
+ for(const o of r.objects){if(hidden.has(o.id)){o.source_status='superseded_photo';o.current_model=false;}}
+ db.meta.photo.archive_hidden_in_preview=[...new Set([...(db.meta.photo.archive_hidden_in_preview||[]),...hidden])];
+ db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,...hidden])];
+ room.working.photo_reconstruction={source_count:survey.source_count,objects:mapped.length,status:'visual_geometry_not_photogrammetry',verified:false,source_date:survey.source_date};
+}
+
 function completeOfficeDetails(db){
  const r=db.records,room=r.rooms.find(q=>q.id===db.survey.room_id),g=room?.measurement,w=room?.working;
  if(!g?.entrance||!w?.door||!w.end||!w.side||!w.anchor)return;
@@ -682,11 +702,12 @@ function completeOfficeDetails(db){
  }
  w.unresolved={...w.unresolved,door_leaf_thickness:ep.leaf_thickness_mm==null,door_swing:ep.swing==null,sill_thickness:g.end_window.sill_thickness_mm==null};
  room.ceiling_actual_mm=g.plan.finished_ceiling_mm??room.ceiling_actual_mm;
+ applyRoomPhotoSurvey(db,room);
  officeFurnitureProjections(db,room);
  completeOfficeCeiling(db,room);
  completeOfficeExterior(db,room);
  // Derive an office inventory with independent confidence status and bounds checks.
- w.inventory=[...r.objects.filter(o=>{const c=o.min.map((p,j)=>(p+o.max[j])/2);return c[0]>=x0&&c[0]<=x0+w.near_width_mm&&c[1]>=near&&c[1]<=far;}).map(o=>({id:o.id,name:o.name,bounds:[o.min,o.max],status:'archive_unverified'})),...r.photo_objects.filter(o=>Number(o.room)===room.id).map(o=>({id:o.id,name:o.name,bounds:o.preview_bounds,status:'visual_estimate'}))];
+ w.inventory=[...r.objects.filter(o=>{const c=o.min.map((p,j)=>(p+o.max[j])/2);return c[0]>=x0&&c[0]<=x0+w.near_width_mm&&c[1]>=near&&c[1]<=far;}).map(o=>({id:o.id,name:o.name,bounds:[o.min,o.max],status:o.current_model===false?'superseded_photo':'archive_unverified'})),...r.photo_objects.filter(o=>Number(o.room)===room.id).map(o=>({id:o.id,name:o.name,bounds:o.preview_bounds,status:'visual_estimate'}))];
 }
 
 /* Canonical correction: unsupported generated lining along the existing right wall.
