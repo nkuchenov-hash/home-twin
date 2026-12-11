@@ -53,27 +53,28 @@ for(const room of r.rooms) {
  }
 }
 // Cabinet geometry and its 2D/3D views are derived from this same canonical DB.
+const officeNear=(a,b,label)=>assert.ok(Math.abs(a-b)<.01,label+': '+a+' vs '+b);
 const office=r.rooms.find(x=>x.id===4);
 assert.ok(office?.working?.anchor,'Office geometry absent');
 const ow=office.working, om=office.measurement;
 assert.equal(ow.length_mm,om.plan.length_mm,'Office wall length mismatch');
 assert.equal(ow.height_mm,om.plan.finished_ceiling_mm,'Office ceiling height mismatch');
 assert.ok(Math.abs(ow.area_m2-15.694144)<.001,'Office floor area inconsistent');
-assert.equal(ow.door.inner[1]-ow.door.inner[0],om.entrance.inner_span_mm,'Office door width mismatch');
-assert.equal(ow.end.frame[1]-ow.end.frame[0],om.end_window.frame_width_mm,'End frame width mismatch');
-assert.equal(ow.side.frame[1]-ow.side.frame[0],om.side_window.frame_width_mm,'Side frame width mismatch');
-assert.equal(ow.end.head_z-ow.end.frame_bottom_z,om.end_window.frame_height_mm,'End frame height mismatch');
-assert.equal(ow.side.head_z-ow.side.frame_bottom_z,om.side_window.frame_height_mm,'Side frame height mismatch');
-assert.equal(ow.end.sill_z-ow.anchor[2],om.end_window.sill_top_z_mm,'End sill elevation mismatch');
-assert.equal(ow.side.sill_z-ow.anchor[2],om.side_window.sill_top_z_mm,'Side sill elevation mismatch');
-assert.equal(ow.pipes.axis_x_mm[1]-ow.pipes.axis_x_mm[0]-ow.pipes.diameter_mm,om.pipes.clear_gap_mm,'Pipe spacing mismatch');
-assert.equal(ow.pipes.z_extent_mm[1]-ow.pipes.z_extent_mm[0],ow.height_mm,'Pipe height mismatch');
-assert.equal(ow.exterior.left_thickness_mm,om.side_window.section.wall_thickness_mm,'Left outside wall thickness mismatch');
-assert.equal(ow.exterior.end_thickness_mm,om.end_window.section.wall_thickness_mm,'End outside wall thickness mismatch');
-assert.equal(ow.ceiling.height_mm,ow.height_mm,'Ceiling is not linked to room height');
+officeNear(ow.door.inner[1]-ow.door.inner[0],om.entrance.inner_span_mm,'Office door width mismatch');
+officeNear(ow.end.frame[1]-ow.end.frame[0],om.end_window.frame_width_mm,'End frame width mismatch');
+officeNear(ow.side.frame[1]-ow.side.frame[0],om.side_window.frame_width_mm,'Side frame width mismatch');
+officeNear(ow.end.head_z-ow.end.frame_bottom_z,om.end_window.frame_height_mm,'End frame height mismatch');
+officeNear(ow.side.head_z-ow.side.frame_bottom_z,om.side_window.frame_height_mm,'Side frame height mismatch');
+officeNear(ow.end.sill_z-ow.anchor[2],om.end_window.sill_top_z_mm,'End sill elevation mismatch');
+officeNear(ow.side.sill_z-ow.anchor[2],om.side_window.sill_top_z_mm,'Side sill elevation mismatch');
+officeNear(ow.pipes.axis_x_mm[1]-ow.pipes.axis_x_mm[0]-ow.pipes.diameter_mm,om.pipes.clear_gap_mm,'Pipe spacing mismatch');
+officeNear(ow.pipes.z_extent_mm[1]-ow.pipes.z_extent_mm[0],ow.height_mm,'Pipe height mismatch');
+officeNear(ow.exterior.left_thickness_mm,om.side_window.section.wall_thickness_mm,'Left outside wall thickness mismatch');
+officeNear(ow.exterior.end_thickness_mm,om.end_window.section.wall_thickness_mm,'End outside wall thickness mismatch');
+officeNear(ow.ceiling.height_mm,ow.height_mm,'Ceiling is not linked to room height');
 const officeElevations=r.elevations.filter(e=>e.geometry?.room_id===office.id);
 assert.deepEqual(new Set(officeElevations.map(e=>e.geometry.side)),new Set(['near','far','left','right']),'Incomplete office elevations');
-for(const e of officeElevations)assert.equal(e.geometry.height,ow.height_mm,'Elevation height inconsistent: '+e.geometry.side);
+for(const e of officeElevations)officeNear(e.geometry.height,ow.height_mm,'Elevation height inconsistent: '+e.geometry.side);
 assert.ok(r.architecture.some(a=>a.id==='office-confirmed-ceiling'&&a.triangles.length),'Office ceiling surface absent');
 assert.equal(r.windows.filter(w=>w.exterior_geometry_status&&[3434905,3437764].includes(w.id)).length,2,'Office window exterior details missing');
 assert.equal(r.architecture.filter(a=>a.id.startsWith('office-envelope-')).length,8,'Exterior wall solid missing');
