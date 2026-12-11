@@ -625,7 +625,7 @@ function calculateDatabase(db){
  if(w.side.sill){add(id,'Боковой подоконник: длина',w.side.sill.length_mm,false,'расчёт по аналогии');add(id,'Боковой подоконник: выступ',w.side.sill.projection_mm,false,'расчёт по аналогии');add(id,'Боковой подоконник: толщина',w.side.sill.thickness_mm,false,'расчётный визуальный параметр');}
  }
  for(const o of r.objects)for(let j=0;j<3;j++)add('object-'+o.id,['X','Y','Z'][j],o.max[j]-o.min[j],o.field_verified);
- for(const o of r.photo_objects){const p=o.preview_bounds;for(let j=0;p&&j<3;j++)add('photo-'+o.id,['X','Y','Z'][j],p[1][j]-p[0][j]);}
+ for(const o of r.photo_objects){const p=o.preview_bounds;for(let j=0;p&&j<3;j++)add('photo-'+o.id,['X','Y','Z'][j],p[1][j]-p[0][j],Number.isFinite(o.actual_dimensions_mm?.[j])&&Math.abs(o.actual_dimensions_mm[j]-(p[1][j]-p[0][j]))<.01);for(const [k,l] of [['armrest_height','Высота подлокотников'],['backrest_height','Высота спинки'],['back_cushion_height','Высота подушек спинки']])if(Number.isFinite(o.owner_measurements_mm?.[k]))add('photo-'+o.id,l,o.owner_measurements_mm[k],true,'обмер владельца');}
  for(const d of r.measurements){if(d.a&&d.b){const length=Math.hypot(...d.a.map((v,j)=>v-d.b[j]));if(d.observed_mm===undefined)d.observed_mm=d.source_status==='measured'?d.length_mm:null;d.calculated_mm=length;d.residual_mm=d.observed_mm==null?null:length-d.observed_mm;d.length_mm=length;const agrees=d.observed_mm!=null&&Math.abs(d.residual_mm)<.5;if(d.observed_mm!=null)d.source_status=agrees?'measured':'calculated_unverified';}add('dimension-'+d.id,d.label||'Размер',d.length_mm,d.source_status==='measured','координаты концов');const rec=out.at(-1);rec.observed_mm=d.observed_mm??null;rec.residual_mm=d.residual_mm??null;}
  for(const e of r.elevations){const w=e.geometry;add('elevation-'+e.id,'Ширина развёртки',w.width);add('elevation-'+e.id,'Высота развёртки',w.height);}
  for(const s of r.segments)add('segment-'+s.id,'Длина отрезка',Math.hypot(...s.a.map((v,i)=>v-s.b[i])),s.source_status==='measured','координаты концов');
@@ -837,7 +837,7 @@ function applyRoomPhotoSurvey(db,room){
   const parts=o.parts.map(p=>[p[0]+anchor[0],p[1]+anchor[1],p[2]+anchor[2],...p.slice(3)]);
   const bounds=[Array.from({length:3},(_,j)=>Math.min(...parts.map(p=>p[j]))),Array.from({length:3},(_,j)=>Math.max(...parts.map(p=>p[j]+p[j+3])))];
   assert(parts.length&&parts.every(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0)),'фотокомпоненты');
-  return {...o,id:canonicalId(o.id),room:room.id,parts,preview_bounds:bounds,photos:o.photos||[],status:'photo_reference_reconstruction',geometry_status:'visual_estimate_not_measured',actual_dimensions_mm:null,actual_coordinates_mm:null};
+  return {...o,id:canonicalId(o.id),room:room.id,parts,preview_bounds:bounds,photos:o.photos||[],status:'photo_reference_reconstruction',geometry_status:o.owner_measurements_mm?'owner_measured_dimensions_visual_shape_unverified':'visual_estimate_not_measured',actual_dimensions_mm:Array.isArray(o.actual_dimensions_mm)?o.actual_dimensions_mm:null,actual_coordinates_mm:null};
  });
  r.photo_objects=[...r.photo_objects.filter(q=>Number(q.room)!==room.id||!ids.has(canonicalId(q.id))),...mapped];
  for(const o of r.objects){if(hidden.has(o.id)){o.source_status='superseded_photo';o.current_model=false;}}
