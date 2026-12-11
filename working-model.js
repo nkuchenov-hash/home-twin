@@ -659,14 +659,18 @@ function completeOfficeExterior(db,room){
 function applyRoomPhotoSurvey(db,room){
  const survey=db.survey.photo_surveys?.find(q=>q.room_id===room.id);
  if(!survey||!room.working?.anchor)return;
- const r=db.records,anchor=room.working.anchor,ids=new Set(survey.objects.map(q=>q.id)),hidden=new Set(survey.superseded_archive_ids||[]);
+ const r=db.records,anchor=room.working.anchor,hidden=new Set(survey.superseded_archive_ids||[]);
+ // Migrate old office survey IDs that overlapped the bathroom namespace.
+ const canonicalId=id=>room.id===4&&id>=1015&&id<=1023?14000+(id-1000):id;
+ const ids=new Set(survey.objects.map(q=>canonicalId(q.id))),foreignIds=new Set(r.photo_objects.filter(q=>Number(q.room)!==room.id).map(q=>q.id));
+ assert(ids.size===survey.objects.length&&[...ids].every(id=>!foreignIds.has(id)),'уникальные идентификаторы фотообъектов');
  const mapped=survey.objects.map(o=>{
   const parts=o.parts.map(p=>[p[0]+anchor[0],p[1]+anchor[1],p[2]+anchor[2],...p.slice(3)]);
   const bounds=[Array.from({length:3},(_,j)=>Math.min(...parts.map(p=>p[j]))),Array.from({length:3},(_,j)=>Math.max(...parts.map(p=>p[j]+p[j+3])))];
   assert(parts.length&&parts.every(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0)),'фотокомпоненты');
-  return {...o,room:room.id,parts,preview_bounds:bounds,photos:o.photos||[],status:'photo_reference_reconstruction',geometry_status:'visual_estimate_not_measured',actual_dimensions_mm:null,actual_coordinates_mm:null};
+  return {...o,id:canonicalId(o.id),room:room.id,parts,preview_bounds:bounds,photos:o.photos||[],status:'photo_reference_reconstruction',geometry_status:'visual_estimate_not_measured',actual_dimensions_mm:null,actual_coordinates_mm:null};
  });
- r.photo_objects=[...r.photo_objects.filter(q=>!ids.has(q.id)),...mapped];
+ r.photo_objects=[...r.photo_objects.filter(q=>Number(q.room)!==room.id||!ids.has(canonicalId(q.id))),...mapped];
  for(const o of r.objects){if(hidden.has(o.id)){o.source_status='superseded_photo';o.current_model=false;}}
  db.meta.photo.archive_hidden_in_preview=[...new Set([...(db.meta.photo.archive_hidden_in_preview||[]),...hidden])];
  db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,...hidden])];
