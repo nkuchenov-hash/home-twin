@@ -221,7 +221,7 @@ function calculateDatabase(db){
  const r=db.records,out=[],add=(entity,label,value,verified=false,method='геометрия')=>out.push({entity,label,value_mm:value==null?null:Math.round(value*100)/100,status:value==null?'unknown':verified?'confirmed':'calculated_unverified',method});
  for(const w of [...r.walls,...r.uncertain_walls]){const p=w.rings[0],b=bounds(p);add(w.id,'Габарит X',b[2]-b[0]);add(w.id,'Габарит Y',b[3]-b[1]);for(let i=0;i<p.length-1;i++)add(w.id,'Грань '+(i+1),Math.hypot(p[i+1][0]-p[i][0],p[i+1][1]-p[i][1]));if(w.vertical_range_mm)add(w.id,'Высота',w.vertical_range_mm[1]-w.vertical_range_mm[0]);}
  for(const room of r.rooms){const b=room.geometry?.bounds;if(b){add('room-'+room.id,'Габарит X',b[2]-b[0]);add('room-'+room.id,'Габарит Y',b[3]-b[1]);}add('room-'+room.id,'Высота потолка',room.ceiling_actual_mm??room.nominal_ceiling_mm,room.ceiling_actual_mm!=null);}
- for(const w of r.windows){add('window-'+w.id,'Ширина',w.width,w.field_verified);add('window-'+w.id,'Глубина',w.frame_depth_mm??w.depth,w.field_verified&&w.frame_depth_mm!=null);}
+ for(const w of r.windows){add('window-'+w.id,'Ширина',w.width,w.field_verified);add('window-'+w.id,'Глубина',w.frame_depth_mm??w.depth,w.field_verified&&w.frame_depth_mm!=null);if(w.section){for(const [label,key] of [['Внутренний откос','internal_reveal_mm'],['Толщина оконного блока','frame_depth_mm'],['Наружный откос','external_reveal_mm'],['Толщина стены по цепочке','wall_thickness_mm']])add('window-'+w.id,label,w.section[key],false,key==='wall_thickness_mm'?'расчёт по типовому узлу':'типовой узел / индивидуальный обмер');}}
  for(const o of r.objects)for(let j=0;j<3;j++)add('object-'+o.id,['X','Y','Z'][j],o.max[j]-o.min[j],o.field_verified);
  for(const o of r.photo_objects){const p=o.preview_bounds;for(let j=0;p&&j<3;j++)add('photo-'+o.id,['X','Y','Z'][j],p[1][j]-p[0][j]);}
  for(const d of r.measurements){if(d.a&&d.b){const length=Math.hypot(...d.a.map((v,j)=>v-d.b[j]));d.calculated_mm=length;d.observed_mm=d.source_status==='measured'?d.length_mm:null;d.residual_mm=d.observed_mm==null?null:length-d.observed_mm;d.length_mm=length;}add('dimension-'+d.id,d.label||'Размер',d.length_mm,d.source_status==='measured','координаты концов');}
@@ -245,6 +245,24 @@ function openDatabase(D,db){
  return {data:D,database:db,revision:D.working,skipObjects,point,dropTriangle:()=>false};
 }
 
+// Exterior wall section: a reusable survey-derived record. The unmeasured
+// façade perimeter remains imported; the section is a local working detail.
+function compileExteriorSections(D,g){
+ const t=g.exterior_wall_defaults;if(!t)return;
+ assert([t.frame_depth_mm,t.external_reveal_mm,t.internal_reveal_mm].every(v=>Number.isFinite(v)&&v>0),'типовой оконный узел');
+ const E=D.engineering,W=D.working;
+ const outside=new Set([3434296,3434905,3435245,3435302,3437764,3437783]);
+ const sections=[];
+ for(const w of E.windows){
+  if(!outside.has(w.id))continue;
+  const individual=w.frame_depth_mm!=null;
+  const inside=individual?w.frame_depth_mm:t.internal_reveal_mm;
+  const section={template_id:t.id,window_id:w.id,internal_reveal_mm:inside,internal_reveal_status:individual?'individual_survey':'owner_approximate_apartment_default',frame_depth_mm:t.frame_depth_mm,external_reveal_mm:t.external_reveal_mm,external_parameters_status:t.source_status,wall_thickness_mm:inside+t.frame_depth_mm+t.external_reveal_mm,wall_thickness_status:'calculated_mixed_sources',reference_assumption:t.reference_assumption};
+  w.section=section;w.exterior_status='exterior_archive_classification';
+  sections.push(section);
+ }
+ W.exterior_wall_defaults=t;W.exterior_sections=sections;
+}
 function compile(D,g){
  const E=D.engineering,R=D.measurement_revision,refs=R.raw_refs,M=D.models[1],p=g.plan,w=g.end_window,s=g.side_window,e=g.entrance,pi=g.pipes;
  const A=p.near_width_mm,B=p.far_width_mm,L=p.length_mm,H=p.finished_ceiling_mm??p.nominal_ceiling_mm;
@@ -326,9 +344,9 @@ function compile(D,g){
  add([[x0,s0,ss.head_z],[x0,s1,ss.head_z],[frameX,s1,ss.head_z],[frameX,s0,ss.head_z]],'reveal','left');
  Object.assign(ss,windowFaces(ss.frame[0],ss.frame[1],ss.frame_bottom_z,ss.head_z,2,(u,h)=>[frameX,u,h],add,'left'));
  const pipeY=Number.isFinite(pi.axis_y_mm)?near+pi.axis_y_mm:null,pipeZ=Array.isArray(pi.z_extent_mm)&&pi.z_extent_mm.length===2&&pi.z_extent_mm.every(Number.isFinite)&&pi.z_extent_mm[1]>pi.z_extent_mm[0]?pi.z_extent_mm.map(v=>z+v):null;
- world.pipes={axis_x_mm:world.pipe_axis_x,axis_y_mm:pipeY,z_extent_mm:pipeZ,diameter_mm:pi.diameter_mm,clear_gap_mm:pi.clear_gap_mm,status:pipeY!==null&&pipeZ?'measured':'partial'};
+ world.pipes={axis_x_mm:world.pipe_axis_x,axis_y_mm:pipeY,axis_y_status:pi.axis_y_status||null,wall_clearance_mm:pi.wall_clearance_mm??null,z_extent_mm:pipeZ,diameter_mm:pi.diameter_mm,clear_gap_mm:pi.clear_gap_mm,status:pipeY!==null&&pipeZ?'calculated_from_survey':'partial'};
  world.unresolved.pipe_axis_depth=pipeY===null;world.unresolved.pipe_height=!pipeZ;
- if(pipeY!==null)for(const px of world.pipe_axis_x){const r=pi.diameter_mm/2,ring=Array.from({length:24},(_,i)=>[px+r*Math.cos(i*Math.PI/12),pipeY+r*Math.sin(i*Math.PI/12)]);features.push({kind:'pipe',points:ring,status:'measured'});if(pipeZ)cylinderFaces(px,pipeY,pipeZ[0],pipeZ[1],r,add);}
+ if(pipeY!==null)for(const px of world.pipe_axis_x){const r=pi.diameter_mm/2,ring=Array.from({length:24},(_,i)=>[px+r*Math.cos(i*Math.PI/12),pipeY+r*Math.sin(i*Math.PI/12)]);features.push({kind:'pipe',points:ring,status:pi.axis_y_status||'measured'});if(pipeZ)cylinderFaces(px,pipeY,pipeZ[0],pipeZ[1],r,add);}
  world.unresolved.window_profile=true;world.unresolved.window_vertical_dimensions=ns.frame_bottom_status!=='measured'||ss.frame_bottom_status!=='measured'||ns.sill_status!=='measured'||ss.sill_status!=='measured'||ns.frame_height_status!=='measured'||ss.frame_height_status!=='measured';world.unresolved.longitudinal_chain=p.length_candidate_mm!=null&&!['measured','owner_accepted_approximate_chain'].includes(p.length_status);world.unresolved.longitudinal_anchor=near!==oldNear;world.unresolved.side_sill_dimensions=true;
  function wallFace(y){return D.root_faces_2018.filter(f=>Math.abs(f.normal[1])>.98&&f.loops.flat().every(v=>eq(v[1],y,1))&&f.loops.flat().some(v=>v[0]>=x0-.1&&v[0]<oldRight)&&E.face_to_wall[String(f.id)]!==undefined).sort((a,b)=>{const aa=ext(a.loops.flat(),0),bb=ext(b.loops.flat(),0);return bb[1]-bb[0]-(aa[1]-aa[0])})[0]}
  const nearFace=wallFace(oldNear),farFace=wallFace(far);assert(nearFace&&farFace,'развёртки стен');
@@ -358,7 +376,7 @@ function compile(D,g){
  const faces=D.root_faces_2018.map(f=>{const loops=f.loops.map(l=>l.map(q=>point(q))),n=f.normal,t=[-n[1],n[0]],v=Math.hypot(...t);if(v<1e-8)return null;const p0=loops[0][0];return{id:f.id,normal:n,loops:loops.map(l=>l.map(q=>[((q[0]-p0[0])*t[0]+(q[1]-p0[1])*t[1])/v,q[2]]))}}).filter(Boolean);
  D.models[1]={...M,name:'Рабочая модель',segments:[...oldSegments,...segments],context:M.context.map(l=>l.map(q=>point(q))),dims,faces};
  const row=(name,value,status='обмер')=>[name,value,status];
- const rows={near:[row('Ширина стены',A),row('Между наличниками',e.inner_span_mm),row('Наличник',e.trim_width_mm),row('Высота двери',e.actual_height_mm,'не измерено')],far:[row('Ширина стены',B),row('Ниша у стены',w.wall_plane_niche_width_mm),row('Рама',w.frame_width_mm),row('До рамы',w.inner_wall_to_frame_mm),row('Подоконник',w.sill_length_mm),row('Выступ',w.sill_projection_mm),row('Выступ слева',w.side_overhang_mm[0]),row('Выступ справа',w.side_overhang_mm[1]),row('От подоконника до трубы',pi.sill_gap_mm),row('Диаметр трубы',pi.diameter_mm),row('Между трубами',pi.clear_gap_mm),row('Положение осей по глубине',pipeY===null?null:pipeY-near,pipeY===null?'не измерено':'обмер'),row('Высота труб',pipeZ?pipeZ[1]-pipeZ[0]:null,pipeZ?'обмер':'не измерено')],left:[row('Длина стены',L,p.length_status==='owner_accepted_approximate_chain'?'расчёт по обмерам':'SKP'),row('До бокового окна',s.clearance_from_end_mm,s.clearance_status==='owner_measured_frame_edge'?'обмер до рамы':'прибл. обмер'),row('До рамы',s.reveal_mm),row('Ширина окна',s.width_mm,'SKP')],right:[row('Длина стены',L,'SKP'),row('Толщина перегородки',null,'не измерено')]};
+ const rows={near:[row('Ширина стены',A),row('Между наличниками',e.inner_span_mm),row('Наличник',e.trim_width_mm),row('Высота двери',e.actual_height_mm,'не измерено')],far:[row('Ширина стены',B),row('Ниша у стены',w.wall_plane_niche_width_mm),row('Рама',w.frame_width_mm),row('До рамы',w.inner_wall_to_frame_mm),row('Подоконник',w.sill_length_mm),row('Выступ',w.sill_projection_mm),row('Выступ слева',w.side_overhang_mm[0]),row('Выступ справа',w.side_overhang_mm[1]),row('От подоконника до трубы',pi.sill_gap_mm),row('Диаметр трубы',pi.diameter_mm),row('Между трубами',pi.clear_gap_mm),row('Зазор от торцевой стены до трубы',pi.wall_clearance_mm??null,pi.wall_clearance_mm==null?'не измерено':'прибл. обмер'),row('Ось трубы от торцевой стены',pipeY===null?null:far-pipeY,pipeY===null?'не измерено':'расчёт по обмеру'),row('Высота труб',pipeZ?pipeZ[1]-pipeZ[0]:null,pipeZ?'обмер':'не измерено')],left:[row('Длина стены',L,p.length_status==='owner_accepted_approximate_chain'?'расчёт по обмерам':'SKP'),row('До бокового окна',s.clearance_from_end_mm,s.clearance_status==='owner_measured_frame_edge'?'обмер до рамы':'прибл. обмер'),row('До рамы',s.reveal_mm),row('Ширина окна',s.width_mm,'SKP')],right:[row('Длина стены',L,'SKP'),row('Толщина перегородки',null,'не измерено')]};
  const faceInfo={};
  rows.far.push(['Секций окна',ns.pane_count,'по фото','шт.'],row('Высота от пола до подоконника',ns.sill_z-z,ns.sill_status==='measured'?'обмер':'SKP'),row('Высота оконного блока',ns.frame_height_mm,ns.frame_height_status==='measured'?'обмер':'SKP'),row('Низ рамы от пола',ns.frame_bottom_z-z,ns.frame_bottom_status==='measured'?'обмер':'условно'),row('Расстояние между осями труб',pi.diameter_mm+pi.clear_gap_mm,'расчёт'),row('Остаток до правого угла',Math.round((rightAt(far)-world.pipe_axis_x.at(-1)-pi.diameter_mm/2)*10)/10,'расчёт'));
  rows.left.push(['Секций окна',ss.pane_count,'по фото','шт.'],row('Высота от пола до подоконника',ss.sill_z-z,ss.sill_status==='measured'?'обмер':'SKP'),row('Высота оконного блока',ss.frame_height_mm,ss.frame_height_status==='measured'?'обмер':'SKP'),row('Низ рамы от пола',ss.frame_bottom_z-z,ss.frame_bottom_status==='measured'?'обмер':'условно'),row('Ширина оконного блока',ss.frame[1]-ss.frame[0],ss.frame_width_status==='owner_measured_approximate'?'прибл. обмер':ss.frame_width_status==='archive'?'SKP':'обмер'),row('Подоконник: длина и выступ',null,'не измерено'));
@@ -382,7 +400,8 @@ function compile(D,g){
  compileAdditionalRooms(D,g);
  compileLivingLighting(D,g);
  restoreLivingRightWall(D);
+ compileExteriorSections(D,g);
  return {data:D,revision:D.working,point,skipObjects,dropTriangle};
 }
-window.HomeTwinWorking={compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,windowFaces,cylinderFaces,windowVertical};
+window.HomeTwinWorking={compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,windowFaces,cylinderFaces,windowVertical,compileExteriorSections};
 })();
