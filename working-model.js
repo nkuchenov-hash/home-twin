@@ -536,6 +536,7 @@ function officeMeasurementAudit(db){
  add('length','Длина кабинета',p.length_mm,w.length_mm,'approximate','1597 + 1453 + 2198; рабочая цепочка');
  add('height','Высота потолка',p.finished_ceiling_mm,w.height_mm,'measured');
  add('door-span','Ширина между наличниками',e.inner_span_mm,w.door.inner[1]-w.door.inner[0],'measured');
+ add('door-top-trim-width','Дверь: ширина верхнего наличника (контроль)',e.top_trim_width_mm,w.door.top_trim_width_mm,e.top_trim_width_mm!=null?'measured':'archive');
  add('door-outer-trim-height','Дверь: высота верхнего внешнего края наличника (контроль)',e.outer_trim_height_mm,w.door.outer_trim_height_mm,e.outer_trim_height_mm!=null?'measured':'archive');
  add('door-leaf-height','Дверь: высота полотна (контроль)',e.leaf_height_mm,w.door.leaf?.height_mm,e.leaf_height_mm!=null?'measured':'archive');
  add('door-trim','Ширина наличника',e.trim_width_mm,w.door.inner[0]-w.door.outer[0],'measured');
@@ -582,7 +583,7 @@ function calculateDatabase(db){
  for(const w of r.windows){add('window-'+w.id,'Ширина',w.width,w.field_verified);add('window-'+w.id,'Глубина',w.frame_depth_mm??w.depth,w.field_verified&&w.frame_depth_mm!=null);if(w.section){for(const [label,key] of [['Внутренний откос','internal_reveal_mm'],['Толщина оконного блока','frame_depth_mm'],['Наружный откос','external_reveal_mm'],['Толщина стены по цепочке','wall_thickness_mm']])add('window-'+w.id,label,w.section[key],false,key==='wall_thickness_mm'?'расчёт по типовому узлу':'типовой узел / индивидуальный обмер');}}
  for(const room of r.rooms){const w=room.working;if(!w?.door?.leaf)continue;const id='room-'+room.id;
  add(id,'Потолок: отметка от пола',w.ceiling?.height_mm??null,room.measurement?.plan?.finished_ceiling_mm!=null,'обмер / расчёт');
- add(id,'Дверь: высота внутреннего проёма',w.door.height_mm,room.measurement?.entrance?.actual_height_mm!=null,w.door.height_status==='calculated_from_outer_trim_assumed_top_width'?'расчёт: высота внешнего края минус предполагаемая ширина верхнего наличника':'обмер / SKP');
+ add(id,'Дверь: высота внутреннего проёма',w.door.height_mm,room.measurement?.entrance?.actual_height_mm!=null||w.door.height_status==='calculated_from_confirmed_trim_dimensions',w.door.height_status==='calculated_from_confirmed_trim_dimensions'?'расчёт по подтверждённым размерам: 2098 − 87':w.door.height_status==='calculated_from_outer_trim_assumed_top_width'?'расчёт: высота внешнего края минус предполагаемая ширина верхнего наличника':'обмер / SKP');
  add(id,'Дверь: высота верхнего внешнего края наличника',w.door.outer_trim_height_mm,room.measurement?.entrance?.outer_trim_height_mm!=null,'обмер');
  add(id,'Дверь: ширина верхнего наличника',w.door.top_trim_width_mm,room.measurement?.entrance?.top_trim_width_mm!=null,w.door.top_trim_width_status==='assumed_equal_to_side_trim'?'принята равной боковому, не измерена':'обмер / расчёт');
  add(id,'Дверь: высота полотна',w.door.leaf.height_mm,room.measurement?.entrance?.leaf_height_mm!=null,'обмер полотна');
@@ -841,10 +842,10 @@ function completeOfficeDetails(db){
    e.geometry.rings=e.geometry.details.map(f=>[f.ring]);
    e.measurements=e.measurements.filter(q=>q[0]!=='Высота двери');
   }
-  door.height_mm=newInner;door.height_status=ep.actual_height_mm!=null?'owner_measured':'calculated_from_outer_trim_assumed_top_width';
+  door.height_mm=newInner;door.height_status=ep.actual_height_mm!=null?'owner_measured':ep.top_trim_width_mm!=null?'calculated_from_confirmed_trim_dimensions':'calculated_from_outer_trim_assumed_top_width';
   door.outer_trim_height_mm=newOuter;door.outer_trim_height_status='owner_measured';
   door.top_trim_width_mm=newOuter-newInner;
-  door.top_trim_width_status=ep.top_trim_width_mm!=null?'owner_measured':ep.actual_height_mm!=null?'calculated_from_two_measured_heights':'assumed_equal_to_side_trim';
+  door.top_trim_width_status=ep.top_trim_width_mm!=null?'owner_confirmed':ep.actual_height_mm!=null?'calculated_from_two_measured_heights':'assumed_equal_to_side_trim';
  }
  const color={frame:[247,246,242,255],glass:[178,209,221,255],sill:[241,241,234,255],door:[204,189,167,255]};
  const status='calculated_unverified',prefix='office-detail-';
@@ -936,7 +937,7 @@ function completeOfficeDetails(db){
   const retained=old.filter(f=>!['frame','glass','sill','door'].includes(f.kind));
   e.geometry.details=[...retained,...extra];if(retained.length)e.geometry.rings=e.geometry.details.map(f=>[f.ring]);
   const replaceRows=(rows)=>{const names=new Set(rows.map(q=>q[0]));e.measurements=[...e.measurements.filter(q=>!names.has(q[0])),...rows];};
-  if(side==='near')replaceRows([['Высота внутреннего проёма',door.height_mm,ep.actual_height_mm==null?(door.height_status==='calculated_from_outer_trim_assumed_top_width'?'расчёт по высоте и ширине наличника':'архив SKP, не уточнено'):'обмер'],['Верхний внешний край наличника',door.outer_trim_height_mm??null,ep.outer_trim_height_mm==null?'не измерено':'обмер'],['Ширина верхнего наличника',door.top_trim_width_mm??null,door.top_trim_width_status==='assumed_equal_to_side_trim'?'предположительно как боковой':'обмер / расчёт'],['Высота полотна',dh,ep.leaf_height_mm==null?'расчёт, не уточнено':'обмер'],['Зазор под полотном',ep.leaf_bottom_clearance_mm??null,ep.leaf_bottom_clearance_mm==null?'не измерено':'обмер'],['Толщина полотна',leaf,'расчёт, не уточнено'],['Открывание',swing?.status==='owner_confirmed'?'Петли слева из кабинета (справа из коридора), внутрь к стене':null,swing?.status==='owner_confirmed'?'со слов владельца':'не уточнено']]);
+  if(side==='near')replaceRows([['Высота внутреннего проёма',door.height_mm,ep.actual_height_mm==null?(door.height_status==='calculated_from_confirmed_trim_dimensions'?'расчёт по подтверждённым размерам':door.height_status==='calculated_from_outer_trim_assumed_top_width'?'расчёт по высоте и ширине наличника':'архив SKP, не уточнено'):'обмер'],['Верхний внешний край наличника',door.outer_trim_height_mm??null,ep.outer_trim_height_mm==null?'не измерено':'обмер'],['Ширина верхнего наличника',door.top_trim_width_mm??null,door.top_trim_width_status==='owner_confirmed'?'подтверждено владельцем':door.top_trim_width_status==='assumed_equal_to_side_trim'?'предположительно как боковой':'обмер / расчёт'],['Высота полотна',dh,ep.leaf_height_mm==null?'расчёт, не уточнено':'обмер'],['Зазор под полотном',ep.leaf_bottom_clearance_mm??null,ep.leaf_bottom_clearance_mm==null?'не измерено':'обмер'],['Толщина полотна',leaf,'расчёт, не уточнено'],['Открывание',swing?.status==='owner_confirmed'?'Петли слева из кабинета (справа из коридора), внутрь к стене':null,swing?.status==='owner_confirmed'?'со слов владельца':'не уточнено']]);
   else replaceRows([['Толщина подоконника',thick,'расчёт, не уточнено'],['Глубина оконного блока',depth??null,depth==null?'не уточнено':'типовой обмер']]);
  }
  w.unresolved={...w.unresolved,door_leaf_thickness:ep.leaf_thickness_mm==null,door_swing:ep.swing==null,door_open_angle:ep.swing?.open_angle_deg==null,door_handle_geometry:ep.swing?.working_handle_estimate?.status!=='measured',door_leaf_height:ep.leaf_height_mm==null,door_outer_trim_height:ep.outer_trim_height_mm==null,door_top_trim_width:ep.top_trim_width_mm==null,door_leaf_bottom_clearance:ep.leaf_bottom_clearance_mm==null,sill_thickness:g.end_window.sill_thickness_mm==null};
