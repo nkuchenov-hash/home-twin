@@ -236,6 +236,14 @@ for(const id of Array.from({length:25},(_,i)=>1015+i)){
   assert.deepEqual(fixture.actual_dimensions_mm,[m.width,m.depth,m.height],'Owner fixture measurement lost: '+id);
   const item=r.inventory.items.find(x=>x.source_id===id&&x.source==='photo');
   assert.deepEqual(item?.actual_dimensions_mm,fixture.actual_dimensions_mm,'Fixture inventory measurement differs: '+id);
+ }else if(id===1020){
+  const m=r.bathroom_shaft_survey.countertop_measurement_mm;
+  assert.equal(m.source,'owner_measured');
+  assert.deepEqual(fixture.actual_dimensions_mm,[null,null,m.thickness],'Only measured countertop thickness may be asserted');
+ }else if(id===1032){
+  const m=r.bathroom_shaft_survey.hatch_dimensions_mm;
+  assert.equal(m.source,'owner_measured');
+  assert.deepEqual(fixture.actual_dimensions_mm,[null,m.width,m.height],'Only measured hatch width and height may be asserted; recess depth unknown');
  }else assert.equal(fixture.actual_dimensions_mm,null,'Unmeasured fixture size was asserted: '+id);
  assert.equal(fixture.actual_coordinates_mm,null,'Unmeasured fixture coordinates asserted: '+id);
  assert.notEqual(fixture.field_verified,true,'Photographic estimate mislabeled as measured: '+id);
