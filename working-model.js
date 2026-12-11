@@ -143,6 +143,108 @@ function windowVertical(rec,z,H){
  assert([sill,bottom,height].every(Number.isFinite)&&sill>=0&&bottom>=0&&height>0&&bottom+height<=H,'вертикальная цепочка окна');
  return {sill_z:z+sill,frame_bottom_z:z+bottom,head_z:z+bottom+height,frame_height_mm:height,sill_status:rec.sill_top_z_mm==null?'archive':'measured',frame_height_status:rec.frame_height_mm==null?'archive':'measured',frame_bottom_status:rec.frame_bottom_z_mm==null?'conditional':'measured'};
 }
+
+/* Canonical structural data and calculated dimensions. Source geometries are
+   imported once, rather than being opened as an independent working model. */
+function restoreLivingRightWall(D){
+ const E=D.engineering,M=D.models[1],W=D.working;
+ const f=D.root_faces_2018.find(x=>x.id===3440234),cap=D.root_faces_2018.find(x=>x.id===3439594),near=D.root_faces_2018.find(x=>x.id===3437215),far=D.root_faces_2018.find(x=>x.id===3437137);
+ if(!f||!cap||!near||!far)return;
+ const [x0,x1]=ext(cap.loops.flat(),0),[y0,y1]=ext(cap.loops.flat(),1),[z0,z1]=ext(f.loops.flat(),2),yn=ext(near.loops.flat(),1)[0],yf=ext(far.loops.flat(),1)[0],t=x1-x0;
+ assert(t>0&&y1>y0&&z1>z0&&eq(x0,ext(f.loops.flat(),0)[0],.1),'сечение правой стены');
+ E.inferred_walls=E.inferred_walls.filter(x=>x.source_face!==cap.id);
+ const col=[35,65,52,255],records=[];
+ function section(id,ya,yb,source,solid){
+  const ring=[[x0,ya],[x1,ya],[x1,yb],[x0,yb],[x0,ya]],record={id,room_ids:[5,7],section:ring,vertical_range_mm:[z0,z1],source_status:source,field_verified:false,opening_status:solid?'source_supported':'unknown',source_refs:[f.id,cap.id]};
+  records.push(record);
+  if(solid)E.walls.push([ring]);else E.inferred_walls.push({id,rings:[ring],status:'calculated_unverified',source_face:null});
+  const add=pts=>W.surfaces.push({pts,color:col,kind:'wall',side:'living_right',status:source,entity_id:id});
+  if(!solid)add([[x0,ya,z0],[x0,yb,z0],[x0,yb,z1],[x0,ya,z1]]);
+  add([[x1,ya,z0],[x1,yb,z0],[x1,yb,z1],[x1,ya,z1]]);
+  add([[x0,ya,z0],[x1,ya,z0],[x1,ya,z1],[x0,ya,z1]]);
+  add([[x0,yb,z0],[x1,yb,z0],[x1,yb,z1],[x0,yb,z1]]);
+  if(!solid)add([[x0,ya,z1],[x0,yb,z1],[x1,yb,z1],[x1,ya,z1]]);
+ }
+ section('wall-living-right-core',y0,y1,'archive_section_reconstructed',true);
+ // The adjacent spans are candidate closures; actual openings are not known.
+ // They are explicitly yellow in the drawing and separately labelled in the database.
+ if(y0>yn)section('wall-living-right-near',yn,y0,'calculated_unverified',false);
+ if(yf>y1)section('wall-living-right-far',y1,yf,'calculated_unverified',false);
+ W.wall_sections=[...(W.wall_sections||[]),...records];
+ const row=(n,v)=>[n,Math.round(v*10)/10,'расчёт — не уточнено'];
+ const group=E.face_to_wall[String(f.id)];if(group!=null){E.wallgroups[group].room_id=5;E.wallgroups[group].side='right';W.face_measurements[group]=[row('Длина основного участка',y1-y0),row('Толщина по сечению',t),row('Высота',z1-z0),row('Полная расчётная длина правой границы',yf-yn),row('Участок до основной стены',y0-yn),row('Участок после основной стены',yf-y1)];}
+ let id=-9600;const dim=(a,b,label,off)=>M.dims.push({id:id--,a:[...a,z0],b:[...b,z0],length_mm:Math.hypot(b[0]-a[0],b[1]-a[1]),label,offset_mm:off,room_id:5,source_status:'calculated_unverified'});
+ dim([x0,yn],[x0,yf],'Правая граница',-690);dim([x0,y0],[x0,y1],'Участок правой стены',-370);dim([x0,(y0+y1)/2],[x1,(y0+y1)/2],'Толщина правой стены',-210);
+ for(const rec of records.filter(r=>r.opening_status==='unknown')){const n=rec.section[0],p=rec.section[3],face=-9700-id;const a=[n[0],n[1]],b=[p[0],p[1]],key=rec.id;M.segments.push({id:face,a,b,length:Math.hypot(b[0]-a[0],b[1]-a[1]),source_status:'calculated_unverified'});E.face_to_wall[String(face)]=key;E.wallgroups[key]={faces:[face],rings:[[[[0,0],[b[1]-a[1],0],[b[1]-a[1],z1-z0],[0,z1-z0]]]],width:b[1]-a[1],height:z1-z0,room_id:5,side:'right'};W.face_measurements[key]=[row('Длина участка',b[1]-a[1]),row('Толщина',t),row('Высота',z1-z0),['Проёмы',null,'не уточнено']];id--;}
+ const room=E.room_geometry['5'];if(room){const n=room.bounds;dim([n[0],n[3]],[n[2],n[3]],'Ширина',-500);dim([n[0],n[1]],[n[0],n[3]],'Длина',-500);}
+}
+function triangulateFace(loops,normal){
+ const axes=normal.map(Math.abs),[u,v]=[0,1,2].filter(j=>j!==axes.indexOf(Math.max(...axes))),eps=1e-6,edges=[],xs=[];
+ for(const raw of loops){const ring=raw.filter(p=>p.length>=3&&p.every(Number.isFinite));if(ring.length<3)continue;
+  for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length];xs.push(a[u]);if(Math.abs(a[u]-b[u])>eps)edges.push({a,b});}
+ }
+ xs.sort((a,b)=>a-b);const uniq=xs.filter((x,i)=>!i||x-xs[i-1]>eps),out=[];
+ const at=(e,x)=>{const t=(x-e.a[u])/(e.b[u]-e.a[u]);return e.a.map((p,j)=>p+(e.b[j]-p)*t);};
+ const emit=(a,b,c)=>{const n=Math.abs((b[u]-a[u])*(c[v]-a[v])-(b[v]-a[v])*(c[u]-a[u]));if(n>eps)out.push([a,b,c]);};
+ for(let i=1;i<uniq.length;i++){const l=uniq[i-1],r=uniq[i],m=(l+r)/2;
+  const hit=edges.filter(e=>Math.min(e.a[u],e.b[u])<m&&Math.max(e.a[u],e.b[u])>m).map(e=>({e,y:at(e,m)[v]})).sort((a,b)=>a.y-b.y);
+  if(hit.length%2)continue;
+  for(let k=0;k<hit.length;k+=2){const a=at(hit[k].e,l),b=at(hit[k].e,r),c=at(hit[k+1].e,r),d=at(hit[k+1].e,l);emit(a,b,c);emit(a,c,d);}
+ }
+ return out;
+}
+function makeDatabase(geom,survey){
+ const D=geom.data,E=D.engineering,M=D.models[1],W=D.working,cp=o=>JSON.parse(JSON.stringify(o));
+ const rooms=D.user_confirmations.rooms.map(r=>({...r,geometry:E.room_geometry[String(r.id)]||null,measurement:D.room_measurements[String(r.id)]||null,working:W.rooms[String(r.id)]||null}));
+ const walls=E.walls.map((rings,i)=>{const w=(W.wall_sections||[]).find(w=>JSON.stringify(w.section)===JSON.stringify(rings[0]));return {id:w?.id||'wall-section-'+i,rings,source_status:w?.source_status||'imported_working_section',field_verified:false,...(w?{source_refs:w.source_refs,room_ids:w.room_ids,vertical_range_mm:w.vertical_range_mm,opening_status:w.opening_status}:{})};});
+ const uncertain=E.inferred_walls.map((f,i)=>({...f,id:f.id||'unverified-section-'+i,field_verified:false,source_status:f.status||'unverified'}));
+ const elevations=Object.entries(E.wallgroups).map(([id,f])=>({id,geometry:f,measurements:W.face_measurements[id]||[]}));
+ const windows=E.windows.map(w=>({...w,source_status:w.source_status||'imported',field_verified:w.source_status?.startsWith('measured')||false}));
+ const objects=E.objects.map(o=>({...o,source_status:o.source_status||'imported',field_verified:false,asset_translation_mm:geom.point([0,0,0],o.id)}));
+ const architecture=[];
+ for(const f of D.root_faces_2018){const triangles=triangulateFace(f.loops,f.normal).filter(t=>!geom.dropTriangle(t)).map(t=>t.map(p=>geom.point(p)));
+  if(!triangles.length)continue;
+  const p=triangles[0][0],horizontal=Math.abs(f.normal[2])>.8,living=p[0]>3300&&p[0]<7000&&p[1]>8300&&p[1]<14300;
+  const color=horizontal?(p[2]<150?[166,133,98,255]:[235,233,226,255]):living?[35,65,52,255]:[229,230,224,255];
+  architecture.push({id:'face-'+f.id,source_ref:f.id,kind:'architecture',source_status:'imported_geometry',color,triangles});
+ }
+ for(const [i,f] of W.surfaces.entries()){const normal=[0,1,2].map(j=>{const a=f.pts[0],b=f.pts[1],c=f.pts[2],k=(j+1)%3,l=(j+2)%3;return (b[k]-a[k])*(c[l]-a[l])-(b[l]-a[l])*(c[k]-a[k]);});const triangles=triangulateFace([f.pts],normal);if(triangles.length)architecture.push({id:(f.entity_id||'working-face')+'-'+i,kind:f.kind,source_status:f.status||'working',color:f.color,triangles});}
+ const floorMap=new Map(E.floors.map(f=>[String(f.id),f]));for(const room of rooms){const rg=room.geometry,f=rg&&floorMap.get(String(rg.floor_id));if(!f||![5,2].includes(room.id))continue;const triangles=triangulateFace(f.rings.map(r=>r.map(p=>[...p,17.07])),[0,0,1]);if(triangles.length)architecture.push({id:'floor-room-'+room.id,kind:'floor',source_status:f.source_status||'imported',color:[166,133,98,255],triangles});}
+ const {models,root_faces_2018,engineering,working,room_measurements,photo_layer,user_confirmations,source_records,...base}=D;
+ const db={schema:'home-twin-apartment',version:1,unit:'mm',revision:'2026-12-11-r19',survey:cp(survey),
+  records:{rooms,walls,uncertain_walls:uncertain,elevations,windows,floors:E.floors,objects,photo_objects:D.photo_layer.objects,measurements:M.dims,segments:M.segments,context:M.context,faces:M.faces,architecture,engineering_observations:D.user_confirmations.known_objects||[],plan_features:W.plan_features,lighting:W.living_lighting||null},
+  meta:{base,user:{...user_confirmations,rooms:undefined,known_objects:undefined},photo:{...photo_layer,objects:undefined},model:{...M,segments:undefined,faces:undefined,dims:undefined,context:undefined},engineering:{...E,walls:undefined,inferred_walls:undefined,wallgroups:undefined,windows:undefined,floors:undefined,objects:undefined,room_geometry:undefined},working:{...W,rooms:undefined,surfaces:undefined,face_measurements:undefined,plan_features:undefined,living_lighting:undefined},skip_asset_ids:[...geom.skipObjects],source_records:source_records||{}}};
+ assert(rooms.length>=8&&walls.length>0&&architecture.length>0,'полнота базы');
+ return cp(db);
+}
+function calculateDatabase(db){
+ const r=db.records,out=[],add=(entity,label,value,verified=false,method='геометрия')=>out.push({entity,label,value_mm:value==null?null:Math.round(value*100)/100,status:value==null?'unknown':verified?'confirmed':'calculated_unverified',method});
+ for(const w of [...r.walls,...r.uncertain_walls]){const p=w.rings[0],b=bounds(p);add(w.id,'Габарит X',b[2]-b[0]);add(w.id,'Габарит Y',b[3]-b[1]);for(let i=0;i<p.length-1;i++)add(w.id,'Грань '+(i+1),Math.hypot(p[i+1][0]-p[i][0],p[i+1][1]-p[i][1]));if(w.vertical_range_mm)add(w.id,'Высота',w.vertical_range_mm[1]-w.vertical_range_mm[0]);}
+ for(const room of r.rooms){const b=room.geometry?.bounds;if(b){add('room-'+room.id,'Габарит X',b[2]-b[0]);add('room-'+room.id,'Габарит Y',b[3]-b[1]);}add('room-'+room.id,'Высота потолка',room.ceiling_actual_mm??room.nominal_ceiling_mm,room.ceiling_actual_mm!=null);}
+ for(const w of r.windows){add('window-'+w.id,'Ширина',w.width,w.field_verified);add('window-'+w.id,'Глубина',w.frame_depth_mm??w.depth,w.field_verified&&w.frame_depth_mm!=null);}
+ for(const o of r.objects)for(let j=0;j<3;j++)add('object-'+o.id,['X','Y','Z'][j],o.max[j]-o.min[j],o.field_verified);
+ for(const o of r.photo_objects){const p=o.preview_bounds;for(let j=0;p&&j<3;j++)add('photo-'+o.id,['X','Y','Z'][j],p[1][j]-p[0][j]);}
+ for(const d of r.measurements){if(d.a&&d.b){const length=Math.hypot(...d.a.map((v,j)=>v-d.b[j]));d.calculated_mm=length;d.observed_mm=d.source_status==='measured'?d.length_mm:null;d.residual_mm=d.observed_mm==null?null:length-d.observed_mm;d.length_mm=length;}add('dimension-'+d.id,d.label||'Размер',d.length_mm,d.source_status==='measured','координаты концов');}
+ return out;
+}
+function openDatabase(D,db){
+ assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
+ const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
+ const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
+ const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));
+ const roomWork=Object.fromEntries(r.rooms.filter(x=>x.working).map(x=>[String(x.id),x.working]));
+ const model={...m.model,segments:r.segments,faces:r.faces,dims:r.measurements,context:r.context,name:'Единая модель квартиры'};
+ Object.assign(D,m.base);D.models=[model,model];
+ D.user_confirmations={...m.user,rooms:r.rooms.map(({geometry,measurement,working,...x})=>x),known_objects:r.engineering_observations};
+ D.engineering={...m.engineering,walls:r.walls.map(w=>w.rings),inferred_walls:r.uncertain_walls,wallgroups:Object.fromEntries(r.elevations.map(e=>[e.id,e.geometry])),windows:r.windows,floors:r.floors,objects:r.objects,room_geometry};
+ D.photo_layer={...m.photo,objects:r.photo_objects};D.room_measurements=room_measurements;
+ D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:r.architecture.flatMap(a=>a.triangles.map(pts=>({pts,color:a.color,kind:a.kind,status:a.source_status,entity_id:a.id}))),living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
+ D.source_records=m.source_records;D.canonical=db;D.root_faces_2018=[];
+ const translations=new Map(r.objects.map(o=>[o.id,o.asset_translation_mm||[0,0,0]]));
+ const skipObjects=new Set([0,...m.skip_asset_ids]);const point=(p,id)=>{const t=translations.get(id)||[0,0,0];return p.map((v,j)=>v+(t[j]||0));};
+ return {data:D,database:db,revision:D.working,skipObjects,point,dropTriangle:()=>false};
+}
+
 function compile(D,g){
  const E=D.engineering,R=D.measurement_revision,refs=R.raw_refs,M=D.models[1],p=g.plan,w=g.end_window,s=g.side_window,e=g.entrance,pi=g.pipes;
  const A=p.near_width_mm,B=p.far_width_mm,L=p.length_mm,H=p.finished_ceiling_mm??p.nominal_ceiling_mm;
@@ -279,7 +381,8 @@ function compile(D,g){
  }
  compileAdditionalRooms(D,g);
  compileLivingLighting(D,g);
+ restoreLivingRightWall(D);
  return {data:D,revision:D.working,point,skipObjects,dropTriangle};
 }
-window.HomeTwinWorking={compile,windowFaces,cylinderFaces,windowVertical};
+window.HomeTwinWorking={compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,windowFaces,cylinderFaces,windowVertical};
 })();
