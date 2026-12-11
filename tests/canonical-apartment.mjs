@@ -14,6 +14,9 @@ assert.equal(db.version, 1);
 const result = {};
 engine.openDatabase(result, db);
 const r = db.records;
+assert.strictEqual(result.canonical,db,'A second apartment database was introduced');
+assert.strictEqual(result.models[0],result.models[1],'Plan and 3D are not reading the same model');
+assert.strictEqual(result.engineering.floors,r.floors,'Plan floor data diverges from canonical records');
 assert.equal(r.rooms.length, 9);
 assert.equal(new Set(r.rooms.map(room => room.id)).size, r.rooms.length);
 assert.equal(new Set(r.photo_objects.map(item => item.id)).size, r.photo_objects.length);
@@ -57,6 +60,7 @@ const officeNear=(a,b,label)=>assert.ok(Math.abs(a-b)<.01,label+': '+a+' vs '+b)
 const office=r.rooms.find(x=>x.id===4);
 assert.ok(office?.working?.anchor,'Office geometry absent');
 const ow=office.working, om=office.measurement;
+assert.strictEqual(result.working.rooms['4'],ow,'Office plan/3D uses a detached room model');
 assert.equal(ow.length_mm,om.plan.length_mm,'Office wall length mismatch');
 assert.equal(ow.height_mm,om.plan.finished_ceiling_mm,'Office ceiling height mismatch');
 assert.ok(Math.abs(ow.area_m2-15.694144)<.001,'Office floor area inconsistent');
@@ -107,6 +111,9 @@ const seenTriangles=new Set();
 for(const face of result.working.surfaces){
  assert.equal(face.pts.length,3,'Renderer surface must be triangular');
  assert.ok(face.pts.every(p=>p.length===3&&p.every(Number.isFinite)),'Non-finite 3D coordinates');
+ const [p,q,t]=face.pts,ab=q.map((v,j)=>v-p[j]),ac=t.map((v,j)=>v-p[j]);
+ const doubledArea=Math.hypot(ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]);
+ assert.ok(doubledArea>=.02,'Degenerate mesh sliver in 3D display');
  const key=face.kind+'|'+(face.color||[]).join(',')+'|'+face.pts.map(p=>p.map(x=>Math.round(x*1e5)).join(':')).sort().join(';');
  assert.ok(!seenTriangles.has(key),'Duplicated 3D render triangle');
  seenTriangles.add(key);
