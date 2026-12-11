@@ -408,6 +408,36 @@ function completeBathroomDetails(db){
  assert(Math.abs(tris.reduce((n,t)=>n+area(t.map(q=>q.slice(0,2))),0)-area(outline))<.1,'площадь потолка ванной');
  r.architecture=r.architecture.filter(q=>q.id!==ceilingId);
  r.architecture.push({id:ceilingId,room_id:2,kind:'ceiling',source_status:status,color:[241,240,236,255],triangles:tris});
+
+ // Photo-observed bathroom tile finish: generated from canonical wall endpoints.
+ // This is surface material only; it never creates, fills or modifies a structural wall.
+ // Tile module and grout are provisional visual estimates, not measured dimensions.
+ r.architecture=r.architecture.filter(q=>!String(q.id).startsWith('bathroom-photo-finish-'));
+ for(const finish of (r.wall_finishes||[]).filter(q=>q.room_id===2&&q.material==='ceramic_tile')){
+  const spec=specs.find(s=>s.side===finish.side);
+  const el=r.elevations.find(e=>e.id===prefix+finish.side)?.geometry;
+  if(!spec||!el||el.opening)continue; // Never tile across doors/windows.
+  const a=p[spec.a],b=p[spec.b],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  const tx=(b[0]-a[0])/len,ty=(b[1]-a[1])/len,nx=-ty,ny=tx;
+  const tw=finish.tile_width_mm,th=finish.tile_height_mm,joint=finish.grout_mm;
+  if(!(tw>40&&th>40&&joint>0&&joint<tw/8&&joint<th/8))continue;
+  const surf=(u0,u1,h0,h1,offset)=>{const v=(u,h)=>[a[0]+tx*u+nx*offset,a[1]+ty*u+ny*offset,z0+h];
+   const q=[v(u0,h0),v(u1,h0),v(u1,h1),v(u0,h1)];
+   return [[q[0],q[1],q[2]],[q[0],q[2],q[3]]];};
+  const grout=surf(0,len,0,H,1.5);
+  const tiles=[];
+  for(let u=0;u<len;u+=tw)for(let h=0;h<H;h+=th){
+   const u0=u+joint/2,u1=Math.min(len,u+tw-joint/2),h0=h+joint/2,h1=Math.min(H,h+th-joint/2);
+   if(u1-u0>1&&h1-h0>1)tiles.push(...surf(u0,u1,h0,h1,3));
+  }
+  r.architecture.push({id:'bathroom-photo-finish-'+finish.side+'-grout',room_id:2,kind:'finish',
+   color:finish.grout_rgba,source_status:finish.source_status,render_only:true,
+   source_refs:finish.source_refs,triangles:grout});
+  r.architecture.push({id:'bathroom-photo-finish-'+finish.side+'-tile',room_id:2,kind:'finish',
+   color:finish.tile_rgba,source_status:finish.source_status,render_only:true,
+   source_refs:finish.source_refs,triangles:tiles});
+ }
+
  // Visual glazing is a derivative of the same archived window and opening.
  // A single pane is displayed; number of sashes and the exact glass depth
  // remain unknown, so neither the archive nor field dimensions are altered.

@@ -154,6 +154,42 @@ const axisMin=i=>Math.min(...glassPoints.map(p=>p[i])),axisMax=i=>Math.max(...gl
 const opening=bath.geometry.openings.find(o=>o.kind==='window');
 assert.ok(Math.abs((axisMax(1)-axisMin(1))-(opening.end_mm-opening.start_mm))<3,'Window glazing width mismatch');
 assert.ok(Math.abs((axisMax(2)-axisMin(2))-(opening.top_mm-opening.bottom_mm))<.01,'Window glazing height mismatch');
+// Real photo evidence is scoped to the bathroom's two supplied images.
+// Estimated finishes and fixtures must remain explicitly unverified.
+const bathPhotos=db.survey.photo_surveys.find(s=>s.room_id===2);
+assert.equal(bathPhotos?.source_count,2,'Bathroom source photo inventory is incomplete');
+assert.deepEqual(new Set(bathPhotos.reference_files),new Set(['IMG_20261130_115455_128.jpg','IMG_20261130_115459_414.jpg']),'Bathroom photo identity changed');
+assert.equal(r.bathroom_photo_review.full_room_identical,false,'Unverified bathroom cannot be marked identical');
+assert.equal(r.bathroom_photo_review.dimension_confidence,'visual_estimate_only','Photo dimensions mislabeled as measured');
+assert.equal(r.photo_objects.filter(q=>q.room===2).length,5,'Bathroom photographed equipment missing');
+for(const id of [1015,1016,1017,1018,1019]){
+ const fixture=r.photo_objects.find(q=>q.id===id);
+ assert.ok(fixture?.parts?.length,'Missing photographed bathroom element: '+id);
+ assert.equal(fixture.actual_dimensions_mm,null,'Unmeasured fixture size was asserted: '+id);
+ assert.equal(fixture.actual_coordinates_mm,null,'Unmeasured fixture coordinates asserted: '+id);
+ assert.notEqual(fixture.field_verified,true,'Photographic estimate mislabeled as measured: '+id);
+}
+const photographedVanity=r.photo_objects.find(q=>q.id===1015);
+assert.ok(photographedVanity.parts.length>=14,'Two drawers and two-handle faucet details omitted');
+assert.ok(photographedVanity.part_shapes.includes('basin'),'Inset curved sink omitted');
+assert.ok(photographedVanity.parts.filter(q=>q[6]==='#e5dac6').length===2,'Two cream drawer fronts not represented');
+const photographedSpeaker=r.photo_objects.find(q=>q.id===1019);
+assert.equal(photographedSpeaker.plan_role,'visual_only','Speaker must not clutter architectural drawing');
+assert.ok(photographedSpeaker.parts.some(q=>q[7]?.shape==='cylinder'),'Speaker lacks cylindrical 3D geometry');
+assert.equal(r.wall_finishes?.length,2,'Only the two photographed tile walls can be treated as observed');
+const photoFinishedSides=new Set(r.wall_finishes.map(x=>x.side));
+assert.deepEqual(photoFinishedSides,new Set(['vanity_back','vanity_right']));
+for(const finish of r.wall_finishes){
+ assert.equal(finish.field_verified,false,'Tile module treated as a measured value');
+ assert.equal(finish.actual_tile_width_mm,null);
+ assert.equal(finish.actual_tile_height_mm,null);
+ for(const part of ['grout','tile']){
+  const surface=r.architecture.find(a=>a.id==='bathroom-photo-finish-'+finish.side+'-'+part);
+  assert.ok(surface?.render_only&&surface.triangles.length,'3D tile finish not generated: '+finish.side+' '+part);
+  assert.ok(surface.triangles.flat(2).every(Number.isFinite),'Invalid tile finish triangles');
+ }
+}
+assert.ok(!r.architecture.some(a=>a.id.startsWith('bathroom-photo-finish-entrance')||a.id.startsWith('bathroom-photo-finish-window')),'Photo tile finish covered a door or window');
 const liveLoader=read('office-update-loader.js');
 assert.ok(liveLoader.includes('t:transparent,canonical:true'),'3D loader does not render translucent panes');
 
