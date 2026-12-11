@@ -154,48 +154,52 @@ function compile(D,g){
  const lf=candidates.filter(a=>eq(a.x[0],fx0,2)).sort((a,b)=>(b.y[1]-b.y[0])-(a.y[1]-a.y[0]))[0];
  const rf=candidates.filter(a=>a.x[0]>fx1+5&&a.x[0]<fx1+400&&a.y[1]-a.y[0]>L*.85).sort((a,b)=>a.x[0]-b.x[0])[0];
  assert(lf&&rf,'внутренние плоскости стен');
- const x0=lf.x[0],oldRight=rf.x[0],far=refs.wall_corner_y_mm,near=far-L;
- assert(eq(near,fy0,1)&&eq(far,fy1,1),'продольная привязка требует уточнения');
+ const x0=lf.x[0],oldRight=rf.x[0],far=refs.wall_corner_y_mm,near=far-L,oldNear=fy0;
+ assert(eq(far,fy1,1)&&Math.abs(near-oldNear)<200,'продольная привязка требует уточнения');
+ const mapLongitudinal=(yy)=>interpolate(yy,[oldNear-250,oldNear,far],[oldNear-250,near,far]);
  const other=candidates.filter(a=>a.x[0]>oldRight+5&&a.x[0]<oldRight+400&&a.y[1]-a.y[0]>L*.85).sort((a,b)=>a.x[0]-b.x[0])[0];
  assert(other,'общая перегородка');const outerRight=other.x[0];
  const rightAt=y=>x0+mix(A,B,clamp((y-near)/L,0,1));
  assert(rightAt(near)<outerRight&&rightAt(far)<outerRight,'коллизия с соседним помещением');
  const W=E.windows.map(q=>({q,b:bounds(q.rings.flat())}));
- const end=W.find(a=>eq(a.b[1],far,2)&&a.b[0]>=x0-2&&a.b[2]<=oldRight+2),side=W.find(a=>eq(a.b[2],x0,2)&&a.b[1]>near&&a.b[3]<far);
+ const end=W.find(a=>eq(a.b[1],far,2)&&a.b[0]>=x0-2&&a.b[2]<=oldRight+2),side=W.find(a=>eq(a.b[2],x0,2)&&a.b[1]>oldNear&&a.b[3]<far);
  assert(end&&side,'архивные привязки окон');
  const [oldN0,oldN1]=[end.b[0],end.b[2]],oldEndPlane=end.b[3],oldSidePlane=side.b[0],oldS0=side.b[1],oldS1=side.b[3];
  const frameY=far+w.inner_wall_to_frame_mm,frameX=x0-s.reveal_mm,n0=x0+w.display_only_niche_edges_mm[0],n1=x0+w.display_only_niche_edges_mm[1],f0=x0+w.display_only_frame_edges_mm[0],f1=x0+w.display_only_frame_edges_mm[1];
  const s0=near+s.provisional_edges_plan_y_mm[0],s1=near+s.provisional_edges_plan_y_mm[1],d0=x0+e.inner_door_edges_plan_x_mm[0],d1=x0+e.inner_door_edges_plan_x_mm[1],t0=x0+e.outer_trim_edges_plan_x_mm[0],t1=x0+e.outer_trim_edges_plan_x_mm[1];
  assert(eq(n1-n0,w.wall_plane_niche_width_mm)&&eq(f1-f0,w.frame_width_mm)&&eq(d1-d0,e.inner_span_mm)&&eq(s1-s0,s.width_mm),'размеры проёмов');
- const door=E.objects.filter(o=>o.category==='door'&&o.min[0]>=x0&&o.max[0]<=outerRight&&o.min[1]<near&&o.max[1]>near-250).sort((a,b)=>Math.abs(a.max[1]-near)-Math.abs(b.max[1]-near))[0];
+ const door=E.objects.filter(o=>o.category==='door'&&o.min[0]>=x0&&o.max[0]<=outerRight&&o.min[1]<oldNear&&o.max[1]>oldNear-250).sort((a,b)=>Math.abs(a.max[1]-oldNear)-Math.abs(b.max[1]-oldNear))[0];
  assert(door,'привязка двери');
- const xs=E.walls.flat(2).filter(q=>q[1]>=near-100&&q[1]<=near+45&&q[0]>=door.min[0]-150&&q[0]<=door.max[0]+150).map(q=>q[0]);
+ const xs=E.walls.flat(2).filter(q=>q[1]>=oldNear-100&&q[1]<=oldNear+45&&q[0]>=door.min[0]-150&&q[0]<=door.max[0]+150).map(q=>q[0]);
  const oldT0=Math.max(...xs.filter(x=>x<door.min[0])),oldT1=Math.min(...xs.filter(x=>x>door.max[0])),oldD0=Math.min(...xs.filter(x=>x>=door.min[0]&&x<door.min[0]+150)),oldD1=Math.max(...xs.filter(x=>x<=door.max[0]&&x>door.max[0]-150));
  assert([x0,oldT0,oldD0,oldD1,oldT1,oldRight,outerRight].every((v,i,a)=>Number.isFinite(v)&&(!i||v>a[i-1])),'архивная дверная цепочка');
  assert([x0,t0,d0,d1,t1,rightAt(near),outerRight].every((v,i,a)=>!i||v>a[i-1]),'дверная цепочка');
  const extension=Math.max(0,frameY-oldEndPlane),oldDepth=oldEndPlane-far;
  function mapPlan(q){
   let [x,y]=q;const ox=x,oy=y;
-  if(y>=near-100&&y<=oldEndPlane+150&&x>=x0-.1&&x<=outerRight+.1){
+  if(oy>=oldNear-250&&oy<=oldEndPlane+150&&ox>=oldSidePlane-2&&ox<=outerRight+.1){
+   y=mapLongitudinal(oy);
+  }
+  if(oy>=oldNear-100&&oy<=oldEndPlane+150&&x>=x0-.1&&x<=outerRight+.1){
    x=clamp(x,x0,outerRight);
    const basic=interpolate(x,[x0,oldRight,outerRight],[x0,rightAt(y),outerRight]);
    const dn=interpolate(x,[x0,oldT0,oldD0,oldD1,oldT1,oldRight,outerRight],[x0,t0,d0,d1,t1,rightAt(near),outerRight]);
    const depth=clamp((y-far)/oldDepth,0,1),en=interpolate(x,[x0,oldN0,oldN1,oldRight,outerRight],[x0,mix(n0,f0,depth),mix(n1,f1,depth),rightAt(far),outerRight]);
    x=mix(mix(basic,dn,clamp((near+350-y)/350,0,1)),en,clamp((y-far+500)/500,0,1));
   }
-  if(ox>=oldSidePlane-2&&ox<=x0+100&&oy>=near&&oy<=far)y=mix(y,interpolate(oy,[near,oldS0,oldS1,far],[near,s0,s1,far]),clamp((x0+100-ox)/100,0,1));
+  if(ox>=oldSidePlane-2&&ox<=x0+100&&oy>=oldNear&&oy<=far)y=mix(y,interpolate(oy,[oldNear,oldS0,oldS1,far],[near,s0,s1,far]),clamp((x0+100-ox)/100,0,1));
   // The archived external facade is not moved to an unmeasured plane. Measured reveal/frame geometry is represented separately, with the exterior reference explicitly unverified.
-  if(eq(ox,oldRight,.15)&&eq(oy,near,30))y=near;
+  if(eq(ox,oldRight,.15)&&eq(oy,oldNear,30))y=near;
   if(eq(ox,oldRight,.15)&&eq(oy,far,30))y=far;
   return [x,y,...q.slice(2)];
  }
  const skipObjects=new Set(E.objects.filter(o=>o.id===door.id||o.category==='window'&&((o.min[1]>=far-100&&o.max[1]<=oldEndPlane+150&&o.min[0]>=x0-50&&o.max[0]<=oldRight+50)||(o.min[0]>=oldSidePlane-10&&o.max[0]<=x0+100&&o.min[1]>=oldS0-100&&o.max[1]<=oldS1+250))).map(o=>o.id));
- const shift=new Map();for(const o of E.objects){if(skipObjects.has(o.id))continue;const c=o.min.map((v,j)=>(v+o.max[j])/2);if(c[0]>=x0&&c[0]<=oldRight&&c[1]>=near&&c[1]<=far){const q=mapPlan(c);shift.set(o.id,[q[0]-c[0],q[1]-c[1]])}}
+ const shift=new Map();for(const o of E.objects){if(skipObjects.has(o.id))continue;const c=o.min.map((v,j)=>(v+o.max[j])/2);if(c[0]>=x0&&c[0]<=oldRight&&c[1]>=oldNear&&c[1]<=far){const q=mapPlan(c);shift.set(o.id,[q[0]-c[0],q[1]-c[1]])}}
  function point(q,id=0){q=[...q];if(id!==0){const t=shift.get(id);if(t){q[0]+=t[0];q[1]+=t[1]}return q}if(q[0]>=-1&&q[0]<=refs.wall_x_max_mm&&q[1]>=refs.jamb_lower_y_mm-.25&&q[1]<=refs.jamb_upper_y_mm+.25)q[1]-=R.current_mm-R.original_mm;return mapPlan(q)}
  const contour=[[x0,near],[rightAt(near),near],[rightAt(far),far],[x0,far]],closed=[...contour,contour[0]];
  const world={room_id:g.room_id,revision:g.revision,anchor:[x0,near,z],contour,area_m2:area(contour)/1e6,near_width_mm:A,far_width_mm:B,length_mm:L,height_mm:H,
   end:{niche:[n0,n1],frame:[f0,f1],frame_y:frameY,sill:[x0+w.sill_edges_mm[0],x0+w.sill_edges_mm[1]],sill_front_y:far-w.sill_projection_mm,...windowVertical(w,z,H)},
-  side:{opening:[s0,s1],frame_x:frameX,...windowVertical(s,z,H),frame:s.frame_width_mm!=null?[(s0+s1-s.frame_width_mm)/2,(s0+s1+s.frame_width_mm)/2]:[s0,s1],frame_width_status:s.frame_width_status??'archive'},door:{inner:[d0,d1],outer:[t0,t1],height_mm:e.actual_height_mm??e.archived_inner_face_height_mm},
+  side:{opening:[s0,s1],frame_x:frameX,...windowVertical(s,z,H),frame:Array.isArray(s.frame_edges_plan_y_mm)?s.frame_edges_plan_y_mm.map(v=>near+v):s.frame_width_mm!=null?[(s0+s1-s.frame_width_mm)/2,(s0+s1+s.frame_width_mm)/2]:[s0,s1],frame_width_status:s.frame_width_status??'archive'},door:{inner:[d0,d1],outer:[t0,t1],height_mm:e.actual_height_mm??e.archived_inner_face_height_mm},
   pipe_axis_x:pi.axis_x_mm.map(x=>x+x0),status:'working_conditional_anchor',unresolved:{exterior_wall_thickness:true,frame_plane_niche_width:true,finished_ceiling:p.finished_ceiling_mm==null,door_structural_opening:true,pipe_axis_depth:pi.axis_y_mm==null,pipe_height:pi.z_extent_mm==null,facade_extension_from_archive_mm:extension,exterior_reference_status:'archive_not_field_verified'}};
  assert(eq(world.area_m2,p.area_m2,.00001),'площадь');
  const surfaces=[],features=[],segments=[],C={wall:[235,235,229,255],glass:[178,209,221,255],trim:[202,184,158,255],sill:[241,241,234,255],floor:[166,133,98,255],frame:[247,246,242,255],pipe:[218,218,214,255]};
@@ -205,7 +209,7 @@ function compile(D,g){
  const opening=(name,a,b,h0,h1)=>{panel(name,0,a,z,z+H);panel(name,b,sides[name].width,z,z+H);panel(name,a,b,z,h0);panel(name,a,b,h1,z+H)};
  const ns=world.end,ss=world.side,dh=z+world.door.height_mm;
  assert(ss.frame[0]>=s0&&ss.frame[1]<=s1&&ss.frame[1]>ss.frame[0],'боковой блок вне проёма');
- add(contour.map(q=>[...q,z]),'floor','','conditional_archived_length');
+ add(contour.map(q=>[...q,z]),'floor','',p.length_status==='owner_accepted_approximate_chain'?'conditional_calculated_length':'conditional_archived_length');
  opening('near',t0-x0,t1-x0,z,dh+e.trim_width_mm);
  panel('near',t0-x0,d0-x0,z,dh+e.trim_width_mm,'trim');panel('near',d1-x0,t1-x0,z,dh+e.trim_width_mm,'trim');panel('near',d0-x0,d1-x0,dh,dh+e.trim_width_mm,'trim');
  opening('far',n0-x0,n1-x0,ns.sill_z,ns.head_z);opening('left',s0-near,s1-near,ss.sill_z,ss.head_z);panel('right',0,sides.right.width,z,z+H);
@@ -223,16 +227,16 @@ function compile(D,g){
  world.pipes={axis_x_mm:world.pipe_axis_x,axis_y_mm:pipeY,z_extent_mm:pipeZ,diameter_mm:pi.diameter_mm,clear_gap_mm:pi.clear_gap_mm,status:pipeY!==null&&pipeZ?'measured':'partial'};
  world.unresolved.pipe_axis_depth=pipeY===null;world.unresolved.pipe_height=!pipeZ;
  if(pipeY!==null)for(const px of world.pipe_axis_x){const r=pi.diameter_mm/2,ring=Array.from({length:24},(_,i)=>[px+r*Math.cos(i*Math.PI/12),pipeY+r*Math.sin(i*Math.PI/12)]);features.push({kind:'pipe',points:ring,status:'measured'});if(pipeZ)cylinderFaces(px,pipeY,pipeZ[0],pipeZ[1],r,add);}
- world.unresolved.window_profile=true;world.unresolved.window_vertical_dimensions=ns.frame_bottom_status!=='measured'||ss.frame_bottom_status!=='measured'||ns.sill_status!=='measured'||ss.sill_status!=='measured'||ns.frame_height_status!=='measured'||ss.frame_height_status!=='measured';world.unresolved.longitudinal_chain=p.length_candidate_mm!=null&&p.length_status!=='measured';world.unresolved.side_sill_dimensions=true;
+ world.unresolved.window_profile=true;world.unresolved.window_vertical_dimensions=ns.frame_bottom_status!=='measured'||ss.frame_bottom_status!=='measured'||ns.sill_status!=='measured'||ss.sill_status!=='measured'||ns.frame_height_status!=='measured'||ss.frame_height_status!=='measured';world.unresolved.longitudinal_chain=p.length_candidate_mm!=null&&!['measured','owner_accepted_approximate_chain'].includes(p.length_status);world.unresolved.longitudinal_anchor=near!==oldNear;world.unresolved.side_sill_dimensions=true;
  function wallFace(y){return D.root_faces_2018.filter(f=>Math.abs(f.normal[1])>.98&&f.loops.flat().every(v=>eq(v[1],y,1))&&f.loops.flat().some(v=>v[0]>=x0-.1&&v[0]<oldRight)&&E.face_to_wall[String(f.id)]!==undefined).sort((a,b)=>{const aa=ext(a.loops.flat(),0),bb=ext(b.loops.flat(),0);return bb[1]-bb[0]-(aa[1]-aa[0])})[0]}
- const nearFace=wallFace(near),farFace=wallFace(far);assert(nearFace&&farFace,'развёртки стен');
+ const nearFace=wallFace(oldNear),farFace=wallFace(far);assert(nearFace&&farFace,'развёртки стен');
  const ids={near:nearFace.id,far:farFace.id,left:lf.f.id,right:rf.f.id};
  const seg=(side,a,b)=>segments.push({id:ids[side],a,b,length:Math.hypot(a[0]-b[0],a[1]-b[1]),source_status:'working'});
  seg('near',[x0,near],[t0,near]);seg('near',[t1,near],[rightAt(near),near]);seg('far',[x0,far],[n0,far]);seg('far',[n1,far],[rightAt(far),far]);seg('far',[n0,far],[f0,frameY]);seg('far',[n1,far],[f1,frameY]);seg('left',[x0,near],[x0,s0]);seg('left',[x0,s1],[x0,far]);seg('left',[x0,s0],[frameX,s0]);seg('left',[x0,s1],[frameX,s1]);seg('right',[rightAt(near),near],[rightAt(far),far]);
  features.push({kind:'sill',points:sillFront,status:'measured'},{kind:'sill',points:sillRecess,status:'conditional_recess'},{kind:'trim',points:[[t0,near],[d0,near]],status:'measured'},{kind:'trim',points:[[d1,near],[t1,near]],status:'measured'});
  const mapRings=r=>r.map(l=>l.map(mapPlan));
  floor.rings=[closed];floor.area=world.area_m2;floor.source_status='working_conditional';
- Object.assign(rg,{bounds:bounds(contour),area_m2:world.area_m2,status:'working_conditional',source_status:'measured_widths_archive_length'});
+ Object.assign(rg,{bounds:bounds(contour),area_m2:world.area_m2,status:'working_conditional',source_status:p.length_status==='owner_accepted_approximate_chain'?'measured_widths_calculated_length':'measured_widths_archive_length'});
  // Recalculate all connected floor rings if the shared geometry changes their vertices.
  for(const fl of E.floors){if(fl.id===floor.id)continue;const next=mapRings(fl.rings);if(JSON.stringify(next)!==JSON.stringify(fl.rings)){fl.rings=next;fl.area=(area(next[0])-next.slice(1).reduce((a,r)=>a+area(r),0))/1e6;fl.source_status='connected_conditional';for(const r of Object.values(E.room_geometry))if(r.floor_id===fl.id){r.bounds=bounds(next.flat());r.area_m2=fl.area;r.source_status='connected_conditional'}}}
  E.walls=E.walls.map(mapRings);E.inferred_walls=E.inferred_walls.map(q=>({...q,rings:mapRings(q.rings)}));
@@ -242,17 +246,17 @@ function compile(D,g){
  D.source_records={superseded_objects:E.objects.filter(o=>skipObjects.has(o.id)),original_room_area_m2:fs?area(fs.loops[0].map(q=>q.slice(0,2)))/1e6:null};
  E.objects=E.objects.filter(o=>!skipObjects.has(o.id)).map(o=>{const t=shift.get(o.id);if(!t)return o;const mv=q=>[q[0]+t[0],q[1]+t[1],...q.slice(2)];return {...o,min:mv(o.min),max:mv(o.max),outline:o.outline.map(r=>r.map(mv)),source_status:'archive_position_adjusted'}});
  if(D.photo_layer?.objects)D.photo_layer.objects=D.photo_layer.objects.map(o=>{if(o.room!==g.room_id)return o;const c=o.preview_bounds[0].map((v,j)=>(v+o.preview_bounds[1][j])/2),q=mapPlan(c),dx=q[0]-c[0],dy=q[1]-c[1];return {...o,preview_bounds:o.preview_bounds.map(a=>[a[0]+dx,a[1]+dy,a[2]]),parts:o.parts.map(a=>[a[0]+dx,a[1]+dy,...a.slice(2)]),source_status:'visual_estimate'}});
- const inside=q=>q[0]>=oldSidePlane-5&&q[0]<=oldRight+5&&q[1]>=near-35&&q[1]<=oldEndPlane+35;
- const onEdge=q=>(eq(q[0],x0,1)&&q[1]>=near-1&&q[1]<=far+1)||(eq(q[0],oldRight,1)&&q[1]>=near-30&&q[1]<=far+30)||(eq(q[1],near,1)&&q[0]>=x0-1&&q[0]<=oldRight+1)||(eq(q[1],far,1)&&q[0]>=x0-1&&q[0]<=oldRight+1);
+ const inside=q=>q[0]>=oldSidePlane-5&&q[0]<=oldRight+5&&q[1]>=oldNear-35&&q[1]<=oldEndPlane+35;
+ const onEdge=q=>(eq(q[0],x0,1)&&q[1]>=oldNear-1&&q[1]<=far+1)||(eq(q[0],oldRight,1)&&q[1]>=oldNear-30&&q[1]<=far+30)||(eq(q[1],oldNear,1)&&q[0]>=x0-1&&q[0]<=oldRight+1)||(eq(q[1],far,1)&&q[0]>=x0-1&&q[0]<=oldRight+1);
  const openingEdge=(a,b)=>[a,b].every(q=>q[0]>=oldN0-2&&q[0]<=oldN1+2&&q[1]>=far-1&&q[1]<=oldEndPlane+2)||[a,b].every(q=>q[0]>=oldSidePlane-2&&q[0]<=x0+2&&q[1]>=refs.jamb_lower_y_mm-2&&q[1]<=refs.jamb_upper_y_mm+2);
  const oldSegments=M.segments.filter(q=>!(inside(q.a)&&inside(q.b)&&((onEdge(q.a)&&onEdge(q.b)&&(eq(q.a[0],q.b[0],1)||eq(q.a[1],q.b[1],1)))||openingEdge(q.a,q.b)))).map(q=>{const a=point(q.a),b=point(q.b);return {...q,a,b,length:Math.hypot(a[0]-b[0],a[1]-b[1])}});
  const dims=M.dims.filter(q=>!(q.a&&q.b&&inside(q.a)&&inside(q.b))).map(q=>{if(!q.a||!q.b)return q;const a=point(q.a),b=point(q.b);return {...q,a,b,length_mm:Math.hypot(...a.map((v,j)=>v-b[j])),source_length_mm:q.length_mm,source_status:'archive'}});
  let di=-1;const dim=(a,b,label,status='measured')=>{const off=label==='Ширина у входа'?-520:label==='Ширина у окна'?660:label==='Длина'?480:label==='Простенок с наличником'||label==='Между наличниками'?-280:label==='До подоконника'||label==='Подоконник'||label==='До угла'?360:label==='Торцевой откос'?240:label==='Боковой откос'?200:label==='До бокового окна'?290:170;dims.push({id:di--,a:[...a,z],b:[...b,z],length_mm:Math.hypot(a[0]-b[0],a[1]-b[1]),label,offset_mm:off,source_status:status,room_id:g.room_id})};
- dim([x0,near],[rightAt(near),near],'Ширина у входа');dim([x0,far],[rightAt(far),far],'Ширина у окна');dim([x0,near],[x0,far],'Длина','archive');dim([rightAt(near),near],[rightAt(far),far],'Правая стена','calculated');dim([x0,near],[d0,near],'Простенок с наличником');dim([d0,near],[d1,near],'Между наличниками');dim([d1,near],[rightAt(near),near],'Простенок с наличником');dim([x0,far],[ns.sill[0],far],'До подоконника');dim([ns.sill[0],far],[ns.sill[1],far],'Подоконник');dim([ns.sill[1],far],[rightAt(far),far],'До угла');dim([ns.sill[0],ns.sill_front_y],[ns.sill[0],far],'Выступ подоконника');dim([f0,far],[f0,frameY],'Торцевой откос');dim([frameX,s0],[x0,s0],'Боковой откос');dim([x0,s1],[x0,far],'До бокового окна','owner_approximate');
+ dim([x0,near],[rightAt(near),near],'Ширина у входа');dim([x0,far],[rightAt(far),far],'Ширина у окна');dim([x0,near],[x0,far],'Длина',p.length_status==='owner_accepted_approximate_chain'?'owner_approximate':p.length_status==='measured'?'measured':'archive');dim([rightAt(near),near],[rightAt(far),far],'Правая стена','calculated');dim([x0,near],[d0,near],'Простенок с наличником');dim([d0,near],[d1,near],'Между наличниками');dim([d1,near],[rightAt(near),near],'Простенок с наличником');dim([x0,far],[ns.sill[0],far],'До подоконника');dim([ns.sill[0],far],[ns.sill[1],far],'Подоконник');dim([ns.sill[1],far],[rightAt(far),far],'До угла');dim([ns.sill[0],ns.sill_front_y],[ns.sill[0],far],'Выступ подоконника');dim([f0,far],[f0,frameY],'Торцевой откос');dim([frameX,s0],[x0,s0],'Боковой откос');if(s.frame_edges_plan_y_mm){dim([x0,near],[x0,ss.frame[0]],'От двери до блока','measured');dim([x0,ss.frame[0]],[x0,ss.frame[1]],'Боковой оконный блок','owner_approximate');dim([x0,ss.frame[1]],[x0,far],'До бокового окна','measured');}else dim([x0,s1],[x0,far],'До бокового окна','owner_approximate');
  const faces=D.root_faces_2018.map(f=>{const loops=f.loops.map(l=>l.map(q=>point(q))),n=f.normal,t=[-n[1],n[0]],v=Math.hypot(...t);if(v<1e-8)return null;const p0=loops[0][0];return{id:f.id,normal:n,loops:loops.map(l=>l.map(q=>[((q[0]-p0[0])*t[0]+(q[1]-p0[1])*t[1])/v,q[2]]))}}).filter(Boolean);
  D.models[1]={...M,name:'Рабочая модель',segments:[...oldSegments,...segments],context:M.context.map(l=>l.map(q=>point(q))),dims,faces};
  const row=(name,value,status='обмер')=>[name,value,status];
- const rows={near:[row('Ширина стены',A),row('Между наличниками',e.inner_span_mm),row('Наличник',e.trim_width_mm),row('Высота двери',e.actual_height_mm,'не измерено')],far:[row('Ширина стены',B),row('Ниша у стены',w.wall_plane_niche_width_mm),row('Рама',w.frame_width_mm),row('До рамы',w.inner_wall_to_frame_mm),row('Подоконник',w.sill_length_mm),row('Выступ',w.sill_projection_mm),row('Выступ слева',w.side_overhang_mm[0]),row('Выступ справа',w.side_overhang_mm[1]),row('От подоконника до трубы',pi.sill_gap_mm),row('Диаметр трубы',pi.diameter_mm),row('Между трубами',pi.clear_gap_mm),row('Положение осей по глубине',pipeY===null?null:pipeY-near,pipeY===null?'не измерено':'обмер'),row('Высота труб',pipeZ?pipeZ[1]-pipeZ[0]:null,pipeZ?'обмер':'не измерено')],left:[row('Длина стены',L,'SKP'),row('До бокового окна',s.clearance_from_end_mm,'прибл. обмер'),row('До рамы',s.reveal_mm),row('Ширина окна',s.width_mm,'SKP')],right:[row('Длина стены',L,'SKP'),row('Толщина перегородки',null,'не измерено')]};
+ const rows={near:[row('Ширина стены',A),row('Между наличниками',e.inner_span_mm),row('Наличник',e.trim_width_mm),row('Высота двери',e.actual_height_mm,'не измерено')],far:[row('Ширина стены',B),row('Ниша у стены',w.wall_plane_niche_width_mm),row('Рама',w.frame_width_mm),row('До рамы',w.inner_wall_to_frame_mm),row('Подоконник',w.sill_length_mm),row('Выступ',w.sill_projection_mm),row('Выступ слева',w.side_overhang_mm[0]),row('Выступ справа',w.side_overhang_mm[1]),row('От подоконника до трубы',pi.sill_gap_mm),row('Диаметр трубы',pi.diameter_mm),row('Между трубами',pi.clear_gap_mm),row('Положение осей по глубине',pipeY===null?null:pipeY-near,pipeY===null?'не измерено':'обмер'),row('Высота труб',pipeZ?pipeZ[1]-pipeZ[0]:null,pipeZ?'обмер':'не измерено')],left:[row('Длина стены',L,p.length_status==='owner_accepted_approximate_chain'?'расчёт по обмерам':'SKP'),row('До бокового окна',s.clearance_from_end_mm,s.clearance_status==='owner_measured_frame_edge'?'обмер до рамы':'прибл. обмер'),row('До рамы',s.reveal_mm),row('Ширина окна',s.width_mm,'SKP')],right:[row('Длина стены',L,'SKP'),row('Толщина перегородки',null,'не измерено')]};
  const faceInfo={};
  rows.far.push(['Секций окна',ns.pane_count,'по фото','шт.'],row('Высота от пола до подоконника',ns.sill_z-z,ns.sill_status==='measured'?'обмер':'SKP'),row('Высота оконного блока',ns.frame_height_mm,ns.frame_height_status==='measured'?'обмер':'SKP'),row('Низ рамы от пола',ns.frame_bottom_z-z,ns.frame_bottom_status==='measured'?'обмер':'условно'),row('Расстояние между осями труб',pi.diameter_mm+pi.clear_gap_mm,'расчёт'),row('Остаток до правого угла',Math.round((rightAt(far)-world.pipe_axis_x.at(-1)-pi.diameter_mm/2)*10)/10,'расчёт'));
  rows.left.push(['Секций окна',ss.pane_count,'по фото','шт.'],row('Высота от пола до подоконника',ss.sill_z-z,ss.sill_status==='measured'?'обмер':'SKP'),row('Высота оконного блока',ss.frame_height_mm,ss.frame_height_status==='measured'?'обмер':'SKP'),row('Низ рамы от пола',ss.frame_bottom_z-z,ss.frame_bottom_status==='measured'?'обмер':'условно'),row('Ширина оконного блока',ss.frame[1]-ss.frame[0],ss.frame_width_status==='owner_measured_approximate'?'прибл. обмер':ss.frame_width_status==='archive'?'SKP':'обмер'),row('Подоконник: длина и выступ',null,'не измерено'));
@@ -267,10 +271,10 @@ function compile(D,g){
  rg.display_bounds=bounds(surfaces.flatMap(f=>f.pts));
  D.room_measurements={[String(g.room_id)]:g};
  D.working={schema:2,revision:g.revision,rooms:{[String(g.room_id)]:world},surfaces,plan_features:features,face_measurements:faceInfo,source_status:'working; source status preserved'};
- function dropTriangle(pts){const all=fn=>pts.every(fn),inX=q=>q[0]>=x0-1&&q[0]<=oldRight+1,inY=q=>q[1]>=near-30&&q[1]<=far+1;
-  if(!all(q=>q[0]>=oldSidePlane-3&&q[0]<=oldRight+3&&q[1]>=near-30&&q[1]<=oldEndPlane+3))return false;
+ function dropTriangle(pts){const all=fn=>pts.every(fn),inX=q=>q[0]>=x0-1&&q[0]<=oldRight+1,inY=q=>q[1]>=oldNear-30&&q[1]<=far+1;
+  if(!all(q=>q[0]>=oldSidePlane-3&&q[0]<=oldRight+3&&q[1]>=oldNear-30&&q[1]<=oldEndPlane+3))return false;
   if(all(q=>inX(q)&&inY(q)&&q[2]>=z-2&&q[2]<=z+100))return true;
-  if(all(q=>inY(q)&&eq(q[0],x0,1))||all(q=>inY(q)&&eq(q[0],oldRight,1))||all(q=>inX(q)&&eq(q[1],near,1))||all(q=>inX(q)&&eq(q[1],far,1)))return true;
+  if(all(q=>inY(q)&&eq(q[0],x0,1))||all(q=>inY(q)&&eq(q[0],oldRight,1))||all(q=>inX(q)&&eq(q[1],oldNear,1))||all(q=>inX(q)&&eq(q[1],far,1)))return true;
   return all(q=>q[0]>=oldN0-2&&q[0]<=oldN1+2&&q[1]>=far-1&&q[1]<=oldEndPlane+2&&q[2]>=z+w.archive_sill_z_mm-5&&q[2]<=z+w.archive_head_z_mm+5)||all(q=>q[0]>=oldSidePlane-2&&q[0]<=x0+2&&q[1]>=refs.jamb_lower_y_mm-2&&q[1]<=refs.jamb_upper_y_mm+2&&q[2]>=z+s.archive_sill_z_mm-5&&q[2]<=z+s.archive_head_z_mm+5);
  }
  compileAdditionalRooms(D,g);
