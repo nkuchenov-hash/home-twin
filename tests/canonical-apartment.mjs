@@ -314,7 +314,15 @@ function signature() {
  assert.equal(cupboard.intermediate_gypsum_board,false);
  assert.equal(ply.materials.substrate_wall_id,block.id);
  assert.equal(ply.materials.intermediate_gap_mm,0);
- assert.equal(cupboard.adjacent_wall_total_thickness_mm,110);
+ assert.equal(cupboard.cupboard_internal_depth_mm,595);
+ assert.ok(Math.abs(cupboard.cupboard_internal_depth_mm-cupboard.archive_depth_mm)<1,'Reported depth differs from archive by more than 1 mm');
+ assert.equal(cupboard.cupboard_interior_lining.material,'plywood');
+ assert.equal(cupboard.cupboard_interior_lining.thickness_mm,null,'Unknown exact plywood thickness must not be invented');
+ assert.equal(cupboard.cupboard_interior_lining.thickness_max_mm,10);
+ assert.equal(cupboard.adjacent_wall_total_thickness_mm,null,'Full wall thickness still unknown');
+ assert.equal(cupboard.foam_block_plus_wardrobe_plywood_estimate_mm,110);
+ assert.deepEqual(cupboard.adjacent_wall_nominal_estimate_range_mm,[110,120]);
+ assert.equal(cupboard.adjacent_wall_model_includes_cupboard_lining,false);
  assert.equal(cupboard.adjacent_wall_measured_total_thickness_mm,null);
  near(Math.max(...block.rings[0].map(v=>v[1])),Math.min(...ply.rings[0].map(v=>v[1])),'Plywood must contact foam block without gap');
  near(cupboard.adjacent_wall_model_thickness_mm,block.dimensions.thickness_mm+ply.dimensions.model_thickness_mm,'Model assembly thickness');
