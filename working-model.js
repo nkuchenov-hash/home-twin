@@ -193,6 +193,37 @@ function triangulateFace(loops,normal){
  }
  return out;
 }
+// Subtract existing coplanar archived triangles from the reconstructed wall
+// sides. This fills only missing portions and avoids overlapping surfaces.
+function missingWallSides(outline,z0,z1,existing){
+ const result=[],eps=1e-6;
+ const cross=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+ const clip=(poly,a,b,sign)=>{
+  const out=[];for(let i=0;i<poly.length;i++){
+   const p=poly[i],q=poly[(i+1)%poly.length],u=sign*cross(a,b,p),v=sign*cross(a,b,q);
+   if(u>=-eps)out.push(p);
+   if((u>eps&&v< -eps)||(u< -eps&&v>eps)){const t=u/(u-v);out.push([p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1])]);}
+  }
+  return out.length>=3&&area(out)>eps?out:[];
+ };
+ const subtract=(poly,tri)=>{
+  const sign=cross(tri[0],tri[1],tri[2])>=0?1:-1;let inside=poly;const outside=[];
+  for(let i=0;i<3&&inside.length;i++){const a=tri[i],b=tri[(i+1)%3],part=clip(inside,a,b,-sign);if(part.length)outside.push(part);inside=clip(inside,a,b,sign);}
+  return outside;
+ };
+ for(let i=0;i<outline.length;i++){
+  const a=outline[i],b=outline[(i+1)%outline.length],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<eps)continue;
+  const u=[(b[0]-a[0])/L,(b[1]-a[1])/L],project=p=>[(p[0]-a[0])*u[0]+(p[1]-a[1])*u[1],p[2]],world=p=>[a[0]+p[0]*u[0],a[1]+p[0]*u[1],p[1]];
+  let pieces=[[[0,z0],[L,z0],[L,z1],[0,z1]]];
+  for(const t of existing){
+   if(t.length!==3||!t.every(p=>Math.abs((p[0]-a[0])*u[1]-(p[1]-a[1])*u[0])<.01))continue;
+   const q=t.map(project);if(area(q)<eps||Math.max(...q.map(p=>p[0]))<=0||Math.min(...q.map(p=>p[0]))>=L||Math.max(...q.map(p=>p[1]))<=z0||Math.min(...q.map(p=>p[1]))>=z1)continue;
+   pieces=pieces.flatMap(p=>subtract(p,q));if(!pieces.length)break;
+  }
+  for(const p of pieces)for(let j=1;j+1<p.length;j++)if(area([p[0],p[j],p[j+1]])>eps)result.push([p[0],p[j],p[j+1]].map(world));
+ }
+ return result;
+}
 function restoreBathroomPartition(db){
  const r=db.records,id='wall-bathroom-corridor-shaft',refs=[3436898,3436891,3436650,3437971,3438171];
  const [inner,step,outer,office,jamb]=refs.map(id=>r.segments.find(v=>v.id===id));
@@ -211,6 +242,8 @@ function restoreBathroomPartition(db){
  const ring=[...outline,outline[0]],triangles=[];
  for(const z of [z0,z1])triangles.push(...triangulateFace([outline.map(p=>[...p,z])],[0,0,1]));
  if(!triangles.length)return false;
+ const archived=r.architecture.filter(w=>w.id!==id&&['wall','architecture','reveal'].includes(w.kind)).flatMap(w=>w.triangles||[]);
+ triangles.push(...missingWallSides(outline,z0,z1,archived));
  r.walls=r.walls.filter(w=>w.id!==id);r.uncertain_walls=r.uncertain_walls.filter(w=>w.id!==id);r.architecture=r.architecture.filter(w=>w.id!==id);
  r.walls.push({id,rings:[ring],source_status:status,field_verified:false,source_refs:refs,room_ids:[2,3,4],vertical_range_mm:[z0,z1],opening_status:'source_wall_geometry'});
  r.architecture.push({id,kind:'wall',source_status:status,color:[229,230,224,255],triangles});return true;
@@ -222,24 +255,25 @@ function alignBathroomFixtures(db){
  const right=wall.a[0],rear=back.a[1],left=room.geometry.bounds[0],status='visual_estimate_not_verified';
  if(![right,rear,left].every(Number.isFinite)||right-left<1100)return false;
  const partBounds=parts=>[Array.from({length:3},(_,i)=>Math.min(...parts.map(p=>p[i]))),Array.from({length:3},(_,i)=>Math.max(...parts.map(p=>p[i]+p[i+3])))];
- const relocate=(o,dx,dy)=>{o.parts=o.parts.map(p=>[p[0]+dx,p[1]+dy,...p.slice(2)]);o.preview_bounds=partBounds(o.parts);o.plan_rings=rectangleOutline(o.parts.map(([x,y,z,dx,dy])=>[x,y,x+dx,y+dy]));o.geometry_status=status;};
+ const protectedObject=o=>o.field_verified===true||o.geometry_verified===true||o.source_status==='owner_confirmed'||o.status==='owner_confirmed'||Array.isArray(o.actual_coordinates_mm)||Array.isArray(o.actual_dimensions_mm);
+ const relocate=(o,dx,dy)=>{if(protectedObject(o))return; o.parts=o.parts.map(p=>[p[0]+dx,p[1]+dy,...p.slice(2)]);o.preview_bounds=partBounds(o.parts);o.plan_rings=rectangleOutline(o.parts.map(([x,y,z,dx,dy])=>[x,y,x+dx,y+dy]));o.geometry_status=status;};
  // Photo shows the cabinet flush against the tiled right and back walls,
  // with the toilet to the left. Retain its estimated size, not the bad origin.
  const vb=partBounds(vanity.parts),dx=right-2-vb[1][0],dy=rear-2-vb[1][1];relocate(vanity,dx,dy);
- const mb=partBounds(mirror.parts),newCenter=(vanity.preview_bounds[0][0]+vanity.preview_bounds[1][0])/2;relocate(mirror,newCenter-(mb[0][0]+mb[1][0])/2,rear-2-mb[1][1]);
+ const mb=partBounds(mirror.parts),aligned=partBounds(vanity.parts),newCenter=(aligned[0][0]+aligned[1][0])/2;relocate(mirror,newCenter-(mb[0][0]+mb[1][0])/2,rear-2-mb[1][1]);
  const sb=partBounds(socket.parts);relocate(socket,right-2-sb[1][0],0);
- vanity.anchor='По фото: вплотную к правой и задней стенам; габариты расчётные.';
- mirror.anchor='По фото: овальное зеркало над раковиной, привязка расчётная.';
- socket.anchor='По фото: на правой стене рядом с тумбой; высота и продольная привязка не измерены.';
- mirror.part_shapes=['ellipse_y'];vanity.part_shapes=['box','box','basin','box','box','box'];
+ if(!protectedObject(vanity)){vanity.anchor='По фото: вплотную к правой и задней стенам; габариты расчётные.';vanity.part_shapes=['box','box','basin','box','box','box'];}
+ if(!protectedObject(mirror)){mirror.anchor='По фото: овальное зеркало над раковиной, привязка расчётная.';mirror.part_shapes=['ellipse_y'];}
+ if(!protectedObject(socket))socket.anchor='По фото: на правой стене рядом с тумбой; высота и продольная привязка не измерены.';
  // Toilet visible to the left of the vanity. Model only a plausible visual
  // placeholder constrained by available space. Do not claim a measured size.
- const gap=vanity.preview_bounds[0][0]-left;
- if(gap>320){
- const width=Math.min(395,gap-30),x=left+(gap-width)/2,y=rear-690,z=17.07;
+ const gap=aligned[0][0]-left;
+ const floor=r.architecture.find(q=>q.id==='floor-room-2'),z=floor?.triangles?.[0]?.[0]?.[2];
+ if(gap>320&&Number.isFinite(z)){
+ const width=Math.min(395,gap-30),x=left+(gap-width)/2,y=rear-690;
  const parts=[[x+width*.18,y+100,z,width*.64,470,350,'#f1f0eb'],[x,y+20,z+320,width,510,125,'#eeeae1'],[x+8,y+30,z+437,width-16,470,23,'#63442e'],[x+20,rear-195,z+420,width-40,190,340,'#f2f0ec']];
  const o={id:1018,room:2,name:'Унитаз (визуальная реконструкция)',anchor:'Слева от тумбы на фотографии. Модель и размеры не идентифицированы.',photos:[1,2],status:'photo_observed',geometry_status:status,actual_dimensions_mm:null,actual_coordinates_mm:null,parts,part_shapes:['oval_z','basin','seat','box'],preview_bounds:partBounds(parts)};
- if(!r.photo_objects.some(q=>q.id===1018&&Number(q.room)!==2)){r.photo_objects=r.photo_objects.filter(q=>q.id!==1018);r.photo_objects.push(o);}
+ if(!r.photo_objects.some(q=>q.id===1018)){o.plan_rings=rectangleOutline(parts.map(([x,y,z,dx,dy])=>[x,y,x+dx,y+dy]));r.photo_objects.push(o);}
  }
  return true;
 }
