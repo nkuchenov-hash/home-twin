@@ -193,6 +193,29 @@ function triangulateFace(loops,normal){
  }
  return out;
 }
+function restoreBathroomPartition(db){
+ const r=db.records,id='wall-bathroom-corridor-shaft';
+ if(r.walls.some(w=>w.id===id)||r.uncertain_walls.some(w=>w.id===id))return false;
+ const ref=[3436898,3436891,3436650,3437971,3438171],s=ref.map(id=>r.segments.find(v=>v.id===id));
+ if(s.some(v=>!v))return false;
+ const [inner,step,outer,office,jamb]=s;
+ const x0=inner.a[0],x1=outer.a[0],y0=step.a[1],y1=office.a[1];
+ // The source walls form the two sides of the solid stepped service shaft.
+ // Preserve the real bathroom doorway ending at y0; never extend through it.
+ if(![x0,x1,y0,y1].every(Number.isFinite)||x1<=x0||y1<=y0||Math.abs(inner.b[0]-x0)>2||Math.abs(outer.b[0]-x1)>2||Math.abs(jamb.a[0]-x1)>2||Math.abs(jamb.a[1]-y0)>2||Math.abs(step.b[0]-x0)>2)return false;
+ const arch=r.architecture.find(a=>a.source_ref===3436898||a.id==='face-3436898');
+ if(!arch?.triangles?.length)return false;
+ const zs=arch.triangles.flat().map(p=>p[2]),z0=Math.min(...zs),z1=Math.max(...zs);
+ if(!Number.isFinite(z0)||!Number.isFinite(z1)||z1-z0<1800)return false;
+ const ring=[[x0,y0],[x1,y0],[x1,y1],[x0,y1],[x0,y0]],status='calculated_unverified';
+ r.walls.push({id,rings:[ring],source_status:status,field_verified:false,source_refs:ref,room_ids:[2,3,4],vertical_range_mm:[z0,z1],opening_status:'source_wall_geometry'});
+ // The archived vertical faces already exist in the 3D model; add the
+ // missing solid section caps so the top view and database agree.
+ const triangles=[];
+ for(const z of [z0,z1])triangles.push(...triangulateFace([ring.slice(0,-1).map(p=>[...p,z])],[0,0,1]));
+ if(triangles.length)r.architecture.push({id,kind:'wall',source_status:status,color:[229,230,224,255],triangles});
+ return true;
+}
 function restoreBathroomFloor(db){
  const r=db.records,room=r.rooms.find(x=>x.id===2);
  if(!room)return false;
@@ -247,6 +270,7 @@ function makeDatabase(geom,survey){
   meta:{base,user:{...user_confirmations,rooms:undefined,known_objects:undefined},photo:{...photo_layer,objects:undefined},model:{...M,segments:undefined,faces:undefined,dims:undefined,context:undefined},engineering:{...E,walls:undefined,inferred_walls:undefined,wallgroups:undefined,windows:undefined,floors:undefined,objects:undefined,room_geometry:undefined},working:{...W,rooms:undefined,surfaces:undefined,face_measurements:undefined,plan_features:undefined,living_lighting:undefined},skip_asset_ids:[...geom.skipObjects],source_records:source_records||{}}};
  assert(rooms.length>=8&&walls.length>0&&architecture.length>0,'полнота базы');
  restoreBathroomFloor(db);
+ restoreBathroomPartition(db);
  return cp(db);
 }
 function calculateDatabase(db){
@@ -398,6 +422,7 @@ function completeOfficeDetails(db){
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
+ restoreBathroomPartition(db);
  completeOfficeDetails(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
