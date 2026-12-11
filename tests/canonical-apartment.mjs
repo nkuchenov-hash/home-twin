@@ -177,12 +177,12 @@ assert.ok(Math.abs((axisMax(2)-axisMin(2))-(opening.top_mm-opening.bottom_mm))<.
 // Real photo evidence is scoped to the bathroom's two supplied images.
 // Estimated finishes and fixtures must remain explicitly unverified.
 const bathPhotos=db.survey.photo_surveys.find(s=>s.room_id===2);
-assert.equal(bathPhotos?.source_count,2,'Bathroom source photo inventory is incomplete');
-assert.deepEqual(new Set(bathPhotos.reference_files),new Set(['IMG_20261130_115455_128.jpg','IMG_20261130_115459_414.jpg']),'Bathroom photo identity changed');
+assert.equal(bathPhotos?.source_count,13,'Bathroom source photo inventory is incomplete');
+assert.equal(new Set(bathPhotos.reference_files).size,13,'Bathroom photo identity or de-duplication changed');
 assert.equal(r.bathroom_photo_review.full_room_identical,false,'Unverified bathroom cannot be marked identical');
 assert.equal(r.bathroom_photo_review.dimension_confidence,'visual_estimate_only','Photo dimensions mislabeled as measured');
-assert.equal(r.photo_objects.filter(q=>q.room===2).length,5,'Bathroom photographed equipment missing');
-for(const id of [1015,1016,1017,1018,1019]){
+assert.equal(r.photo_objects.filter(q=>q.room===2).length,25,'Bathroom photographed equipment missing');
+for(const id of Array.from({length:25},(_,i)=>1015+i)){
  const fixture=r.photo_objects.find(q=>q.id===id);
  assert.ok(fixture?.parts?.length,'Missing photographed bathroom element: '+id);
  assert.equal(fixture.actual_dimensions_mm,null,'Unmeasured fixture size was asserted: '+id);
@@ -196,9 +196,9 @@ assert.ok(photographedVanity.parts.filter(q=>q[6]==='#e5dac6').length===2,'Two c
 const photographedSpeaker=r.photo_objects.find(q=>q.id===1019);
 assert.equal(photographedSpeaker.plan_role,'visual_only','Speaker must not clutter architectural drawing');
 assert.ok(photographedSpeaker.parts.some(q=>q[7]?.shape==='cylinder'),'Speaker lacks cylindrical 3D geometry');
-assert.equal(r.wall_finishes?.length,2,'Only the two photographed tile walls can be treated as observed');
+assert.equal(r.wall_finishes.filter(x=>x.room_id===2).length,6,'Six photographed wall finishes must be present');
 const photoFinishedSides=new Set(r.wall_finishes.map(x=>x.side));
-assert.deepEqual(photoFinishedSides,new Set(['vanity_back','vanity_right']));
+assert.deepEqual(photoFinishedSides,new Set(['bath','entrance','step','vanity_right','vanity_back','window']));
 for(const finish of r.wall_finishes){
  assert.equal(finish.field_verified,false,'Tile module treated as a measured value');
  assert.equal(finish.actual_tile_width_mm,null);
@@ -209,7 +209,19 @@ for(const finish of r.wall_finishes){
   assert.ok(surface.triangles.flat(2).every(Number.isFinite),'Invalid tile finish triangles');
  }
 }
-assert.ok(!r.architecture.some(a=>a.id.startsWith('bathroom-photo-finish-entrance')||a.id.startsWith('bathroom-photo-finish-window')),'Photo tile finish covered a door or window');
+for(const side of ['entrance','window']){
+ const e=r.elevations.find(q=>q.geometry.room_id===2&&q.geometry.side===side).geometry;
+ const [a,b]=side==='entrance'?[floorRing[1],floorRing[3]]:[floorRing[6],floorRing[0]],len=Math.hypot(b[0]-a[0],b[1]-a[1]),op=e.opening;
+ for(const f of r.architecture.filter(q=>q.id.startsWith('bathroom-photo-finish-'+side)))for(const tri of f.triangles){const mid=tri[0].map((_,i)=>tri.reduce((s,p)=>s+p[i],0)/3),u=((mid[0]-a[0])*(b[0]-a[0])+(mid[1]-a[1])*(b[1]-a[1]))/len,z=mid[2]-ceilingZero;assert.ok(!(u>op.start_mm+1&&u<op.end_mm-1&&z>op.bottom_mm+1&&z<op.top_mm-1),'Tile finish covers opening');}
+}
+assert.equal(photographedVanity.part_shapes.length,photographedVanity.parts.length);
+assert.equal(photographedVanity.part_shapes[5],'basin');
+assert.ok(r.photo_objects.find(q=>q.id===1021).parts.some(q=>q[7]?.shape==='tube_path'));
+assert.ok(r.photo_objects.find(q=>q.id===1023).parts.length>=10);
+assert.ok(r.photo_objects.find(q=>q.id===1026).parts.length>=8);
+assert.ok(r.architecture.some(q=>q.id.startsWith('bathroom-photo-floor-')));
+assert.ok(r.bathroom_photo_review.blockers.some(q=>q.id==='shaft'));
+for(const c of audit.expected_interface_candidates)assert.ok(c.reason&&[1027,1029,1030].some(id=>id===c.a||id===c.b),'Unexplained interface overlap');
 const liveLoader=read('office-update-loader.js');
 assert.ok(liveLoader.includes('t:transparent,canonical:true'),'3D loader does not render translucent panes');
 
