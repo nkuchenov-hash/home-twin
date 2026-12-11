@@ -38,7 +38,7 @@ function compileAdditionalRooms(D,g){
   box(x0,y0,x0+t,u,z,z+H);box(x0,v,x0+t,y1-t,z,z+H);
   box(x0,u,x0+t,v,z+dh,z+H,false);
   box(x0,y1-t,x1,y1,z,z+H);
-  if(sideY>y0)box(x1-t,y0,x1,Math.min(sideY,y1-t),z,z+H);
+  // Existing shared wall is retained; no unmeasured extra lining is generated.
   surface(contour.map(p=>[...p,z+1]),'floor');
   const gross=area(contour)/1e6;
   E.floors.push({id:floorId,rings:[closed],area:gross,source_status:status});
@@ -474,11 +474,50 @@ function completeOfficeDetails(db){
  w.inventory=[...r.objects.filter(o=>{const c=o.min.map((p,j)=>(p+o.max[j])/2);return c[0]>=x0&&c[0]<=x0+w.near_width_mm&&c[1]>=near&&c[1]<=far;}).map(o=>({id:o.id,name:o.name,bounds:[o.min,o.max],status:'archive_unverified'})),...r.photo_objects.filter(o=>Number(o.room)===room.id).map(o=>({id:o.id,name:o.name,bounds:o.preview_bounds,status:'visual_estimate'}))];
 }
 
+/* Canonical correction: unsupported generated lining along the existing right wall.
+   Keep the owner's measurements and archive wall; remove only matching generated geometry. */
+function removeUnsupportedWardrobeLining(db){
+ const r=db.records,room=r.rooms.find(o=>o.id===9),m=room?.measurement,w=room?.working;
+ if(!m||!w?.anchor||!w.assumptions)return;
+ const [x0,y0]=w.anchor,x1=x0+m.width_mm,y1=y0+m.length_mm,t=w.assumptions.partition_thickness_mm;
+ if(![x0,y0,x1,y1,t].every(Number.isFinite)||t<=0)return;
+ const tol=.01,near=(a,b)=>Math.abs(a-b)<=tol,status='provisional_anchor_measured_dimensions';
+ const candidates=r.uncertain_walls.filter(a=>{
+  const p=a.rings?.[0];if(!p?.length||!(a.status===status||a.source_status===status))return false;
+  const b=bounds(p);
+  return near(b[0],x1-t)&&near(b[2],x1)&&near(b[1],y0)&&b[3]>y0+tol&&b[3]<=y1-t+tol;
+ });
+ assert(candidates.length<=1,'неоднозначная лишняя перегородка гардеробной');
+ if(candidates.length===1){
+  const a=candidates[0],b=bounds(a.rings[0]);
+  const faces=r.architecture.filter(f=>f.kind==='wall'&&f.source_status===status&&f.triangles?.length&&f.triangles.flat().every(p=>p[0]>=b[0]-tol&&p[0]<=b[2]+tol&&p[1]>=b[1]-tol&&p[1]<=b[3]+tol));
+  const removed=new Set(faces.map(f=>f.id));
+  r.uncertain_walls=r.uncertain_walls.filter(q=>q!==a);
+  r.architecture=r.architecture.filter(f=>!removed.has(f.id));
+  r.geometry_corrections=r.geometry_corrections||[];
+  r.geometry_corrections.push({id:'wardrobe-unsupported-right-lining',removed_wall_id:a.id,removed_face_ids:[...removed],reason:'Неподтверждённая добавочная перегородка вдоль существующей стены',source:'generated_geometry_not_owner_measurement',status:'removed'});
+ }
+ const e=r.elevations.find(e=>e.id==='wardrobe-right');
+ if(e)e.geometry.description='Существующая правая стена; дополнительная перегородка не подтверждена';
+ w.assumptions.right_wall='existing_shared_wall_no_added_lining';
+ for(const a of r.uncertain_walls){
+  const p=a.rings?.[0];if(!p?.length||!(a.status===status||a.source_status===status))continue;
+  const b=bounds(p);
+  if(b[0]<x0-tol||b[1]<y0-tol||b[2]>x1+tol||b[3]>y1+tol)continue;
+  const left=near(b[0],x0)&&near(b[2],x0+t),upper=near(b[1],y1-t)&&near(b[3],y1);
+  if(!left&&!upper)continue;
+  a.room_ids=[5,9];a.name=upper?'Верхняя перегородка гардеробной':'Простенок гардеробной со стороны прохода';a.purpose='Разделение гостиной и гардеробной';
+  a.materials={composition:m.wall_materials??null,description:'Гипсокартон и фанера',status:'owner_reported',total_thickness_mm:m.partition_thickness_mm??null};
+  a.dimensions={length_mm:Math.max(b[2]-b[0],b[3]-b[1]),model_thickness_mm:t,measured_thickness_mm:m.partition_thickness_mm??null,height_mm:m.height_mm??null,status:'provisional_geometry'};
+ }
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
  restoreBathroomPartition(db);
  completeOfficeDetails(db);
+ removeUnsupportedWardrobeLining(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
  const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));
