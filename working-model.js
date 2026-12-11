@@ -20,7 +20,7 @@ function compileAdditionalRooms(D,g){
   const x0=Math.min(...edge),y0=near,x1=x0+rec.width_mm,y1=y0+rec.length_mm;
   const sideX=ext(side.loops.flat(),0)[0],sideY=ext(side.loops.flat(),1)[0];
   const z=ext(D.root_faces_2018.find(f=>f.id===3438717).loops.flat(),2)[0],H=rec.height_mm??2550,t=rec.partition_thickness_mm??75,dh=rec.opening_height_mm??2100;
-  const u=y0+rec.external_wall_to_opening_mm,v=u+rec.opening_width_mm;
+  const v=y1-rec.external_wall_to_opening_mm,u=v-rec.opening_width_mm;
   if(![x0,y0,x1,y1,z,H,t,dh,u,v].every(Number.isFinite)||Math.abs(x1-sideX)>30||u<=y0||v>=y1||t<=0||dh>H)continue;
   const contour=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]],closed=[...contour,contour[0]],floorId=-9000;
   const status='provisional_anchor_measured_dimensions',color=[35,65,52,255];
@@ -55,15 +55,15 @@ function compileAdditionalRooms(D,g){
   }
   const hw=y1-y0,ww=x1-x0,off=u-y0,ow=v-u;
   elevation('left',1,[x0,y0],[x0,y1],[flat(0,0,off,H),flat(off+ow,0,hw,H),...(dh<H?[flat(off,dh,off+ow,H)]:[])],
-   [row('Длина',hw),row('От края до прохода',off),row('Ширина прохода',ow),row('Оставшийся простенок',hw-off-ow,'расчёт при выбранной ориентации'),row('Высота прохода',rec.opening_height_mm??null,rec.opening_height_mm==null?'не измерено':'обмер'),row('Высота потолка',rec.height_mm??null,rec.height_mm==null?'не измерено':'обмер'),row('Фанера',rec.wall_materials?.plywood_mm??null,rec.wall_materials?.plywood_mm!=null?'со слов владельца':'не измерено'),row('Толщина перегородки (гипсокартон + фанера)',rec.partition_thickness_mm??null,'не измерено')],[[[x0,y0],[x0,u]],[[x0,v],[x0,y1]]]);
+   [row('Длина',hw),row('От верхней наружной стены до прохода',hw-off-ow),row('Ширина прохода',ow),row('Нижний простенок',off,'расчёт'),row('Высота прохода',rec.opening_height_mm??null,rec.opening_height_mm==null?'не измерено':'обмер'),row('Высота потолка',rec.height_mm??null,rec.height_mm==null?'не измерено':'обмер'),row('Фанера',rec.wall_materials?.plywood_mm??null,rec.wall_materials?.plywood_mm!=null?'со слов владельца':'не измерено'),row('Толщина перегородки (гипсокартон + фанера)',rec.partition_thickness_mm??null,'не измерено')],[[[x0,y0],[x0,u]],[[x0,v],[x0,y1]]]);
   elevation('right',2,[x1,y0],[x1,y1],[flat(0,0,hw,H)],[row('Длина',hw)]);
   elevation('near',3,[x0,y0],[x1,y0],[flat(0,0,ww,H)],[row('Ширина',ww)]);
   elevation('far',4,[x0,y1],[x1,y1],[flat(0,0,ww,H)],[row('Ширина',ww)]);
   let di=-9200;const dim=(a,b,label,source_status='measured',offset_mm=350)=>M.dims.push({id:di--,a:[...a,z],b:[...b,z],length_mm:Math.hypot(b[0]-a[0],b[1]-a[1]),label,offset_mm,source_status,room_id:id});
   dim([x0,y1],[x1,y1],'Ширина', 'measured',-500);dim([x1,y0],[x1,y1],'Длина','measured',-550);
-  dim([x0,y0],[x0,u],'До прохода');dim([x0,u],[x0,v],'Проход');dim([x0,v],[x0,y1],'Остаток простенка',rec.opening_wall_axis==='long'?'calculated':'owner_approximate');
+  dim([x0,v],[x0,y1],'До прохода');dim([x0,u],[x0,v],'Проход');dim([x0,y0],[x0,u],'Остаток простенка',rec.opening_wall_axis==='long'?'calculated':'owner_approximate');
   D.room_measurements[String(id)]=rec;
-  W.rooms[String(id)]={room_id:id,revision:rec.revision,anchor:[x0,y0,z],contour,area_m2:gross,height_mm:H,status,unresolved:{anchor:true,opening_axis:rec.opening_wall_axis!=='long',partition_thickness:rec.partition_thickness_mm==null,opening_height:rec.opening_height_mm==null,finished_ceiling:rec.height_mm==null},assumptions:{opening_wall:'long_side_hall_corner',partition_thickness_mm:t,opening_height_mm:dh,area_type:rec.dimension_reference==='external'?'external_envelope':'rectangle_not_verified_clear_floor'}};
+  W.rooms[String(id)]={room_id:id,revision:rec.revision,anchor:[x0,y0,z],contour,area_m2:gross,height_mm:H,status,unresolved:{anchor:true,opening_axis:rec.opening_wall_axis!=='long',partition_thickness:rec.partition_thickness_mm==null,opening_height:rec.opening_height_mm==null,finished_ceiling:rec.height_mm==null},assumptions:{opening_wall:'long_side_from_wardrobe_outer_far_wall',partition_thickness_mm:t,opening_height_mm:dh,area_type:rec.dimension_reference==='external'?'external_envelope':'rectangle_not_verified_clear_floor'}};
  }
 }
 
@@ -271,6 +271,42 @@ function rightWallSurfaces(db){
  return out;
 }
 
+
+/* Correct reference of owner-measured 615 mm: upper outer wardrobe wall,
+   not the hall-side end. Migrate all records atomically, retaining all other rooms. */
+function correctWardrobeOpening(db){
+ const r=db.records,room=r.rooms.find(o=>o.id===9),survey=db.survey.additional_surveys.find(o=>o.id==='wardrobe');
+ assert(room&&survey&&room.measurement&&room.working,'запись гардеробной');
+ const m=room.measurement,w=room.working,[x0,y0,z]=w.anchor,L=m.length_mm,B=m.width_mm,H=m.height_mm,t=w.assumptions.partition_thickness_mm;
+ const y1=y0+L,offset=m.external_wall_to_opening_mm,opening=m.opening_width_mm,oldU=y0+offset,oldV=oldU+opening,v=y1-offset,u=v-opening;
+ assert([x0,y0,z,L,B,H,t,offset,opening].every(Number.isFinite)&&u>y0&&v<y1&&offset>t&&m.opening_height_mm===H,'размерная цепочка гардеробной');
+ const near=(a,b)=>Math.abs(a-b)<.001,oldStatus='provisional_anchor_measured_dimensions';
+ if(m.opening_reference!=='wardrobe_outer_far_wall'){
+  const left=r.uncertain_walls.filter(a=>a.status===oldStatus&&a.rings[0].every(p=>p[0]>=x0-.001&&p[0]<=x0+t+.001));
+  assert(left.length===2,'две перегородки прохода');
+  const transform=p=>[p[0],near(p[1],oldU)?u:near(p[1],oldV)?v:p[1],...p.slice(2)];
+  for(const a of left)a.rings=a.rings.map(ring=>ring.map(transform));
+  const surfaces=r.architecture.filter(a=>a.source_status===oldStatus&&a.kind==='wall'&&a.triangles.flat().every(p=>p[0]>=x0-.001&&p[0]<=x0+t+.001)&&a.triangles.flat().some(p=>near(p[1],oldU)||near(p[1],oldV)));
+  assert(surfaces.length>=8,'3D грани двух перегородок');
+  for(const a of surfaces)a.triangles=a.triangles.map(tr=>tr.map(transform));
+  const segments=r.segments.filter(d=>d.id===-9101);assert(segments.length===2,'линии стены с проёмом');
+  for(const d of segments){d.a=transform(d.a);d.b=transform(d.b);d.length=Math.hypot(...d.a.map((p,j)=>p-d.b[j]));}
+ }
+ const e=r.elevations.find(e=>e.id==='wardrobe-left'),d2=r.measurements.find(d=>d.id===-9202),d3=r.measurements.find(d=>d.id===-9203),d4=r.measurements.find(d=>d.id===-9204);
+ assert(e&&d2&&d3&&d4,'развёртка и размерная цепочка');
+ const flat=(a,b)=>[[[a,0],[b,0],[b,H],[a,H]]];e.geometry.rings=[flat(0,u-y0),flat(v-y0,L)];e.geometry.width=L;e.geometry.height=H;
+ e.measurements=e.measurements.map(row=>row[0].includes('до прохода')?['От верхней наружной стены до прохода',offset,'обмер']:row[0]==='Оставшийся простенок'||row[0]==='Нижний простенок'?['Нижний простенок',u-y0,'расчёт']:row);
+ function set(d,a,b,label,measured){const len=Math.round((b-a)*1000)/1000;Object.assign(d,{a:[x0,a,z],b:[x0,b,z],label,length_mm:len,calculated_mm:len,observed_mm:measured?len:null,residual_mm:measured?0:null,source_status:measured?'measured':'calculated'});}
+ set(d2,v,y1,'До прохода',true);set(d3,u,v,'Проход',true);set(d4,y0,u,'Остаток простенка',false);
+ for(const a of [m,survey])Object.assign(a,{revision:3,opening_reference:'wardrobe_outer_far_wall',opening_reference_status:'owner_confirmed',opening_offset_from_upper_outer_wall_mm:offset,lower_pier_calculated_mm:u-y0});
+ w.revision=3;w.assumptions.opening_wall='long_side_from_wardrobe_outer_far_wall';w.assumptions.opening_reference='wardrobe_outer_far_wall';w.unresolved.opening_reference=false;
+ room.notes='Наружные габариты 1610 × 2635; 615 мм от верхней наружной стены гардеробной до прохода; проход 780 мм до потолка. Толщина перегородок и положение предварительные.';
+ db.revision='2026-12-11-wardrobe-opening-r3';delete db.derived_dimensions;
+ assert(near(y1-v,615)&&near(v-u,780)&&near(u-y0,1240),'контроль размерной цепочки');
+ const hit=r.segments.filter(d=>d.id===-9101).sort((a,b)=>a.a[1]-b.a[1]);assert(hit.length===2&&near(hit[0].b[1],u)&&near(hit[1].a[1],v),'контроль проёма плана');
+ return db;
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
@@ -456,5 +492,5 @@ function compile(D,g){
  compileExteriorSections(D,g);
  return {data:D,revision:D.working,point,skipObjects,dropTriangle};
 }
-window.HomeTwinWorking={compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections};
+window.HomeTwinWorking={correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections};
 })();
