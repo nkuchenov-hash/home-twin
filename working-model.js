@@ -474,7 +474,7 @@ function inventoryApartment(db){
   if(hasBounds(b))o.preview_bounds=b;
   const photos=[...new Set(o.photos||[])];items.push(record(o,b,'photo',Number(o.room)||null,photos));
  }
- const result={items,photo_refs:[...new Set(items.flatMap(o=>o.photo_refs))],rooms:rooms.map(room=>{const a=items.filter(o=>o.room_id===room.id);return {id:room.id,name:room.name,has_floor:floor.some(f=>f.id===room.id),archive_objects:a.filter(o=>o.source==='archive').length,photo_objects:a.filter(o=>o.source==='photo').length,confirmed_dimensions:a.filter(o=>o.dimensions_status==='measured').length};}),unassigned:items.filter(o=>o.room_id==null).length,photo_archive_completeness:'unknown',photo_match_verified:false};
+ const result={items,photo_refs:[...new Set(items.filter(o=>o.source==='photo').flatMap(o=>(o.photo_refs||[]).map(ref=>String(o.room_id)+':'+String(ref))))],photo_ref_identity:'room_id:photo_index',rooms:rooms.map(room=>{const a=items.filter(o=>o.room_id===room.id);return {id:room.id,name:room.name,has_floor:floor.some(f=>f.id===room.id),archive_objects:a.filter(o=>o.source==='archive').length,photo_objects:a.filter(o=>o.source==='photo').length,confirmed_dimensions:a.filter(o=>o.dimensions_status==='measured').length};}),unassigned:items.filter(o=>o.room_id==null).length,photo_archive_completeness:'unknown',photo_match_verified:false};
  r.inventory=result;r.bathroom_geometry_audit=bathroomGeometryAudit(db);return result;
 }
 
