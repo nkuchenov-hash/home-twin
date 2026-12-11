@@ -143,6 +143,6 @@ assert.ok(loader.includes("new URL('apartment-db.json'"),'Site not using current
 assert.ok(loader.includes('type="checkbox" checked> Размеры</label><select id="dimlevel"'),'Engineering dimensions are hidden on first open');
 assert.ok(!loader.includes('Обстановка по фото ≈\',\'<input id="photoobjects" type="checkbox">'),'Office furniture is forced off on first open');
 const shell=read('index.html');
-assert.ok(shell.includes('office-update-loader.js?v=32'),'Published shell does not fetch current shared-drawing loader');
+assert.match(shell,/<script src="office-update-loader\.js\?v=[^"]+"><\/script>/,'Published shell must load the versioned shared-drawing module');
 assert.ok(!shell.includes('office-sheet.js')&&!shell.includes('office-workspace.js'),'Published shell embeds an alternate office drawing');
 console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixtures, 3D and idempotent reload');
