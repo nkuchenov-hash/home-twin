@@ -339,8 +339,37 @@ function makeDatabase(geom,survey){
  alignBathroomFixtures(db);
  ensureCanonicalRoomFloors(db);
  completeBathroomDetails(db);
+ completeLivingFloorFinish(db);
  inventoryApartment(db);
  return cp(db);
+}
+// Generate visual floor finish only inside the canonical triangulated room floor.
+// The plank pattern is a preview, not a measured construction dimension.
+function completeLivingFloorFinish(db){
+ const r=db.records,prefix='living-photo-floor-',f=(r.floor_finishes||[]).find(q=>q.room_id===5&&q.material==='wood_effect_planks');
+ r.architecture=r.architecture.filter(a=>!String(a.id).startsWith(prefix));
+ const floor=r.architecture.find(a=>a.id==='floor-room-5');
+ if(!floor?.triangles?.length||!f?.colors?.length||!(f.plank_width_mm>20&&f.plank_length_mm>20&&f.joint_mm>=0&&f.joint_mm<f.plank_width_mm/4))return;
+ const all=floor.triangles.flat(),min=i=>Math.min(...all.map(p=>p[i])),max=i=>Math.max(...all.map(p=>p[i]));
+ const [x0,x1,y0,y1,z]=[min(0),max(0),min(1),max(1),max(2)+.8],w=f.plank_width_mm,L=f.plank_length_mm,g=f.joint_mm,groups=f.colors.map(()=>[]);
+ function clip(poly,axis,val,sign){
+  const out=[];if(!poly.length)return out;
+  for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length],da=sign*(a[axis]-val),db=sign*(b[axis]-val);
+   if(da>=0)out.push(a);
+   if((da>=0)!==(db>=0)){const t=da/(da-db);out.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);}
+  }return out;
+ }
+ for(let x=x0,i=0;x<x1;x+=w,i++)for(let y=y0-(i%3)*L/3,j=0;y<y1;y+=L,j++){
+  const rect=[Math.max(x0,x+g/2),Math.min(x1,x+w-g/2),Math.max(y0,y+g/2),Math.min(y1,y+L-g/2)];
+  if(rect[1]-rect[0]<.1||rect[3]-rect[2]<.1)continue;
+  for(const tri of floor.triangles){
+   let p=tri.map(v=>v.slice(0,2));p=clip(p,0,rect[0],1);p=clip(p,0,rect[1],-1);p=clip(p,1,rect[2],1);p=clip(p,1,rect[3],-1);
+   for(let k=1;k+1<p.length;k++){const a=p[0],b=p[k],c=p[k+1],A=Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]));
+    if(A>.02)groups[(i*3+j)%groups.length].push([a,b,c].map(q=>[q[0],q[1],z]));
+   }
+  }
+ }
+ for(let i=0;i<groups.length;i++)if(groups[i].length)r.architecture.push({id:prefix+i,room_id:5,kind:'finish',parent_floor_id:-9500,source_status:f.source_status,source_refs:f.source_refs,field_verified:false,render_only:true,color:f.colors[i],triangles:groups[i]});
 }
 function ensureCanonicalRoomFloors(db){
  const r=db.records;
@@ -1135,6 +1164,7 @@ function openDatabase(D,db){
  removeUnsupportedWardrobeLining(db);
  ensureCanonicalRoomFloors(db);
  completeBathroomDetails(db);
+ completeLivingFloorFinish(db);
  inventoryApartment(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));

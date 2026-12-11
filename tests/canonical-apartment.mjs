@@ -471,6 +471,20 @@ function signature() {
   let area=0;for(const p of a.ts)for(const q of b.ts)area+=intersect(p,q);
   assert.ok(area<1,'Overlapping room floor footprints (mm²): '+a.id+'/'+b.id+' '+area);
  }
+ const finish=r.floor_finishes.find(x=>x.room_id===5);
+ assert.equal(finish.material,'wood_effect_planks');
+ assert.equal(finish.actual_dimensions_mm,null,'Approximate floor modules cannot be marked measured');
+ const finishSurfaces=r.architecture.filter(x=>x.id.startsWith('living-photo-floor-'));
+ assert.ok(finishSurfaces.length>0&&finishSurfaces.every(x=>x.render_only&&x.field_verified===false&&x.parent_floor_id===living.geometry.floor_id),'Living finish missing or not linked to canonical floor');
+ const floorFinishArea=finishSurfaces.reduce((s,x)=>s+meshArea(x),0);
+ assert.ok(floorFinishArea<=f.area+1e-6&&floorFinishArea>f.area*.97,'Living wood-effect finish does not match canonical floor footprint');
+ const doorDetail=living.geometry.openings.find(x=>x.kind==='door').working_detail;
+ assert.ok(doorDetail?.field_verified===false&&doorDetail.actual_hinge_side===null&&doorDetail.actual_opening_direction===null,'Living entrance uncertain details must remain unverified');
+ assert.ok(doorDetail.element_ids.every(id=>result.working.surfaces.some(s=>s.entity_id===id)),'Living entrance absent from shared 3D');
+ const livingObjects=r.photo_objects.filter(q=>q.room===5);
+ assert.deepEqual(new Set(livingObjects.map(q=>q.id)),new Set([15001,15005]),'Living room must remain empty except curtains and fixed radiator');
+ const rad=livingObjects.find(q=>q.id===15005);
+ assert.equal(rad.actual_dimensions_mm,null);assert.equal(rad.actual_coordinates_mm,null);assert.equal(rad.plan_role,'fixed_equipment');
  assert.equal(living.geometry.actual_ceiling_height_mm,null,'Archive ceiling is not a measured height');
 }
 
