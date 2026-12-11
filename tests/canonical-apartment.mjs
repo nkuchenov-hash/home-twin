@@ -99,6 +99,36 @@ const audit=r.bathroom_geometry_audit;
 assert.ok(bath&&audit,'Bathroom audit missing');
 assert.equal(audit.elevation_count,6);
 assert.equal(audit.opening_count,2);
+const floorRing=r.floors.find(q=>q.id===bath.geometry.floor_id)?.rings?.[0];
+assert.ok(floorRing?.length===10,'Unexpected bathroom architectural wall contour');
+const wallSpecs=[['bath',0,1],['entrance',1,3],['step',3,4],['vanity_right',4,5],['vanity_back',5,6],['window',6,0]];
+const solid3D=result.working.surfaces.filter(f=>['architecture','wall','reveal','frame'].includes(f.kind));
+const sub3=(a,b)=>a.map((v,i)=>v-b[i]);
+const cross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const dot3=(a,b)=>a.reduce((z,v,i)=>z+v*b[i],0);
+function intersectsRay(origin,dir,triangle,limit=450){
+ const [p,q,t]=triangle,e1=sub3(q,p),e2=sub3(t,p),h=cross3(dir,e2),a=dot3(e1,h);
+ if(Math.abs(a)<1e-8)return false;
+ const f=1/a,s=sub3(origin,p),u=f*dot3(s,h);
+ if(u<-.001||u>1.001)return false;
+ const v=f*dot3(dir,cross3(s,e1));
+ if(v<-.001||u+v>1.001)return false;
+ const dst=f*dot3(e2,cross3(s,e1));
+ return dst>.01&&dst<limit;
+}
+const ceilingZero=bath.geometry.ceiling.world_z_mm-bath.geometry.ceiling.height_mm;
+for(const [wall,a,b] of wallSpecs){
+ const p=floorRing[a],q=floorRing[b],len=Math.hypot(q[0]-p[0],q[1]-p[1]),outward=[(q[1]-p[1])/len,(p[0]-q[0])/len,0];
+ const op=bath.geometry.openings.find(e=>e.side===wall);
+ for(const u of [.1,.25,.5,.75,.9])for(const height of [500,1250,2200]){
+  const mid=[p[0]+u*(q[0]-p[0]),p[1]+u*(q[1]-p[1]),ceilingZero+height];
+  const origin=[mid[0]-outward[0]*150,mid[1]-outward[1]*150,mid[2]];
+  const blocked=solid3D.some(f=>intersectsRay(origin,outward,f.pts));
+  const opening=!!op&&u*len>op.start_mm+5&&u*len<op.end_mm-5&&height>op.bottom_mm+5&&height<op.top_mm-5;
+  assert.equal(blocked,!opening,'Bathroom 3D wall opening or gap mismatch: '+wall+' '+u+' '+height);
+ }
+}
+
 const glazing=r.architecture.find(a=>a.id==='bathroom-window-glazing');
 assert.ok(glazing&&glazing.triangles.length===2,'Bathroom glazing omitted in 3D');
 assert.ok(glazing.color?.length===4&&glazing.color[3]<255,'Glazing is not transparent');
