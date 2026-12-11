@@ -570,7 +570,8 @@ function calculateDatabase(db){
  add(id,'Потолок: отметка от пола',w.ceiling?.height_mm??null,room.measurement?.plan?.finished_ceiling_mm!=null,'обмер / расчёт');
  add(id,'Дверь: высота',w.door.height_mm,room.measurement?.entrance?.actual_height_mm!=null,'обмер / SKP');
  add(id,'Дверь: толщина полотна',w.door.leaf.thickness_mm,false,'расчётный визуальный параметр');
- add(id,'Дверь: направление открывания',null,room.measurement?.entrance?.swing?.status==='owner_confirmed','петли слева из коридора, открывается внутрь к стене; угол не измерен');
+ const ownerSwing=room.measurement?.entrance?.swing;
+ out.push({entity:id,label:'Дверь: направление открывания',value_mm:null,value_text:ownerSwing?.status==='owner_confirmed'?'Петли слева из коридора, внутрь к стене':null,status:ownerSwing?.status==='owner_confirmed'?'confirmed':'unknown',method:ownerSwing?.status==='owner_confirmed'?'со слов владельца; угол открывания не измерен':'нет фактических данных'});
  add(id,'Торцевой подоконник: толщина',w.end.sill_thickness_mm,false,'расчётный визуальный параметр');
  if(w.side.sill){add(id,'Боковой подоконник: длина',w.side.sill.length_mm,false,'расчёт по аналогии');add(id,'Боковой подоконник: выступ',w.side.sill.projection_mm,false,'расчёт по аналогии');add(id,'Боковой подоконник: толщина',w.side.sill.thickness_mm,false,'расчётный визуальный параметр');}
  }
