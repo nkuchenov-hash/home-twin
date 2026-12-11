@@ -99,6 +99,18 @@ const audit=r.bathroom_geometry_audit;
 assert.ok(bath&&audit,'Bathroom audit missing');
 assert.equal(audit.elevation_count,6);
 assert.equal(audit.opening_count,2);
+const glazing=r.architecture.find(a=>a.id==='bathroom-window-glazing');
+assert.ok(glazing&&glazing.triangles.length===2,'Bathroom glazing omitted in 3D');
+assert.ok(glazing.color?.length===4&&glazing.color[3]<255,'Glazing is not transparent');
+assert.equal(glazing.plane_status,'window_depth_visual_estimate_not_measured');
+const glassPoints=glazing.triangles.flat();
+const axisMin=i=>Math.min(...glassPoints.map(p=>p[i])),axisMax=i=>Math.max(...glassPoints.map(p=>p[i]));
+const opening=bath.geometry.openings.find(o=>o.kind==='window');
+assert.ok(Math.abs((axisMax(1)-axisMin(1))-(opening.end_mm-opening.start_mm))<3,'Window glazing width mismatch');
+assert.ok(Math.abs((axisMax(2)-axisMin(2))-(opening.top_mm-opening.bottom_mm))<.01,'Window glazing height mismatch');
+const liveLoader=read('office-update-loader.js');
+assert.ok(liveLoader.includes('t:transparent,canonical:true'),'3D loader does not render translucent panes');
+
 assert.ok(audit.checked_object_ids.includes(1),'Historic bath mesh missing');
 for(const id of [1015,1016,1017,1018])assert.ok(audit.checked_object_ids.includes(id),'Bathroom fixture missing '+id);
 assert.equal(audit.collision_candidates.length,0,'Fixture volume collisions');
