@@ -430,8 +430,8 @@ function completeBathroomDetails(db){
   const wallRects=el.details.filter(q=>q.kind==='wall').map(q=>{const us=q.ring.map(v=>v[0]),hs=q.ring.map(v=>v[1]);return [Math.min(...us),Math.max(...us),Math.min(...hs),Math.max(...hs)]});
   const grout=wallRects.flatMap(v=>surf(...v,1.5));
   const tiles=[];
-  for(let u=0;u<len;u+=tw)for(let h=0;h<H;h+=th){
-   const u0=u+joint/2,u1=Math.min(len,u+tw-joint/2),h0=h+joint/2,h1=Math.min(H,h+th-joint/2);
+  for(let u=0;u<len;u+=tw+joint)for(let h=0;h<H;h+=th+joint){
+   const u0=u+joint/2,u1=Math.min(len,u+joint/2+tw),h0=h+joint/2,h1=Math.min(H,h+joint/2+th);
    for(const [a,b,c,d] of wallRects){const aa=Math.max(a,u0),bb=Math.min(b,u1),cc=Math.max(c,h0),dd=Math.min(d,h1);if(bb-aa>1&&dd-cc>1)tiles.push(...surf(aa,bb,cc,dd,3));}
   }
   r.architecture.push({id:'bathroom-photo-finish-'+finish.side+'-grout',room_id:2,kind:'finish',

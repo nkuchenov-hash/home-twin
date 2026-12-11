@@ -218,9 +218,14 @@ assert.equal(r.wall_finishes.filter(x=>x.room_id===2).length,6,'Six photographed
 const photoFinishedSides=new Set(r.wall_finishes.map(x=>x.side));
 assert.deepEqual(photoFinishedSides,new Set(['bath','entrance','step','vanity_right','vanity_back','window']));
 for(const finish of r.wall_finishes){
- assert.equal(finish.field_verified,false,'Tile module treated as a measured value');
- assert.equal(finish.actual_tile_width_mm,null);
- assert.equal(finish.actual_tile_height_mm,null);
+ assert.equal(finish.field_verified,true,'Owner-confirmed tile dimensions missing');
+ assert.equal(finish.actual_tile_width_mm,180);
+ assert.equal(finish.actual_tile_height_mm,115);
+ assert.equal(finish.actual_grout_mm,3);
+ assert.equal(finish.tile_width_mm,180);
+ assert.equal(finish.tile_height_mm,115);
+ assert.equal(finish.grout_mm,3);
+ assert.equal(finish.layout_verified,false,'Tile layout origin is not measured');
  for(const part of ['grout','tile']){
   const surface=r.architecture.find(a=>a.id==='bathroom-photo-finish-'+finish.side+'-'+part);
   assert.ok(surface?.render_only&&surface.triangles.length,'3D tile finish not generated: '+finish.side+' '+part);
