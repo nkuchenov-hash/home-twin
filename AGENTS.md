@@ -11,3 +11,10 @@
 - Do not use a generated wall, lining, filler or material solely to conceal a geometric gap without evidence that it is physically present.
 - Test geometry changes on synthetic fixtures and the actual unlocked database; test published views before declaring completion. Synthetic tests alone do not certify actual apartment geometry.
 - Runtime derivations must be deterministic and idempotent. Persist accepted changes to `apartment-db.json`, not to an alternate model, HTML template, or encrypted legacy snapshot. If plan or 3D editing is added, it must update the same records rather than an independent geometry store. Private recovery copies and Git history are archives only.
+
+## Missing-data and completion protocol
+- Never stop after reporting that a room is not fully accurate. Continue implementing and validating all changes supported by the current evidence in the same work session.
+- When a measurement, image, model feature or source is missing, first check the canonical apartment database, owner-provided surveys, all available original photographs, archived SketchUp geometry and cross-room dimension chains. Calculate only values mathematically constrained by those sources, validate independent geometric constraints and mark photo-based visual estimates separately.
+- If a specific missing fact still cannot be determined, ask the owner for that exact dimension or view while continuing independent fixes. Never use an invented size, fake wall, unrelated product model or fabricated photo match to claim completeness.
+- Completion claims require dimensional, topological, photographic and live-browser checks. Distinguish proven structural correctness from unverified appearance. Do not equate passing CI with a physically identical room.
+- The apartment always has one canonical database, one shared interactive drawing and one shared 3D view. No independent room-specific drawing buttons, duplicate data stores or new working models.
