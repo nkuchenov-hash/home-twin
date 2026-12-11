@@ -271,7 +271,30 @@ function makeDatabase(geom,survey){
  assert(rooms.length>=8&&walls.length>0&&architecture.length>0,'полнота базы');
  restoreBathroomFloor(db);
  restoreBathroomPartition(db);
+ inventoryApartment(db);
  return cp(db);
+}
+function inventoryApartment(db){
+ const r=db.records,rooms=r.rooms,valid=p=>Array.isArray(p)&&p.length>=3&&p.slice(0,3).every(Number.isFinite);
+ const hasBounds=b=>Array.isArray(b)&&b.length===2&&b.every(valid)&&b[0].every((v,i)=>b[1][i]>=v);
+ const round=v=>Math.round(v*10)/10;
+ function inside(p,ring){let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit}
+ const floor=rooms.map(room=>({id:room.id,ring:r.floors.find(f=>f.id===room.geometry?.floor_id)?.rings?.[0]})).filter(q=>q.ring?.length>=4);
+ const classify=b=>{if(!hasBounds(b))return null;const p=b[0].map((v,i)=>(v+b[1][i])/2),matches=floor.filter(f=>inside(p,f.ring));return matches.length===1?matches[0].id:null;};
+ function record(o,b,source,roomId,photoRefs){
+  const g=hasBounds(b)?b:null,estimated=g?g[1].slice(0,3).map((v,i)=>round(v-g[0][i])):null;
+  const measured=Array.isArray(o.actual_dimensions_mm)&&o.actual_dimensions_mm.length===3&&o.actual_dimensions_mm.every(v=>Number.isFinite(v)&&v>0)?o.actual_dimensions_mm:null;
+  return {id:source+'-'+o.id,source_id:o.id,name:o.name,category:o.category||'photo_object',room_id:roomId??null,room_status:source==='photo'?'photo_assignment':roomId==null?'unresolved':'calculated_from_center',source,geometry_bounds_mm:g,dimensions_mm:measured||estimated,dimensions_status:measured?'measured':estimated?'calculated_unverified':'unknown',photo_refs:photoRefs,photo_match_status:source==='photo'?'visual_estimate_not_verified':'not_verified',actual_dimensions_mm:measured,actual_coordinates_mm:o.actual_coordinates_mm??null};
+ }
+ const items=[];
+ for(const o of r.objects){const b=[o.min,o.max];items.push(record(o,b,'archive',classify(b),[]));}
+ for(const o of r.photo_objects){const ps=(o.parts||[]).filter(p=>Array.isArray(p)&&p.slice(0,6).length===6&&p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0));
+  const b=ps.length?[Array.from({length:3},(_,j)=>Math.min(...ps.map(p=>p[j]))),Array.from({length:3},(_,j)=>Math.max(...ps.map(p=>p[j]+p[j+3])))]:o.preview_bounds;
+  if(hasBounds(b))o.preview_bounds=b;
+  const photos=[...new Set(o.photos||[])];items.push(record(o,b,'photo',Number(o.room)||null,photos));
+ }
+ const result={items,photo_refs:[...new Set(items.flatMap(o=>o.photo_refs))],rooms:rooms.map(room=>{const a=items.filter(o=>o.room_id===room.id);return {id:room.id,name:room.name,has_floor:floor.some(f=>f.id===room.id),archive_objects:a.filter(o=>o.source==='archive').length,photo_objects:a.filter(o=>o.source==='photo').length,confirmed_dimensions:a.filter(o=>o.dimensions_status==='measured').length};}),unassigned:items.filter(o=>o.room_id==null).length,photo_archive_completeness:'unknown',photo_match_verified:false};
+ r.inventory=result;return result;
 }
 function calculateDatabase(db){
  const r=db.records,out=[],add=(entity,label,value,verified=false,method='геометрия')=>out.push({entity,label,value_mm:value==null?null:Math.round(value*100)/100,status:value==null?'unknown':verified?'confirmed':'calculated_unverified',method});
@@ -518,6 +541,7 @@ function openDatabase(D,db){
  restoreBathroomPartition(db);
  completeOfficeDetails(db);
  removeUnsupportedWardrobeLining(db);
+ inventoryApartment(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
  const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));
