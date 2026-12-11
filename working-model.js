@@ -335,6 +335,7 @@ function makeDatabase(geom,survey){
  assert(rooms.length>=8&&walls.length>0&&architecture.length>0,'полнота базы');
  restoreBathroomFloor(db);
  restoreBathroomPartition(db);
+ applyBathroomShaftSurvey(db);
  alignBathroomFixtures(db);
  ensureCanonicalRoomFloors(db);
  completeBathroomDetails(db);
@@ -371,22 +372,49 @@ function ensureCanonicalRoomFloors(db){
   r.architecture.push({id,room_id:room.id,kind:'floor',source_status:f.source_status||'calculated_unverified',color:room.id===2?[56,57,54,255]:[174,168,155,255],triangles});
  }
 }
+
+// Owner-measured tiled shaft at the window/toilet corner. The two measured
+// finished faces cut the clear floor/ceiling; hidden construction is unknown.
+function applyBathroomShaftSurvey(db){
+ const r=db.records,s=r.bathroom_shaft_survey,room=r.rooms.find(q=>q.id===2),f=r.floors.find(q=>q.id===room?.geometry?.floor_id);
+ if(!s||!f||s.archive_floor_ring?.length!==10)return false;
+ const p=s.archive_floor_ring,x=p[6][0],y=p[6][1],X=x+s.depth_mm,Y=y-s.working_width_mm;
+ assert(X> x&&Y>p[7][1]&&Y<y,'обмер шахты ванной');
+ const q=[[X,y],[X,Y],[x,Y]],ring=[...p.slice(0,6),...q,...p.slice(7)];
+ f.rings=[ring];f.area=area(ring.slice(0,-1))/1e6;f.source_status='mixed_archive_and_owner_shaft_survey';
+ room.geometry.area_m2=f.area;room.geometry.source_status=f.source_status;room.geometry.status='archive_contour_with_owner_measured_shaft';
+ const z0=room.geometry.ceiling.world_z_mm-room.geometry.ceiling.height_mm,z1=room.geometry.ceiling.world_z_mm;
+ const sr=[[x,Y],[X,Y],[X,y],[x,y],[x,Y]],id=s.id;
+ r.walls=r.walls.filter(w=>w.id!==id);r.walls.push({id,rings:[sr],room_ids:[2],source_status:'owner_measured_finished_enclosure_archived_anchor',field_verified:false,dimensions_mm:{depth:s.depth_mm,width_range:s.width_range_mm,working_width:s.working_width_mm},vertical_range_mm:[z0,z1],source_refs:[s.photo_reference],material:s.material,hidden_construction_status:'unknown'});
+ const triangles=[];for(const [a,b] of [[q[0],q[1]],[q[1],q[2]]]){const A=[...a,z0],B=[...b,z0],C=[...b,z1],D=[...a,z1];triangles.push([A,B,C],[A,C,D]);}
+ r.architecture=r.architecture.filter(a=>a.id!==id);r.architecture.push({id,room_id:2,kind:'wall',color:[244,241,235,255],source_status:'owner_measured_finished_enclosure_archived_anchor',source_refs:[s.photo_reference],triangles});
+ // Retain original segment identifiers and archive endpoints as provenance.
+ const seg=(id,a,b)=>{const old=r.segments.find(v=>v.id===id);if(old){old.a=a;old.b=b;old.length=Math.hypot(b[0]-a[0],b[1]-a[1]);old.source_status='mixed_archive_and_owner_shaft_survey';}};
+ seg(3436869,p[5],q[0]);seg(3438128,p[7],q[2]);
+ r.segments=r.segments.filter(v=>![-98210,-98211].includes(v.id));
+ for(const [id,a,b] of [[-98210,q[0],q[1]],[-98211,q[1],q[2]]])r.segments.push({id,a,b,length:Math.hypot(b[0]-a[0],b[1]-a[1]),room_id:2,source_status:'measured'});
+ for(const [id,a,b] of [[-98025,p[5],q[0]],[-98026,q[2],p[7]]]){const d=r.measurements.find(v=>v.id===id);if(d){d.a=[...a,z0];d.b=[...b,z0];d.source_status='calculated_unverified';d.observed_mm=null;}}
+ return true;
+}
+
 function completeBathroomDetails(db){
  const r=db.records,room=r.rooms.find(q=>q.id===2),f=r.floors.find(q=>q.id===room?.geometry?.floor_id);
- if(!f?.rings?.[0]||f.rings[0].length!==10)return false;
+ if(!f?.rings?.[0]||![10,12].includes(f.rings[0].length))return false;
  const p=f.rings[0],source=id=>r.architecture.find(q=>q.source_ref===id||q.id==='face-'+id),wall=source(3436929),head=source(3434296),jamb=source(3434219),doorHead=source(3436814);
  if(!wall||!head||!jamb||!doorHead)return false;
  const range=a=>{const z=a.triangles.flat().map(q=>q[2]);return [Math.min(...z),Math.max(...z)]};
  const [z0,z1]=range(wall),H=room.ceiling_actual_mm??z1-z0,[wlo,whi]=range(jamb).map(v=>v-z0),dh=range(doorHead)[1]-z0;
  if(!(H>2000&&wlo>0&&whi<H&&dh<H&&dh>0))return false;
  const status='calculated_unverified',prefix='bathroom-elevation-',rect=(a,b,c,d)=>[[a,c],[b,c],[b,d],[a,d]];
+ const shaft=p.length===12;
  const specs=[
  {name:'Стена у ванны',side:'bath',a:0,b:1,faces:[3436929]},
  {name:'Стена с дверью',side:'entrance',a:1,b:3,faces:[3436921,3438171],opening:{kind:'door',a:2,b:3,lo:0,hi:dh}},
  {name:'Торец выступа',side:'step',a:3,b:4,faces:[3436891]},
  {name:'Правая стена у тумбы',side:'vanity_right',a:4,b:5,faces:[3436898]},
  {name:'Стена за раковиной',side:'vanity_back',a:5,b:6,faces:[3436869]},
- {name:'Стена с окном',side:'window',a:6,b:0,faces:[3438128,3438139],opening:{kind:'window',a:8,b:7,lo:wlo,hi:whi}}
+ {name:'Стена с окном',side:'window',a:shaft?8:6,b:0,faces:[3438128,3438139],opening:{kind:'window',a:shaft?10:8,b:shaft?9:7,lo:wlo,hi:whi}},
+ ...(shaft?[{name:'Длинная грань шахты',side:'shaft_long',a:6,b:7,faces:[-98210]},{name:'Торец шахты',side:'shaft_return',a:7,b:8,faces:[-98211]}]:[])
  ];
  const makeProjection=(q,a,u,len)=>{const pp=q.parts||[],out=[];for(let i=0;i<pp.length;i++){const [x,y,z,dx,dy,dz]=pp[i],corners=[[x,y],[x+dx,y],[x+dx,y+dy],[x,y+dy]],t=corners.map(v=>(v[0]-a[0])*u[0]+(v[1]-a[1])*u[1]),l=Math.max(0,Math.min(...t)),h=Math.min(len,Math.max(...t));if(h-l<1)continue;const lo=Math.max(0,z-z0),hi=Math.min(H,z+dz-z0);if(hi-lo<1)continue;const shape=q.part_shapes?.[i];const ring=shape==='ellipse_y'?Array.from({length:48},(_,k)=>[(l+h)/2+(h-l)/2*Math.cos(k*Math.PI/24),(lo+hi)/2+(hi-lo)/2*Math.sin(k*Math.PI/24)]):rect(l,h,lo,hi);out.push({rings:[ring],kind:'furniture',id:q.id,name:q.name,status:q.geometry_status||status});}return out;};
  r.elevations=r.elevations.filter(e=>!String(e.id).startsWith(prefix));
@@ -401,11 +429,12 @@ function completeBathroomDetails(db){
   const ids=s.side==='vanity_back'?[1015,1016,1018]:s.side==='vanity_right'?[1017,1015]:[];
   for(const q of r.photo_objects.filter(q=>q.room===2&&(q.wall_sides?.includes(s.side)||(!q.wall_sides&&ids.includes(q.id)))))object_details.push(...makeProjection(q,a,u,len));
   if(s.side==='bath'){const tub=r.objects.find(q=>q.id===1);if(tub?.min&&tub?.max){const q={id:tub.id,name:tub.name,parts:[[...tub.min,...tub.max.map((v,j)=>v-tub.min[j]),'#fff']]};object_details.push(...makeProjection(q,a,u,len));}}
-  const measurements=[['Длина стены',Math.round(len*10)/10,'расчёт'],['Высота по архиву',Math.round(H*10)/10,'не уточнено']];
+  const measuredShaft=s.side==='shaft_long'||s.side==='shaft_return';
+  const measurements=[['Длина стены',Math.round(len*10)/10,measuredShaft?(s.side==='shaft_long'?'обмер 503–504 мм':'обмер'):'расчёт'],['Высота по архиву',Math.round(H*10)/10,'не уточнено']];
   if(op)measurements.push(['Ширина проёма',Math.round((op.end_mm-op.start_mm)*10)/10,'SKP'],['Высота проёма',Math.round((op.top_mm-op.bottom_mm)*10)/10,'SKP'],['Высота низа проёма',Math.round(op.bottom_mm*10)/10,'SKP']);
   r.elevations.push({id,geometry:{room_id:2,side:s.side,name:s.name,faces:s.faces,rings:details.map(d=>[d.ring]),details,object_details,width:len,height:H,opening:op,source_status:status},measurements});
   for(const face of s.faces)map[String(face)]=id;
-  r.measurements.push({id:-98100-i,room_id:2,a:[...a,z0],b:[...b,z0],length_mm:len,label:s.name,source_status:status,observed_mm:null,offset_mm:330});
+  r.measurements.push({id:-98100-i,room_id:2,a:[...a,z0],b:[...b,z0],length_mm:len,label:s.name,source_status:measuredShaft?'measured':status,observed_mm:measuredShaft?len:null,offset_mm:330});
  }
  const ceilingId='bathroom-derived-ceiling',outline=p.slice(0,-1),tris=triangulateFace([outline.map(q=>[...q,z0+H])],[0,0,1]);
  assert(Math.abs(tris.reduce((n,t)=>n+area(t.map(q=>q.slice(0,2))),0)-area(outline))<.1,'площадь потолка ванной');
@@ -445,7 +474,7 @@ function completeBathroomDetails(db){
  r.architecture=r.architecture.filter(a=>!String(a.id).startsWith('bathroom-photo-floor-'));
  const ff=(r.floor_finishes||[]).find(q=>q.room_id===2);
  if(ff?.plank_width_mm>20&&ff.plank_length_mm>20){
- const rr=[[Math.max(p[0][0],p[6][0])+2,p[1][0],p[0][1],p[3][1]],[p[6][0]+2,p[5][0],p[3][1],p[6][1]]],groups=ff.colors.map(()=>[]),w=ff.plank_width_mm,L=ff.plank_length_mm,g=ff.grout_mm;
+ const rr=shaft?[[p[8][0]+2,p[1][0],p[0][1],p[3][1]],[p[8][0]+2,p[5][0],p[3][1],p[7][1]],[p[6][0]+2,p[5][0],p[7][1],p[6][1]]]:[[Math.max(p[0][0],p[6][0])+2,p[1][0],p[0][1],p[3][1]],[p[6][0]+2,p[5][0],p[3][1],p[6][1]]];const groups=ff.colors.map(()=>[]),w=ff.plank_width_mm,L=ff.plank_length_mm,g=ff.grout_mm;
  for(const [x0,x1,y0,y1] of rr)for(let y=y0,j=0;y<y1;y+=w,j++)for(let x=x0-(j%2)*L/2,k=0;x<x1;x+=L,k++){
  const a=Math.max(x0,x+g/2),b=Math.min(x1,x+L-g/2),c=y+g/2,d=Math.min(y1,y+w-g/2);if(b-a<1||d-c<1)continue;const zz=z0+.8,A=[a,c,zz],B=[b,c,zz],C=[b,d,zz],D=[a,d,zz];groups[(j+k)%groups.length].push([A,B,C],[A,C,D]);}
  for(let i=0;i<groups.length;i++)r.architecture.push({id:'bathroom-photo-floor-'+i,room_id:2,kind:'finish',color:ff.colors[i],source_status:ff.source_status,source_refs:ff.source_refs,render_only:true,triangles:groups[i]});
@@ -1014,6 +1043,7 @@ function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
  restoreBathroomPartition(db);
+ applyBathroomShaftSurvey(db);
  alignBathroomFixtures(db);
  completeOfficeDetails(db);
  removeUnsupportedWardrobeLining(db);
