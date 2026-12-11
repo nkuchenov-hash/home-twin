@@ -876,6 +876,10 @@ function uniqueRenderTriangles(surfaces){
   for(let i=1;i+1<poly.length;i++){
    const pts=[poly[0],poly[i],poly[i+1]];
    if(pts.some(p=>!Array.isArray(p)||p.length!==3||p.some(x=>!Number.isFinite(x))))continue;
+   // Drop mesh slivers below 0.01 mm² from the display only, not the canonical records.
+   const u=pts[1].map((v,j)=>v-pts[0][j]),v=pts[2].map((n,j)=>n-pts[0][j]);
+   const twiceArea=Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]);
+   if(twiceArea<0.02)continue;
    const token=f.kind+'|'+(f.color||[]).join(',')+'|'+pts.map(p=>p.map(x=>Math.round(x*scale)).join(':')).sort().join(';');
    if(seen.has(token))continue;
    seen.add(token);out.push({...f,pts});
