@@ -239,7 +239,7 @@ function signature() {
 }
 
 // Wardrobe reference: measure from the living entrance door wall, not the
-// retired cupboard's rear face. Regress the full global coordinate chain.
+// cupboard's rear face. Regress the full global coordinate chain.
 {
  const wardrobe=r.rooms.find(x=>x.id===9), m=wardrobe.measurement, w=wardrobe.working;
  const ref=r.segments.find(x=>x.id===3438536);
@@ -263,7 +263,18 @@ function signature() {
  const faces=result.working.surfaces.filter(a=>/^working-face-(4[3-9]|5[0-4])$/.test(a.entity_id));
  assert.ok(faces.length>=8,'Wardrobe pier 3D surfaces absent');
  assert.ok(faces.every(a=>a.pts.every(p=>p[1]<=jambs[0].b[1]+.01||p[1]>=jambs[1].a[1]-.01)),'3D wall intrudes into passage');
- assert.ok(!r.walls.some(a=>a.id==='wall-section-14'),'Retired cupboard rear wall remains in plan');
+ const cupboard=r.living_wardrobe_geometry_audit.entry_cupboard;
+ assert.ok(cupboard?.presence_confirmed_by_owner,'Confirmed built-in cupboard missing');
+ for(const id of cupboard.wall_ids)assert.ok(r.walls.some(a=>a.id===id),'Cupboard wall missing from shared plan: '+id);
+ for(const id of cupboard.restored_face_ids)assert.ok(result.working.surfaces.some(a=>a.entity_id===id),'Cupboard surface missing from 3D: '+id);
+ for(const id of cupboard.door_ids)assert.ok(r.objects.some(a=>a.id===id)&&!db.meta.skip_asset_ids.includes(id),'Cupboard door absent: '+id);
+ const block=r.walls.find(a=>a.id===cupboard.foam_block_wall_id),ply=r.uncertain_walls.find(a=>a.id===cupboard.plywood_wall_id);
+ assert.equal(block.materials.composition.foam_concrete_block,true);
+ assert.equal(ply.materials.composition.plywood_mm,10);
+ assert.ok(result.working.surfaces.some(a=>a.entity_id===ply.id),'Plywood surface missing in 3D');
+ const floor=r.floors.find(a=>a.id===wardrobe.geometry.floor_id);
+ near(Math.min(...floor.rings[0].map(p=>p[1])),cupboard.wardrobe_finish_plane_y_mm,'Wardrobe floor must start behind cupboard and plywood');
+ assert.ok(r.architecture.find(a=>a.id==='floor-room-9').triangles.every(tr=>tr.every(p=>p[1]>=cupboard.wardrobe_finish_plane_y_mm-.01)),'3D wardrobe floor intrudes into cupboard');
 }
 
 
