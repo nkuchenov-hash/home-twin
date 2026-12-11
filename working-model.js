@@ -584,6 +584,7 @@ function calculateDatabase(db){
  add(id,'Дверь: толщина полотна',w.door.leaf.thickness_mm,false,'расчётный визуальный параметр');
  const ownerSwing=room.measurement?.entrance?.swing;
  out.push({entity:id,label:'Дверь: направление открывания',value_mm:null,value_text:ownerSwing?.status==='owner_confirmed'?'Петли слева из кабинета (справа из коридора), внутрь к стене':null,status:ownerSwing?.status==='owner_confirmed'?'confirmed':'unknown',method:ownerSwing?.status==='owner_confirmed'?'со слов владельца; угол открывания не измерен':'нет фактических данных'});
+ if(w.door.leaf.handle_contact)out.push({entity:id,label:'Дверь: расчётный угол до упора ручки',value_mm:null,value_text:Math.round(w.door.leaf.handle_contact.angle_deg*10)/10+'°',status:'calculated_unverified',method:'Обмер проёма и простенка; выступ и положение ручки не измерены'});
  add(id,'Торцевой подоконник: толщина',w.end.sill_thickness_mm,false,'расчётный визуальный параметр');
  if(w.side.sill){add(id,'Боковой подоконник: длина',w.side.sill.length_mm,false,'расчёт по аналогии');add(id,'Боковой подоконник: выступ',w.side.sill.projection_mm,false,'расчёт по аналогии');add(id,'Боковой подоконник: толщина',w.side.sill.thickness_mm,false,'расчётный визуальный параметр');}
  }
@@ -833,12 +834,28 @@ function completeOfficeDetails(db){
   const knownInward=(fromRoom||fromHall)&&['left','right'].includes(swing?.hinge_side)&&swing.direction==='inward';
   const hingeRight=knownInward&&(fromRoom?swing.hinge_side==='left':swing.hinge_side==='right');
   const hx=hingeRight?b:a,free=hingeRight?a:b,radius=b-a;
-  // Closed 3D leaf and conventional 90-degree plan symbol are not a measured full-open angle.
-  const hinge=knownInward?[hx,near]:null,openLeaf=knownInward?[[hx-leaf/2,near],[hx+leaf/2,near],[hx+leaf/2,near+radius],[hx-leaf/2,near+radius]]:null;
-  door.leaf={thickness_mm:leaf,height_mm:dh,plan_ring:ring,status,position:'closed_visual_reference',swing,hinge_side:knownInward?(hingeRight?'right_from_corridor':'left_from_corridor'):null,hinge_plan_xy:hinge,schematic_open_plan_ring:openLeaf,schematic_open_angle_deg:knownInward?90:null,open_angle_status:swing?.open_angle_deg==null?'not_measured':'owner_confirmed'};
-  prism('door','door',ring,z,z+dh);
+  // Measured angle stays null. Hardware geometry is an explicit unmeasured working assumption.
+  const hinge=knownInward?[hx,near]:null,hardware=swing?.working_handle_estimate;
+  let angle=90,contact=null;
+  if(knownInward&&hingeRight&&swing.opening_limit==='handle_contacts_wall'&&hardware&&Number.isFinite(hardware.projection_from_leaf_face_mm)&&Number.isFinite(hardware.contact_inset_from_free_edge_mm)){
+   const reach=radius-hardware.contact_inset_from_free_edge_mm,projection=leaf/2+hardware.projection_from_leaf_face_mm;
+   const wallX=y=>x0+w.near_width_mm+(w.far_width_mm-w.near_width_mm)*(y-near)/w.length_mm;
+   const point=d=>[hx+reach*Math.sin(d)+projection*Math.cos(d),near+reach*Math.cos(d)-projection*Math.sin(d)];
+   const gap=d=>{const p=point(d);return wallX(p[1])-p[0];};
+   if(reach>0&&projection>0&&gap(0)>0&&gap(Math.PI/4)<0){
+    let lo=0,hi=Math.PI/4;for(let i=0;i<48;i++){const m=(lo+hi)/2;if(gap(m)>0)lo=m;else hi=m;}
+    const d=(lo+hi)/2;angle=90+d*180/Math.PI;
+    contact={angle_deg:angle,status:'calculated_unverified',hinge_to_wall_mm:wallX(near)-hx,assumed_handle_projection_mm:hardware.projection_from_leaf_face_mm,assumed_handle_contact_inset_mm:hardware.contact_inset_from_free_edge_mm,point_xy_mm:point(d),wall_gap_mm:gap(d)};
+   }
+  }
+  const theta=angle*Math.PI/180,sign=hingeRight?-1:1,dx=sign*Math.cos(theta),dy=Math.sin(theta),nx=-dy,ny=dx;
+  const endPoint=[hx+radius*dx,near+radius*dy];
+  const openLeaf=knownInward?[[hx+nx*leaf/2,near+ny*leaf/2],[hx-nx*leaf/2,near-ny*leaf/2],[endPoint[0]-nx*leaf/2,endPoint[1]-ny*leaf/2],[endPoint[0]+nx*leaf/2,endPoint[1]+ny*leaf/2]]:null;
+  const showOpen=!!contact;
+  door.leaf={thickness_mm:leaf,height_mm:dh,plan_ring:ring,status,position:showOpen?'open_calculated_reference':'closed_visual_reference',swing,hinge_side:knownInward?(hingeRight?'right_from_corridor':'left_from_corridor'):null,hinge_plan_xy:hinge,schematic_open_plan_ring:openLeaf,schematic_open_angle_deg:knownInward?angle:null,open_angle_status:contact?'calculated_unverified':swing?.open_angle_deg==null?'not_measured':'owner_confirmed',handle_contact:contact,mesh_plan_ring:showOpen?openLeaf:ring};
+  prism('door','door',door.leaf.mesh_plan_ring,z,z+dh);
   plan.push({kind:'door_leaf',entity_id:prefix+'door',points:ring,status});
-  if(knownInward)plan.push({kind:'door_swing',entity_id:prefix+'door',points:[[hx,near],[free,near],[hx,near+radius]],radius_mm:radius,sweep:hingeRight?0:1,status:'owner_confirmed_hinge_direction_schematic_angle'});
+  if(knownInward)plan.push({kind:'door_swing',entity_id:prefix+'door',points:[[hx,near],[free,near],endPoint],radius_mm:radius,sweep:hingeRight?0:1,status:contact?'calculated_handle_contact_angle':'owner_confirmed_hinge_direction_schematic_angle'});
   detail('near','door',a-x0,b-x0,z,z+dh);
  }
  const depth=g.exterior_wall_defaults?.frame_depth_mm;
@@ -889,7 +906,7 @@ function completeOfficeDetails(db){
   if(side==='near')replaceRows([['Высота двери',dh,ep.actual_height_mm==null?'архив SKP, не уточнено':'обмер'],['Толщина полотна',leaf,'расчёт, не уточнено'],['Открывание',swing?.status==='owner_confirmed'?'Петли слева из кабинета (справа из коридора), внутрь к стене':null,swing?.status==='owner_confirmed'?'со слов владельца':'не уточнено']]);
   else replaceRows([['Толщина подоконника',thick,'расчёт, не уточнено'],['Глубина оконного блока',depth??null,depth==null?'не уточнено':'типовой обмер']]);
  }
- w.unresolved={...w.unresolved,door_leaf_thickness:ep.leaf_thickness_mm==null,door_swing:ep.swing==null,sill_thickness:g.end_window.sill_thickness_mm==null};
+ w.unresolved={...w.unresolved,door_leaf_thickness:ep.leaf_thickness_mm==null,door_swing:ep.swing==null,door_open_angle:ep.swing?.open_angle_deg==null,door_handle_geometry:ep.swing?.working_handle_estimate?.status!=='measured',sill_thickness:g.end_window.sill_thickness_mm==null};
  room.ceiling_actual_mm=g.plan.finished_ceiling_mm??room.ceiling_actual_mm;
  applyRoomPhotoSurvey(db,room);
  officeFurnitureProjections(db,room);

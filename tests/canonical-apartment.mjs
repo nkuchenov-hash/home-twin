@@ -76,7 +76,12 @@ assert.equal(doorSurvey.fully_open_toward,'wall','Office door opens toward a wal
 assert.equal(doorSurvey.open_angle_deg,null,'Unmeasured door angle was invented');
 assert.equal(ow.unresolved.door_swing,false,'Confirmed door direction still marked unknown');
 assert.deepEqual(ow.door.leaf.hinge_plan_xy,[ow.door.inner[1],ow.anchor[1]],'Hinge is on wrong side of opening');
-assert.equal(ow.door.leaf.open_angle_status,'not_measured','Schematic arc mistaken for measured opening angle');
+assert.equal(ow.door.leaf.open_angle_status,'calculated_unverified','Estimated arc mistaken for measured opening angle');
+assert.equal(doorSurvey.opening_limit,'handle_contacts_wall');
+assert.equal(doorSurvey.working_handle_estimate.status,'visual_assumption_not_measured');
+assert.ok(ow.door.leaf.handle_contact.angle_deg>90&&ow.door.leaf.handle_contact.angle_deg<100,'Owner reported slightly over 90 degrees');
+assert.ok(Math.abs(ow.door.leaf.handle_contact.wall_gap_mm)<.001,'Estimated handle does not stop at wall');
+assert.deepEqual(ow.door.leaf.mesh_plan_ring,ow.door.leaf.schematic_open_plan_ring,'3D and plan door opening diverge');
 const doorArcs=result.working.plan_features.filter(x=>x.kind==='door_swing'&&x.entity_id==='office-detail-door');
 assert.equal(doorArcs.length,1,'Missing or duplicated office door swing in apartment plan');
 assert.equal(doorArcs[0].radius_mm,800,'Office door swing does not use confirmed door width');
@@ -84,6 +89,7 @@ assert.equal(ow.door.leaf.hinge_side,'right_from_corridor');
 assert.equal(doorArcs[0].sweep,0,'Right-hinged swing must use reversed arc');
 assert.deepEqual(doorArcs[0].points[1],[ow.door.inner[0],ow.anchor[1]],'Arc starts at wrong free end');
 assert.ok(doorArcs[0].points[2][1]>doorArcs[0].points[0][1],'Office door swing should point into room');
+assert.ok(doorArcs[0].points[2][0]>doorArcs[0].points[0][0],'Door must swing slightly past perpendicular toward sofa wall');
 assert.ok(db.derived_dimensions.some(x=>x.label==='Дверь: направление открывания'&&x.status==='confirmed'),'Owner-confirmed opening still marked unknown');
 
 assert.equal(ow.length_mm,om.plan.length_mm,'Office wall length mismatch');
