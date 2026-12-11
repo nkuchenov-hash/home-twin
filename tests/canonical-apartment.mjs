@@ -59,6 +59,15 @@ assert.equal(audit.invalid_parts.length,0,'Invalid fixture dimensions');
 assert.ok(audit.observations.some(o=>o.type==='toilet_adjacent_space'&&o.dimensions_mm==null),'Unmeasured toilet space must remain unmeasured');
 assert.ok(r.architecture.some(a=>a.id==='wall-bathroom-corridor-shaft'&&a.triangles?.some(t=>Math.max(...t.map(p=>p[2]))-Math.min(...t.map(p=>p[2]))>1)),'Bathroom partition missing vertical faces');
 assert.ok(result.working.surfaces.length>100,'Incomplete shared 3D surfaces');
+const seenTriangles=new Set();
+for(const face of result.working.surfaces){
+ assert.equal(face.pts.length,3,'Renderer surface must be triangular');
+ assert.ok(face.pts.every(p=>p.length===3&&p.every(Number.isFinite)),'Non-finite 3D coordinates');
+ const key=face.kind+'|'+(face.color||[]).join(',')+'|'+face.pts.map(p=>p.map(x=>Math.round(x*1e5)).join(':')).sort().join(';');
+ assert.ok(!seenTriangles.has(key),'Duplicated 3D render triangle');
+ seenTriangles.add(key);
+}
+
 assert.ok(db.derived_dimensions.length>500,'Incomplete dimension registry');
 function signature() {
  return JSON.stringify({walls:r.walls.length,architecture:r.architecture.length,elevations:r.elevations.length,photoObjects:r.photo_objects.length,segments:r.segments.length,measurements:r.measurements.length,inventory:r.inventory.items.length,derived:db.derived_dimensions.length,surfaces:result.working.surfaces.length});
