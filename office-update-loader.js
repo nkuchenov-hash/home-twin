@@ -2,11 +2,9 @@
 window.HomeOffice={
  async load(key,entry){
   try{
-   const [r,script]=await Promise.all([fetch(new URL('apartment-db-v1.enc.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=32',location.href),{cache:'no-store'})]);
-   if(!r.ok||!script.ok)throw Error('Не загружена единая база квартиры');
-   const p=await r.json();if(p.version!==1||p.format!=='home-twin-apartment'||typeof p.iv!=='string'||typeof p.body!=='string'||p.body.length>12000000)throw Error('Неверный формат базы');
-   const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-   const db=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(p.iv)},key,bytes(p.body))));
+   const [r,script]=await Promise.all([fetch(new URL('apartment-db.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=31',location.href),{cache:'no-store'})]);
+   if(!r.ok||!script.ok)throw Error('Не загружена единая рабочая база квартиры');
+   const db=await r.json();
    if(db.schema!=='home-twin-apartment'||db.version!==1||db.unit!=='mm'||!db.records||!db.survey)throw Error('Неверная схема базы');
    return {d:db.survey,db,engine:await script.text(),error:''};
   }catch(e){return {d:null,error:'Единая база не загружена: '+e.message};}
