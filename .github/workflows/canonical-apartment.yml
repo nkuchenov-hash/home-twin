@@ -1,0 +1,21 @@
+name: Canonical apartment geometry
+on:
+  push:
+    branches: [main]
+    paths:
+      - apartment-db.json
+      - working-model.js
+      - office-update-loader.js
+      - tests/canonical-apartment.mjs
+      - .github/workflows/canonical-apartment.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate single database, room contours, bathroom and 3D geometry
+        run: node tests/canonical-apartment.mjs
