@@ -262,9 +262,12 @@ function alignBathroomFixtures(db){
  const vb=partBounds(vanity.parts),dx=right-2-vb[1][0],dy=rear-2-vb[1][1];relocate(vanity,dx,dy);
  const mb=partBounds(mirror.parts),aligned=partBounds(vanity.parts),newCenter=(aligned[0][0]+aligned[1][0])/2;relocate(mirror,newCenter-(mb[0][0]+mb[1][0])/2,rear-2-mb[1][1]);
  const sb=partBounds(socket.parts);relocate(socket,right-2-sb[1][0],0);
- if(!protectedObject(vanity)){vanity.anchor='По фото: вплотную к правой и задней стенам; габариты расчётные.';vanity.part_shapes=['box','box','basin','box','box','box'];}
+ if(!protectedObject(vanity)){vanity.anchor=vanity.anchor||'По фото: вплотную к правой и задней стенам; габариты расчётные.';if(vanity.part_shapes?.length!==vanity.parts.length)vanity.part_shapes=vanity.parts.map((_,i)=>i===5?'basin':'box');}
  if(!protectedObject(mirror)){mirror.anchor='По фото: овальное зеркало над раковиной, привязка расчётная.';mirror.part_shapes=['ellipse_y'];}
  if(!protectedObject(socket))socket.anchor='По фото: на правой стене рядом с тумбой; высота и продольная привязка не измерены.';
+ for(const o of r.photo_objects.filter(q=>q.room===2)){
+ if(!protectedObject(o)){o.preview_bounds=partBounds(o.parts);o.plan_rings=rectangleOutline(o.parts.map(([x,y,z,dx,dy])=>[x,y,x+dx,y+dy]));}
+ }
  // Toilet visible to the left of the vanity. Model only a plausible visual
  // placeholder constrained by available space. Do not claim a measured size.
  const gap=aligned[0][0]-left;
@@ -396,7 +399,7 @@ function completeBathroomDetails(db){
   else add('wall',0,len,0,H);
   const object_details=[];
   const ids=s.side==='vanity_back'?[1015,1016,1018]:s.side==='vanity_right'?[1017,1015]:[];
-  for(const q of r.photo_objects.filter(q=>ids.includes(q.id)))object_details.push(...makeProjection(q,a,u,len));
+  for(const q of r.photo_objects.filter(q=>q.room===2&&(q.wall_sides?.includes(s.side)||(!q.wall_sides&&ids.includes(q.id)))))object_details.push(...makeProjection(q,a,u,len));
   if(s.side==='bath'){const tub=r.objects.find(q=>q.id===1);if(tub?.min&&tub?.max){const q={id:tub.id,name:tub.name,parts:[[...tub.min,...tub.max.map((v,j)=>v-tub.min[j]),'#fff']]};object_details.push(...makeProjection(q,a,u,len));}}
   const measurements=[['Длина стены',Math.round(len*10)/10,'расчёт'],['Высота по архиву',Math.round(H*10)/10,'не уточнено']];
   if(op)measurements.push(['Ширина проёма',Math.round((op.end_mm-op.start_mm)*10)/10,'SKP'],['Высота проёма',Math.round((op.top_mm-op.bottom_mm)*10)/10,'SKP'],['Высота низа проёма',Math.round(op.bottom_mm*10)/10,'SKP']);
@@ -416,7 +419,7 @@ function completeBathroomDetails(db){
  for(const finish of (r.wall_finishes||[]).filter(q=>q.room_id===2&&q.material==='ceramic_tile')){
   const spec=specs.find(s=>s.side===finish.side);
   const el=r.elevations.find(e=>e.id===prefix+finish.side)?.geometry;
-  if(!spec||!el||el.opening)continue; // Never tile across doors/windows.
+  if(!spec||!el)continue; // Tile only wall portions outside door and window openings.
   const a=p[spec.a],b=p[spec.b],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
   const tx=(b[0]-a[0])/len,ty=(b[1]-a[1])/len,nx=-ty,ny=tx;
   const tw=finish.tile_width_mm,th=finish.tile_height_mm,joint=finish.grout_mm;
@@ -424,11 +427,12 @@ function completeBathroomDetails(db){
   const surf=(u0,u1,h0,h1,offset)=>{const v=(u,h)=>[a[0]+tx*u+nx*offset,a[1]+ty*u+ny*offset,z0+h];
    const q=[v(u0,h0),v(u1,h0),v(u1,h1),v(u0,h1)];
    return [[q[0],q[1],q[2]],[q[0],q[2],q[3]]];};
-  const grout=surf(0,len,0,H,1.5);
+  const wallRects=el.details.filter(q=>q.kind==='wall').map(q=>{const us=q.ring.map(v=>v[0]),hs=q.ring.map(v=>v[1]);return [Math.min(...us),Math.max(...us),Math.min(...hs),Math.max(...hs)]});
+  const grout=wallRects.flatMap(v=>surf(...v,1.5));
   const tiles=[];
   for(let u=0;u<len;u+=tw)for(let h=0;h<H;h+=th){
    const u0=u+joint/2,u1=Math.min(len,u+tw-joint/2),h0=h+joint/2,h1=Math.min(H,h+th-joint/2);
-   if(u1-u0>1&&h1-h0>1)tiles.push(...surf(u0,u1,h0,h1,3));
+   for(const [a,b,c,d] of wallRects){const aa=Math.max(a,u0),bb=Math.min(b,u1),cc=Math.max(c,h0),dd=Math.min(d,h1);if(bb-aa>1&&dd-cc>1)tiles.push(...surf(aa,bb,cc,dd,3));}
   }
   r.architecture.push({id:'bathroom-photo-finish-'+finish.side+'-grout',room_id:2,kind:'finish',
    color:finish.grout_rgba,source_status:finish.source_status,render_only:true,
@@ -438,6 +442,14 @@ function completeBathroomDetails(db){
    source_refs:finish.source_refs,triangles:tiles});
  }
 
+ r.architecture=r.architecture.filter(a=>!String(a.id).startsWith('bathroom-photo-floor-'));
+ const ff=(r.floor_finishes||[]).find(q=>q.room_id===2);
+ if(ff?.plank_width_mm>20&&ff.plank_length_mm>20){
+ const rr=[[Math.max(p[0][0],p[6][0])+2,p[1][0],p[0][1],p[3][1]],[p[6][0]+2,p[5][0],p[3][1],p[6][1]]],groups=ff.colors.map(()=>[]),w=ff.plank_width_mm,L=ff.plank_length_mm,g=ff.grout_mm;
+ for(const [x0,x1,y0,y1] of rr)for(let y=y0,j=0;y<y1;y+=w,j++)for(let x=x0-(j%2)*L/2,k=0;x<x1;x+=L,k++){
+ const a=Math.max(x0,x+g/2),b=Math.min(x1,x+L-g/2),c=y+g/2,d=Math.min(y1,y+w-g/2);if(b-a<1||d-c<1)continue;const zz=z0+.8,A=[a,c,zz],B=[b,c,zz],C=[b,d,zz],D=[a,d,zz];groups[(j+k)%groups.length].push([A,B,C],[A,C,D]);}
+ for(let i=0;i<groups.length;i++)r.architecture.push({id:'bathroom-photo-floor-'+i,room_id:2,kind:'finish',color:ff.colors[i],source_status:ff.source_status,source_refs:ff.source_refs,render_only:true,triangles:groups[i]});
+ }
  // Visual glazing is a derivative of the same archived window and opening.
  // A single pane is displayed; number of sashes and the exact glass depth
  // remain unknown, so neither the archive nor field dimensions are altered.
@@ -469,20 +481,20 @@ function completeBathroomDetails(db){
 function bathroomGeometryAudit(db){
  const r=db.records,room=r.rooms.find(q=>q.id===2),floor=r.floors.find(q=>q.id===room?.geometry?.floor_id),ring=floor?.rings?.[0];
  if(!ring?.length)return {status:'missing_room_geometry'};
- const parts=r.photo_objects.filter(q=>Number(q.room)===2).map(q=>({id:q.id,source:'photo',parts:q.parts||[]}));
+ const parts=r.photo_objects.filter(q=>Number(q.room)===2).map(q=>({id:q.id,source:'photo',parts:q.parts||[],intended_overlap_ids:q.intended_overlap_ids||[]}));
  const tub=r.objects.find(q=>q.id===1);
  if(tub?.min?.length===3&&tub?.max?.length===3)parts.push({id:tub.id,source:'archive',parts:[[...tub.min,...tub.max.map((v,i)=>v-tub.min[i])]]});
  const valid=p=>Array.isArray(p)&&p.slice(0,6).length===6&&p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0);
- const collision_candidates=[],invalid_parts=[],outside=[];
+ const collision_candidates=[],expected_interface_candidates=[],invalid_parts=[],outside=[];
  const inside=(x,y)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
  for(const o of parts)for(const p of o.parts){if(!valid(p)){invalid_parts.push(o.id);continue;}const [x,y,z,w,d]=p;const tol=Math.min(.5,w/4,d/4);if(![[x+tol,y+tol],[x+w-tol,y+tol],[x+tol,y+d-tol],[x+w-tol,y+d-tol]].every(q=>inside(...q)))outside.push(o.id);}
  for(let i=0;i<parts.length;i++)for(let j=i+1;j<parts.length;j++){
   const a=parts[i],b=parts[j];let max=0;
   for(const p of a.parts.filter(valid))for(const q of b.parts.filter(valid)){const v=[0,1,2].map(k=>Math.min(p[k]+p[k+3],q[k]+q[k+3])-Math.max(p[k],q[k]));if(v.every(n=>n>1))max=Math.max(max,v.reduce((x,y)=>x*y,1));}
-  if(max>0)collision_candidates.push({a:a.id,b:b.id,bounding_overlap_mm3:max});
+  if(max>0){const expected=a.intended_overlap_ids?.find(q=>q.id===b.id)||b.intended_overlap_ids?.find(q=>q.id===a.id);const rec={a:a.id,b:b.id,bounding_overlap_mm3:max};if(expected)expected_interface_candidates.push({...rec,reason:expected.reason});else collision_candidates.push(rec);}
  }
  const observations=(r.engineering_observations||[]).filter(q=>Number(q.room_id)===2);
- return {status:'derived_archive_check_not_field_verified',checked_object_ids:parts.map(q=>q.id),collision_candidates,invalid_parts:[...new Set(invalid_parts)],outside_footprint_candidates:[...new Set(outside)],opening_count:room.geometry.openings?.length??null,elevation_count:r.elevations.filter(q=>q.geometry?.room_id===2).length,observations:observations.map(q=>({type:q.type,location_description:q.location_description,dimensions_mm:q.dimensions_mm??null,coordinates_mm:q.coordinates_mm??null,status:q.status})),photo_match_verified:false};
+ return {status:'derived_archive_check_not_field_verified',checked_object_ids:parts.map(q=>q.id),collision_candidates,expected_interface_candidates,invalid_parts:[...new Set(invalid_parts)],outside_footprint_candidates:[...new Set(outside)],opening_count:room.geometry.openings?.length??null,elevation_count:r.elevations.filter(q=>q.geometry?.room_id===2).length,observations:observations.map(q=>({type:q.type,location_description:q.location_description,dimensions_mm:q.dimensions_mm??null,coordinates_mm:q.coordinates_mm??null,status:q.status})),photo_match_verified:false};
 }
 function inventoryApartment(db){
  const r=db.records,rooms=r.rooms,valid=p=>Array.isArray(p)&&p.length>=3&&p.slice(0,3).every(Number.isFinite);
