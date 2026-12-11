@@ -262,6 +262,54 @@ function signature() {
  assert.ok(!r.walls.some(a=>a.id==='wall-section-14'),'Retired cupboard rear wall remains in plan');
 }
 
+
+// Living-room audit: compare actual plan and mesh, not just stored measurements.
+{
+ const living=r.rooms.find(x=>x.id===5),wardrobe=r.rooms.find(x=>x.id===9);
+ const ref=r.segments.find(x=>x.id===3438536);
+ const doorY=Math.min(ref.a[1],ref.b[1]),f=r.floors.find(x=>x.id===living.geometry.floor_id);
+ const [lx,ny,rx,fy]=living.geometry.bounds,wy=wardrobe.working.anchor[1]+wardrobe.measurement.length_mm;
+ const near=(a,b,label,t=.01)=>assert.ok(Math.abs(a-b)<t,label+': '+a+' vs '+b);
+ const parea=p=>Math.abs(p.reduce((s,v,i)=>{const q=p[(i+1)%p.length];return s+v[0]*q[1]-q[0]*v[1]},0))/2;
+ const mesh=id=>r.architecture.find(x=>x.id===id);
+ const meshArea=a=>a.triangles.reduce((s,p)=>s+parea(p),0)/1e6;
+ near(fy-doorY,6330,'Living reference depth');
+ near(fy-wy,3695,'Clear main zone depth');
+ near(meshArea(mesh('floor-room-5')),f.area,'Living plan / floor mesh area',1e-6);
+ near(meshArea(mesh('ceiling-room-5')),f.area,'Living plan / ceiling mesh area',1e-6);
+ const opening=living.geometry.openings.find(x=>x.kind==='window');
+ const g=mesh('living-window-glazing');
+ assert.ok(g&&g.color[3]<255&&g.field_verified===false,'Window render-only glazing missing or falsely verified');
+ const pts=g.triangles.flat(),extent=(p,i)=>Math.max(...p.map(v=>v[i]))-Math.min(...p.map(v=>v[i]));
+ near(extent(pts,0),opening.width_mm,'Living window glazing width');
+ near(extent(pts,2),opening.height_mm,'Living window glazing height');
+ assert.equal(opening.actual_frame_width_mm,null,'Unknown actual frame width must remain null');
+ const cp=r.floors.find(x=>x.id===r.rooms.find(x=>x.id===3).geometry.floor_id);
+ assert.ok(cp.rings[0].some(p=>Math.abs(p[0]-wardrobe.working.anchor[0])<.01&&Math.abs(p[1]-ny)<.01),'Entrance threshold footprint not closed');
+ const step=mesh('living-entry-floor-level-junction');
+ near(extent(step.triangles.flat(),2),living.geometry.openings.find(x=>x.kind==='door').level_difference_mm,'Entrance floor-level junction');
+ // Project each room floor to triangles and measure pairwise overlap.
+ const tri=f=>engine.triangulateFace(f.rings.map(r=>r.map(p=>[p[0],p[1],0])),[0,0,1]);
+ const cross=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+ function intersect(a,b){
+  let p=a.map(v=>v.slice(0,2));const sign=Math.sign(cross(b[0],b[1],b[2]));
+  for(let i=0;i<3&&p.length;i++){
+   const q=[],v=b[i],w=b[(i+1)%3];
+   for(let j=0;j<p.length;j++){
+    const x=p[j],y=p[(j+1)%p.length],u=sign*cross(v,w,x),t=sign*cross(v,w,y),inside=u>=-1e-8,after=t>=-1e-8;
+    if(inside)q.push(x);if(inside!==after){const k=u/(u-t);q.push(x.map((a,i)=>a+k*(y[i]-a)));}
+   }p=q;
+  }
+  return parea(p);
+ }
+ const floors=r.rooms.map(x=>({id:x.id,ts:tri(r.floors.find(y=>y.id===x.geometry.floor_id))}));
+ for(const a of floors)for(const b of floors)if(a.id<b.id&&[5,9].some(id=>[a.id,b.id].includes(id))){
+  let area=0;for(const p of a.ts)for(const q of b.ts)area+=intersect(p,q);
+  assert.ok(area<1,'Overlapping room floor footprints (mm²): '+a.id+'/'+b.id+' '+area);
+ }
+ assert.equal(living.geometry.actual_ceiling_height_mm,null,'Archive ceiling is not a measured height');
+}
+
 const once=signature();
 engine.openDatabase(result,db);
 assert.equal(signature(),once,'Duplicate geometry generated on reload');
