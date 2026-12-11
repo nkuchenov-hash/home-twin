@@ -302,7 +302,17 @@ function signature() {
  assert.ok(cupboard?.presence_confirmed_by_owner,'Confirmed built-in cupboard missing');
  for(const id of cupboard.wall_ids)assert.ok(r.walls.some(a=>a.id===id),'Cupboard wall missing from shared plan: '+id);
  for(const id of cupboard.restored_face_ids)assert.ok(result.working.surfaces.some(a=>a.entity_id===id),'Cupboard surface missing from 3D: '+id);
- for(const id of cupboard.door_ids)assert.ok(r.objects.some(a=>a.id===id)&&!db.meta.skip_asset_ids.includes(id),'Cupboard door absent: '+id);
+ for(const id of cupboard.door_ids)assert.ok(r.objects.some(a=>a.id===id)&&db.meta.skip_asset_ids.includes(id),'Archive cupboard door must be preserved but superseded by photo facade: '+id);
+ assert.equal(cupboard.photo_review.facade.lower_louvered_doors,3);
+ assert.equal(cupboard.photo_review.facade.upper_louvered_doors,3);
+ assert.equal(cupboard.photo_review.interior.narrow_section.shelves_visible,3);
+ assert.equal(cupboard.photo_review.interior.wide_section.clothes_rod,true);
+ for(const id of cupboard.photo_review.model_photo_object_ids)assert.ok(r.photo_objects.some(a=>a.id===id),'Missing cupboard photo model '+id);
+ for(const id of cupboard.photo_review.lining_surface_ids)assert.ok(result.working.surfaces.some(a=>a.entity_id===id),'Missing cupboard lining surface '+id);
+ assert.equal(cupboard.cupboard_interior_lining.floor_lined,false);
+ assert.deepEqual(cupboard.cupboard_interior_lining.exact_coverage,['rear_wall','left_wall','right_wall']);
+ const facade=r.photo_objects.find(a=>a.id===cupboard.photo_review.model_photo_object_ids[0]);
+ assert.ok(facade.parts.every(p=>p[2]+p[5]<=2514.071),'Cupboard upper doors exceed archived ceiling');
  const block=r.walls.find(a=>a.id===cupboard.foam_block_wall_id),ply=r.uncertain_walls.find(a=>a.id===cupboard.plywood_wall_id);
  assert.equal(block.materials.composition.foam_concrete_block,true);
  assert.equal(block.materials.nominal_thickness_mm,100,'Owner approximate foam block size missing');
