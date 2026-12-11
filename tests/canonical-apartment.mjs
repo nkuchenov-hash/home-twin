@@ -181,6 +181,35 @@ assert.ok(db.derived_dimensions.length>500,'Incomplete dimension registry');
 function signature() {
  return JSON.stringify({walls:r.walls.length,architecture:r.architecture.length,elevations:r.elevations.length,photoObjects:r.photo_objects.length,segments:r.segments.length,measurements:r.measurements.length,inventory:r.inventory.items.length,derived:db.derived_dimensions.length,surfaces:result.working.surfaces.length});
 }
+
+// Wardrobe reference: measure from the living entrance door wall, not the
+// retired cupboard's rear face. Regress the full global coordinate chain.
+{
+ const wardrobe=r.rooms.find(x=>x.id===9), m=wardrobe.measurement, w=wardrobe.working;
+ const ref=r.segments.find(x=>x.id===3438536);
+ const y=Math.min(ref.a[1],ref.b[1]), [x,y0,z]=w.anchor;
+ const jambs=r.segments.filter(x=>x.id===-9101).sort((a,b)=>a.a[1]-b.a[1]);
+ const near=(a,b,label)=>assert.ok(Math.abs(a-b)<.01,label+': '+a+' vs '+b);
+ assert.equal(jambs.length,2,'Wardrobe must have two opening-side piers');
+ near(y0,y,'Wardrobe envelope anchored to entrance door wall');
+ near(jambs[0].b[1]-y,m.door_wall_to_opening_mm,'Door wall to passage');
+ near(m.door_wall_to_opening_mm,1240,'Owner corrected door-wall reference');
+ near(jambs[1].a[1]-jambs[0].b[1],780,'Clear passage width');
+ near(y0+m.length_mm-jambs[1].a[1],615,'Opposite wall to passage');
+ near(m.length_mm,2635,'External wardrobe length');
+ near(m.width_mm,1610,'External wardrobe width');
+ const walls=['unverified-section-1','unverified-section-2'].map(id=>r.uncertain_walls.find(a=>a.id===id));
+ near(Math.max(...walls[0].rings[0].map(p=>p[1])),jambs[0].b[1],'First pier plan junction');
+ near(Math.min(...walls[1].rings[0].map(p=>p[1])),jambs[1].a[1],'Second pier plan junction');
+ const dim=r.measurements.find(d=>d.id===-9204);
+ near(dim.a[1],y,'Dimension origin at actual door wall');
+ near(dim.b[1],jambs[0].b[1],'Dimension endpoint at first jamb');
+ const faces=result.working.surfaces.filter(a=>/^working-face-(4[3-9]|5[0-4])$/.test(a.entity_id));
+ assert.ok(faces.length>=8,'Wardrobe pier 3D surfaces absent');
+ assert.ok(faces.every(a=>a.pts.every(p=>p[1]<=jambs[0].b[1]+.01||p[1]>=jambs[1].a[1]-.01)),'3D wall intrudes into passage');
+ assert.ok(!r.walls.some(a=>a.id==='wall-section-14'),'Retired cupboard rear wall remains in plan');
+}
+
 const once=signature();
 engine.openDatabase(result,db);
 assert.equal(signature(),once,'Duplicate geometry generated on reload');
