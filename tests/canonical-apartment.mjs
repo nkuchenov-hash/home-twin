@@ -174,6 +174,9 @@ assert.ok(officeSofa&&officeSofa.parts.length===13,'Office sofa must remain one 
 assert.deepEqual(officeSofa.actual_dimensions_mm,[1030,2200,1020],'Office sofa measured dimensions changed');
 assert.equal(officeSofa.upholstery_material.pattern,'none','Office sofa must be plain fabric');
 assert.equal(officeSofa.parts.filter(p=>p[7]?.shape==='smooth_upholstery').length,9,'Missing smooth upholstered surfaces');
+
+assert.equal(officeSofa.parts.filter(p=>p[7]?.pillow_softness>0).length,2,'Office sofa must have two stuffed back cushions, not rectangular blocks');
+assert.ok(officeSofa.parts.filter((p,i)=>officeSofa.part_roles[i].startsWith('integrated_seat')).every(p=>Math.abs(p[2]+p[5]-ow.anchor[2]-405)<.01),'Integrated seat top must remain 405 mm above floor');
 for(const p of officeSofa.parts.filter(p=>p[7]?.shape==='smooth_upholstery')){
  const verts=engine.smoothUpholsteryVertices(p,[84,129,140,255]);
  assert.ok(verts.length>1000&&verts.length%3===0,'Smooth upholstery mesh must be triangulated');
