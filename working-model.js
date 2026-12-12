@@ -913,8 +913,15 @@ function applyRoomPhotoSurvey(db,room){
  const canonicalId=id=>room.id===4&&id>=1015&&id<=1023?14000+(id-1000):id;
  const ids=new Set(survey.objects.map(q=>canonicalId(q.id))),foreignIds=new Set(r.photo_objects.filter(q=>Number(q.room)!==room.id).map(q=>q.id));
  assert(ids.size===survey.objects.length&&[...ids].every(id=>!foreignIds.has(id)),'уникальные идентификаторы фотообъектов');
+ // The desk accessories were reconstructed at the original provisional tabletop height.
+ // Resolve their vertical support against the canonical desk every time the room is built.
+ const desk=room.id===4?survey.objects.find(o=>canonicalId(o.id)===14015):null;
+ const deskTop=desk?.parts?.length?Math.max(...desk.parts.map(p=>p[2]+p[5])):null;
  const mapped=survey.objects.map(o=>{
-  const parts=o.parts.map(p=>[p[0]+anchor[0],p[1]+anchor[1],p[2]+anchor[2],...p.slice(3)]);
+  const onDesk=room.id===4&&canonicalId(o.id)===14019&&Number.isFinite(deskTop);
+  const localBottom=onDesk?Math.min(...o.parts.map(p=>p[2])):0;
+  const supportShift=onDesk?deskTop-localBottom:0;
+  const parts=o.parts.map(p=>[p[0]+anchor[0],p[1]+anchor[1],p[2]+anchor[2]+supportShift,...p.slice(3)]);
   const bounds=[Array.from({length:3},(_,j)=>Math.min(...parts.map(p=>p[j]))),Array.from({length:3},(_,j)=>Math.max(...parts.map(p=>p[j]+p[j+3])))];
   assert(parts.length&&parts.every(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0)),'фотокомпоненты');
   return {...o,id:canonicalId(o.id),room:room.id,parts,preview_bounds:bounds,photos:o.photos||[],status:'photo_reference_reconstruction',geometry_status:o.owner_measurements_mm?'owner_measured_dimensions_visual_shape_unverified':'visual_estimate_not_measured',actual_dimensions_mm:Array.isArray(o.actual_dimensions_mm)?o.actual_dimensions_mm:null,actual_coordinates_mm:null};
