@@ -1,5 +1,35 @@
 /* Home Twin: unlock source and survey, then build ONE canonical working apartment model. */
 window.HomeOffice={
+ // Canonical plain upholstery must not inherit the repeating legacy fabric swatch.
+ // Flatten only that atlas tile, preserving all other photographed materials.
+ flattenSofaAtlasPixels(pixels,width,height,swatches){
+  const swatch=swatches.find(s=>s.material==='sofa_fabric');
+  if(!swatch||!Number.isInteger(swatch.index)||swatch.index<0||swatch.index>=swatches.length)return false;
+  const x0=Math.round(swatch.index*width/swatches.length),x1=Math.round((swatch.index+1)*width/swatches.length);
+  if(x1<=x0||height<1||pixels.length!==width*height*4)return false;
+  const sum=[0,0,0];let count=0;
+  for(let y=0;y<height;y++)for(let x=x0;x<x1;x++){const i=4*(y*width+x);for(let c=0;c<3;c++)sum[c]+=pixels[i+c];count++}
+  const color=sum.map(v=>Math.round(v/count));
+  for(let y=0;y<height;y++)for(let x=x0;x<x1;x++){const i=4*(y*width+x);for(let c=0;c<3;c++)pixels[i+c]=color[c];pixels[i+3]=255}
+  return true;
+ },
+ async prepareMaterials(html,state){
+  const sofa=state.db.records.photo_objects.find(o=>o.id===1008&&Number(o.room)===4);
+  if(sofa?.upholstery_material?.pattern!=='none')return html;
+  const re=/<script\b[^>]*\bid=(["'])material-data\1[^>]*>([\s\S]*?)<\/script>/i;
+  const m=html.match(re);
+  if(!m){console.warn('Home Twin: original material atlas unavailable');return html}
+  try{
+   const md=JSON.parse(m[2]);if(!md.atlas||!Array.isArray(md.swatches))return html;
+   const atlas=new Image();atlas.src=md.atlas;await atlas.decode();
+   const c=document.createElement('canvas');c.width=atlas.naturalWidth;c.height=atlas.naturalHeight;
+   const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(atlas,0,0);
+   const img=ctx.getImageData(0,0,c.width,c.height);
+   if(!this.flattenSofaAtlasPixels(img.data,c.width,c.height,md.swatches))return html;
+   ctx.putImageData(img,0,0);md.atlas=c.toDataURL('image/png');
+   return html.replace(re,()=>m[0].replace(m[2],JSON.stringify(md).replace(/</g,'\\u003c')));
+  }catch(e){console.warn('Home Twin: plain sofa material could not be prepared',e);return html}
+ },
  async load(key,entry){
   try{
    const [r,script]=await Promise.all([fetch(new URL('apartment-db.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=43',location.href),{cache:'no-store'})]);
