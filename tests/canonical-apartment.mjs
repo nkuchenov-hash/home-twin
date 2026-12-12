@@ -256,6 +256,7 @@ assert.equal(bathroomDoorSwing.hinge_side_from_bathroom,'left');
 assert.equal(bathroomDoorSwing.actual_open_angle_deg,null,'Estimated 90-degree swing presented as a measurement');
 assert.equal(bathroomDoorSwing.schematic_angle_deg,90);
 assert.equal(bathroomArc.status,'owner_confirmed_direction_hinge_schematic_angle');
+assert.equal(bathroomArc.sweep,1,'Door arc must sweep clockwise from the closed leaf toward the outward corridor');
 assert.equal(r.plan_features.filter(q=>q.entity_id==='bathroom-door-63').length,1,'Duplicate bathroom swing');
 const [bathHinge,bathClosed,bathOpen]=bathroomArc.points;
 assert.ok(Math.hypot(...bathHinge.map((v,i)=>v-floorRing[3][i]))<.001,'Bathroom hinge not on left jamb from inside');
