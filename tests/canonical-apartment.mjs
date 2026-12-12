@@ -181,6 +181,22 @@ for(const name of visualOnlyNames){
 }
 assert.ok(photoOffice.some(x=>x.name==='Сине-зелёный диван'&&x.plan_role==='furniture'),'Sofa vanished from drawing');
 assert.ok(photoOffice.some(x=>x.name==='Рабочий стол'&&x.plan_role==='furniture'),'Desk vanished from drawing');
+
+const desk=photoOffice.find(x=>x.id===14015);
+assert.ok(desk,'Office adjustable desk missing from canonical photo objects');
+assert.equal(desk.height_adjustable,true,'Adjustable office desk was changed to fixed-height furniture');
+assert.deepEqual(desk.owner_measurements_mm,{width:2000,depth:700,tabletop_thickness:40},'Owner-measured desk tabletop changed');
+assert.deepEqual(desk.actual_dimensions_mm,[2000,700,null],'Adjustable office desk must keep tabletop dimensions separate from its changing overall height');
+assert.equal(desk.height_adjustment.current_height_mm,710,'Owner-approximate current desk height changed');
+assert.equal(desk.height_adjustment.current_height_status,'owner_approximate','Desk height incorrectly certified as exactly measured');
+assert.equal(desk.height_adjustment.min_height_mm,null,'Desk minimum adjustable height was invented');
+assert.equal(desk.height_adjustment.max_height_mm,null,'Desk maximum adjustable height was invented');
+const tabletop=desk.parts.find(p=>Math.abs(p[3]-2000)<.01&&Math.abs(p[4]-700)<.01&&Math.abs(p[5]-40)<.01);
+assert.ok(tabletop,'Measured 2000 x 700 x 40 mm tabletop was not reconstructed in 3D');
+assert.ok(Math.abs(tabletop[2]+tabletop[5]-ow.anchor[2]-710)<.01,'Working 3D tabletop surface differs from approximate 710 mm height');
+const piano=photoOffice.find(x=>x.id===1010);
+assert.ok(piano&&piano.plan_role==='furniture'&&piano.parts.length>0,'Piano must remain a standalone movable object in plan and 3D');
+assert.equal(piano.actual_dimensions_mm,null,'Unmeasured piano dimensions were converted into certified physical sizes');
 assert.equal(photoOffice.reduce((sum,o)=>sum+o.parts.length,0),270,'Office photographed components missing');
 for(const [id,dims,actual,side] of [[1012,[800,67,500],[800,67,500],'far'],[14024,[67,400,500],[67,400,500],'left']]){
  const o=photoOffice.find(q=>q.id===id);
