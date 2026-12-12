@@ -761,6 +761,14 @@ const once=signature();
 engine.openDatabase(result,db);
 assert.equal(signature(),once,'Duplicate geometry generated on reload');
 const loader=read('office-update-loader.js');
+
+const materialWindow={};
+new Function('window',loader)(materialWindow);
+const atlasPixels=new Uint8ClampedArray([10,20,30,10,50,60,70,200,7,8,9,255,1,2,3,255]);
+assert.equal(materialWindow.HomeOffice.flattenSofaAtlasPixels(atlasPixels,4,1,[{material:'sofa_fabric',index:0},{material:'oak_floor',index:1}]),true);
+assert.deepEqual([...atlasPixels],[30,40,50,255,30,40,50,255,7,8,9,255,1,2,3,255],'Sofa fabric must be uniformly opaque without modifying floor atlas');
+assert.ok(read('index.html').includes('await HomeOffice.prepareMaterials(workingHtml,workingState)'),'Published viewer does not prepare plain sofa material before rendering');
+assert.ok(read('preview-v10-renderer.js').includes('map:null,bumpMap:null,bumpScale:0,roughness:1'),'Legacy preview still uses repeating sofa texture');
 assert.ok(loader.includes("if(f.kind==='door_swing')"),'Common plan lacks door swing arc');
 assert.ok(loader.includes("Петли слева из кабинета (справа из коридора), внутрь к стене"),'Door properties do not reflect confirmed answer');
 
