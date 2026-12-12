@@ -603,7 +603,7 @@ function completeBathroomDetails(db){
    actual_open_angle_deg:confirmed.actual_open_angle_deg??null,
    width_source:'archived_opening_not_measured',status:'direction_confirmed_angle_schematic'};
   r.plan_features.push({kind:'door_swing',entity_id:swingId,room_id:2,
-   points:[[...hinge],[...free],end],radius_mm:width,sweep:0,
+   points:[[...hinge],[...free],end],radius_mm:width,sweep:1,
    status:'owner_confirmed_direction_hinge_schematic_angle'});
  }
  return true;
