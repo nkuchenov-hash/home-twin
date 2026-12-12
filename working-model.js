@@ -508,37 +508,26 @@ function completeBathroomDetails(db){
   if(!(tw>40&&th>40&&joint>0&&joint<tw/8&&joint<th/8))continue;
   const surf=(u0,u1,h0,h1,offset)=>{const v=(u,h)=>[a[0]+tx*u+nx*offset,a[1]+ty*u+ny*offset,z0+h];
    const q=[v(u0,h0),v(u1,h0),v(u1,h1),v(u0,h1)];
-   return [[q[0],q[1],q[2]],[q[0],q[2],q[3]]];};
+   // The floor contour is CCW; these triangles must face the room interior.
+   return [[q[0],q[2],q[1]],[q[0],q[3],q[2]]];};
   const wallRects=el.details.filter(q=>q.kind==='wall').map(q=>{const us=q.ring.map(v=>v[0]),hs=q.ring.map(v=>v[1]);return [Math.min(...us),Math.max(...us),Math.min(...hs),Math.max(...hs)]});
   const profile=r.bathroom_tile_profile;
   assert(profile?.profile_field_verified===false&&profile?.measured_grout_mm===joint&&profile?.measured_tile_dimensions_mm?.[0]===tw&&profile?.measured_tile_dimensions_mm?.[1]===th,'canonical tile profile or measured module mismatch');
   const grout=wallRects.flatMap(v=>surf(...v,profile.grout_surface_offset_working_mm));
-  const tiles=[],bevels=[];
-  // Factory tile dimensions and grout are owner-measured. Glazed-face
-  // bevel depth is a photo-based visual estimate, NOT a measured parameter.
-  const profileInset=Math.min(profile.bevel_inset_working_mm,tw/12,th/12);
-  const outerOffset=profile.grout_surface_offset_working_mm+profile.edge_raise_from_grout_working_mm;
+  // One tile grid only. The previous separate bevel geometry made an
+  // extra, visibly displaced set of highlights, giving a double-grid effect.
+  // Keep the 180x115 ceramic face and 3 mm grout as separate material areas
+  // on the same canonical wall, with no secondary beveled outline.
+  const tiles=[];
   const faceOffset=profile.grout_surface_offset_working_mm+profile.face_raise_from_grout_working_mm;
-  const pt=(u,h,offset)=>[a[0]+tx*u+nx*offset,a[1]+ty*u+ny*offset,z0+h];
-  const edgeColor=finish.tile_edge_rgba||finish.tile_rgba.map((v,i)=>i===3?v:Math.round(v*.92));
   const gridStart=Number.isFinite(finish.horizontal_grid_start_mm)?finish.horizontal_grid_start_mm:(finish.horizontal_grid_anchor==='outer_corner'?(len%(tw+joint)-(tw+joint)):0);
-  // Start from the last tile interval preceding the wall origin. This
-  // preserves clipped edge tiles for both positive and negative grid starts.
   const gridPitch=tw+joint,firstU=gridStart+Math.floor((0-gridStart)/gridPitch)*gridPitch;
   for(let u=firstU;u<len;u+=gridPitch)for(let h=0;h<H;h+=th+joint){
-   const u0=u+joint/2,u1=u+joint/2+tw,h0=h+joint/2,h1=h+joint/2+th;
+   // The physical tile is 180 x 115 mm, independent of the joint thickness.
+   const u0=u+joint/2,u1=u0+tw,h0=h+joint/2,h1=h0+th;
    for(const [l,r,bot,top] of wallRects){
     const aa=Math.max(l,u0),bb=Math.min(r,u1),cc=Math.max(bot,h0),dd=Math.min(top,h1);
-    if(bb-aa<=1||dd-cc<=1)continue;
-    const inset=Math.min(profileInset,(bb-aa)/4,(dd-cc)/4);
-    const outside=[[aa,cc],[bb,cc],[bb,dd],[aa,dd]];
-    const inside=[[aa+inset,cc+inset],[bb-inset,cc+inset],[bb-inset,dd-inset],[aa+inset,dd-inset]];
-    tiles.push(...surf(inside[0][0],inside[1][0],inside[0][1],inside[2][1],faceOffset));
-    for(let k=0;k<4;k++){
-     const n=(k+1)%4,v=pt(...outside[k],outerOffset),w=pt(...outside[n],outerOffset),
-      x=pt(...inside[n],faceOffset),y=pt(...inside[k],faceOffset);
-     bevels.push([v,w,x],[v,x,y]);
-    }
+    if(bb-aa>1&&dd-cc>1)tiles.push(...surf(aa,bb,cc,dd,faceOffset));
    }
   }
   const shared={room_id:2,kind:'finish',source_status:finish.source_status,
@@ -547,11 +536,7 @@ function completeBathroomDetails(db){
    color:finish.grout_rgba,triangles:grout});
   r.architecture.push({id:'bathroom-photo-finish-'+finish.side+'-tile',...shared,
    color:finish.tile_rgba,triangles:tiles});
-  r.architecture.push({id:'bathroom-photo-finish-'+finish.side+'-bevel',...shared,
-   color:edgeColor,profile_status:profile.profile_source_status,profile_id:profile.id,
-   tile_nominal_dimensions_mm:[tw,th],grout_mm:joint,
-   bevel_inset_working_mm:profileInset,bevel_raise_working_mm:faceOffset-outerOffset,
-   triangles:bevels});
+  // Avoid a second mesh perimeter: it does not exist on the owner's tile layout.
  }
 
  r.architecture=r.architecture.filter(a=>!String(a.id).startsWith('bathroom-photo-floor-'));
