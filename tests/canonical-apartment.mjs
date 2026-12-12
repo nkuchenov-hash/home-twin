@@ -378,11 +378,19 @@ for(const finish of r.wall_finishes){
  assert.equal(finish.tile_height_mm,115);
  assert.equal(finish.grout_mm,3);
  assert.equal(finish.layout_verified,false,'Tile layout origin is not measured');
- for(const part of ['grout','tile']){
+ for(const part of ['grout','tile','bevel']){
   const surface=r.architecture.find(a=>a.id==='bathroom-photo-finish-'+finish.side+'-'+part);
   assert.ok(surface?.render_only&&surface.triangles.length,'3D tile finish not generated: '+finish.side+' '+part);
   assert.ok(surface.triangles.flat(2).every(Number.isFinite),'Invalid tile finish triangles');
+  assert.equal(surface.field_verified,false,'3D tile surface profile incorrectly marked measured');
  }
+ const bevel=r.architecture.find(q=>q.id==='bathroom-photo-finish-'+finish.side+'-bevel');
+ assert.deepEqual(bevel.tile_nominal_dimensions_mm,[180,115],'Bathroom nominal tile size changed in beveled preview');
+ assert.equal(bevel.grout_mm,3,'Bathroom joint width changed in beveled preview');
+ assert.equal(bevel.profile_status,'photo_estimate_not_measured','Tile bevel estimate presented as measured');
+ assert.ok(bevel.bevel_inset_working_mm>0&&bevel.bevel_raise_working_mm>0,'Photo-visible relief lost from tiles');
+ const front=r.architecture.find(q=>q.id==='bathroom-photo-finish-'+finish.side+'-tile');
+ assert.equal(bevel.triangles.length,front.triangles.length*4,'Each glazed tile must have four beveled edges');
 }
 for(const side of ['entrance','window','shaft_long']){
  const e=r.elevations.find(q=>q.geometry.room_id===2&&q.geometry.side===side).geometry;
