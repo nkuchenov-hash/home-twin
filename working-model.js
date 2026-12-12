@@ -1501,6 +1501,18 @@ function smoothUpholsteryVertices(q,color){
  const make=(axis,sign,u,v)=>{const p=[0,0,0];p[axis]=sign*h[axis];p[(axis+1)%3]=u;p[(axis+2)%3]=v;
   const inner=p.map((t,i)=>clamp(t,-core[i],core[i])),delta=p.map((t,i)=>t-inner[i]),len=Math.hypot(...delta),n=delta.map(t=>t/len);
   const pos=inner.map((t,i)=>t+r*n[i]+c[i]);
+  // Stuffed cushion: softly bulged center, thinner sewn perimeter and lifted corners.
+  if(meta.pillow_softness){
+   const u=clamp((pos[1]-c[1])/h[1],-1,1),v=clamp((pos[2]-c[2])/h[2],-1,1);
+   const softness=clamp(meta.pillow_softness,0,.9),A=1-softness*Math.pow(u,4),B=1-softness*Math.pow(v,4),k=A*B;
+   const x=pos[0]-c[0],ky=-4*softness*Math.pow(u,3)*B/h[1],kz=-4*softness*Math.pow(v,3)*A/h[2];
+   const edge=clamp((.88-Math.abs(u))/.88,0,1),t=clamp((v+1)/2,0,1),dip=meta.top_center_dip_mm||0;
+   const dy=(edge>0&&u!==0)?-Math.sign(u)/(.88*h[1]):0;
+   const zy=-2*dip*edge*dy*t*t*t,zz=1-3*dip*edge*edge*t*t/(2*h[2]);
+   pos[0]=c[0]+x*k;pos[2]-=dip*edge*edge*t*t*t;
+   const nx=n[0]/k,nz=(n[2]-x*kz*nx)/zz;
+   n[1]-=x*ky*nx+zy*nz;n[0]=nx;n[2]=nz;
+  }
   if(a||b){const t=clamp((pos[2]-q[2])/q[5],0,1),f=(pos[0]-q[0])/q[3],k=1-(a+b)*(1-t);pos[0]=q[0]+q[3]*(a*(1-t)+f*k);n[0]/=k;n[2]-=n[0]*q[3]*((a+b)*f-a)/q[5];}
   const nl=Math.hypot(...n);return [...pos,...n.map(t=>t/nl),color];
  };
