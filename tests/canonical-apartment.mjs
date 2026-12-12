@@ -643,6 +643,26 @@ if(r.kitchen_geometry_audit){
  assert.deepEqual(sections.map(x=>x.depth),k.archive_window.section_depths_mm);
 }
 
+// Lighting follows the canonical living ceiling; estimates never become installed fixtures.
+{
+ const {beamModel,directLux,sampleIlluminance}=await import('../lighting-preview.mjs');
+ const L=r.lighting,g=r.rooms.find(q=>q.id===L.room_id).geometry;
+ assert.equal(L.z,g.ceiling_plane_z_mm);
+ assert.equal(Math.min(...L.region.map(p=>p[1])),g.bounds[3]-g.dimension_chain.main_zone_depth_mm);
+ assert.equal(L.existing_power_anchor_mm,null);
+ assert.equal(L.photometry.source_status,'design_assumptions_not_product_IES_or_field_measurements');
+ for(const d of Object.values(L.designs)){
+  assert.equal(d.flux_lm,d.fixtures.reduce((a,b)=>a+b.flux_lm,0));
+  for(const f of d.fixtures){assert.ok(f.z<L.z&&f.y>=L.region[0][1]&&f.y<=g.bounds[3]);assert.ok(f.flux_lm>0&&beamModel(f).peak>0);}
+ }
+ const a={x:0,y:0,z:2000,target_mm:[0,0,0],flux_lm:1000,beam_angle_deg:60,group:'general'};
+ assert.ok(Math.abs(directLux(a,[0,0,0])-beamModel(a).peak/4)<1e-8);
+ assert.equal(directLux(a,[0,0,0],0),0);
+ assert.ok(directLux(a,[0,0,1000])>directLux(a,[0,0,0]));
+ const stats=sampleIlluminance([...L.designs[L.photometry.recommended_scheme].fixtures,...L.supplementary_fixtures],L.region,L.z-g.archive_ceiling_height_mm+800);
+ assert.ok(stats.count>0&&stats.average>0&&stats.max>=stats.average);
+}
+
 const once=signature();
 engine.openDatabase(result,db);
 assert.equal(signature(),once,'Duplicate geometry generated on reload');
