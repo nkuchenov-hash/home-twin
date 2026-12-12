@@ -602,6 +602,16 @@ function completeBathroomDetails(db){
    schematic_open_end_world_xy_mm:end,schematic_angle_deg:90,
    actual_open_angle_deg:confirmed.actual_open_angle_deg??null,
    width_source:'archived_opening_not_measured',status:'direction_confirmed_angle_schematic'};
+  // Both the room opening and its wall elevation must describe the same
+  // physical doorway, rather than silently diverging after a confirmation.
+  const entranceElevation=r.elevations.find(q=>q.id==='bathroom-elevation-entrance');
+  if(entranceElevation?.geometry?.opening){
+   entranceElevation.geometry.opening.swing=doorOpening.swing;
+   entranceElevation.measurements=[
+    ...entranceElevation.measurements.filter(q=>q[0]!=='Открывание'),
+    ['Открывание','Наружу в коридор; петли слева из ванной','подтверждено владельцем']
+   ];
+  }
   r.plan_features.push({kind:'door_swing',entity_id:swingId,room_id:2,
    points:[[...hinge],[...free],end],radius_mm:width,sweep:1,
    status:'owner_confirmed_direction_hinge_schematic_angle'});
