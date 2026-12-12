@@ -366,7 +366,15 @@ assert.ok(photographedVanity.parts.filter(q=>q[6]==='#e5dac6').length===2,'Two c
 const photographedSpeaker=r.photo_objects.find(q=>q.id===1019);
 assert.equal(photographedSpeaker.plan_role,'visual_only','Speaker must not clutter architectural drawing');
 assert.ok(photographedSpeaker.parts.some(q=>q[7]?.shape==='cylinder'),'Speaker lacks cylindrical 3D geometry');
-assert.equal(r.wall_finishes.filter(x=>x.room_id===2).length,8,'Six photographed wall finishes must be present');
+assert.equal(r.wall_finishes.filter(x=>x.room_id===2).length,8,'Eight photographed wall finishes must be present');
+const tileProfile=r.bathroom_tile_profile;
+assert.ok(tileProfile&&tileProfile.kind==='glazed_ceramic_pillowed_surface','Bathroom glazing lacks a canonical source record');
+assert.deepEqual(tileProfile.measured_tile_dimensions_mm,[180,115]);
+assert.equal(tileProfile.measured_grout_mm,3);
+assert.equal(tileProfile.measured_material_dimensions_source,'owner_measured_2026-12-11');
+assert.equal(tileProfile.profile_field_verified,false,'Tile relief profile cannot be called measured');
+assert.equal(tileProfile.grout_surface_offset_working_mm,1.5);
+assert.ok(tileProfile.face_raise_from_grout_working_mm>tileProfile.edge_raise_from_grout_working_mm,'Pillowed bathroom tiles lost raised faces');
 const photoFinishedSides=new Set(r.wall_finishes.map(x=>x.side));
 assert.deepEqual(photoFinishedSides,new Set(['bath','entrance','step','vanity_right','vanity_back','window','shaft_long','shaft_return']));
 for(const finish of r.wall_finishes){
@@ -387,7 +395,8 @@ for(const finish of r.wall_finishes){
  const bevel=r.architecture.find(q=>q.id==='bathroom-photo-finish-'+finish.side+'-bevel');
  assert.deepEqual(bevel.tile_nominal_dimensions_mm,[180,115],'Bathroom nominal tile size changed in beveled preview');
  assert.equal(bevel.grout_mm,3,'Bathroom joint width changed in beveled preview');
- assert.equal(bevel.profile_status,'photo_estimate_not_measured','Tile bevel estimate presented as measured');
+ assert.equal(bevel.profile_status,tileProfile.profile_source_status,'Tile bevel provenance disagrees with canonical database');
+ assert.equal(bevel.profile_id,tileProfile.id,'Rendered relief is not linked to the single canonical source');
  assert.ok(bevel.bevel_inset_working_mm>0&&bevel.bevel_raise_working_mm>0,'Photo-visible relief lost from tiles');
  const front=r.architecture.find(q=>q.id==='bathroom-photo-finish-'+finish.side+'-tile');
  assert.equal(bevel.triangles.length,front.triangles.length*4,'Each glazed tile must have four beveled edges');
