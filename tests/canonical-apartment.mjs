@@ -264,6 +264,11 @@ assert.ok(Math.hypot(...bathClosed.map((v,i)=>v-floorRing[2][i]))<.001,'Bathroom
 assert.ok(bathOpen[0]>bathHinge[0]+600&&Math.abs(bathOpen[1]-bathHinge[1])<.001,'Bathroom door must swing outward into corridor (+X)');
 assert.ok(Math.abs(bathroomArc.radius_mm-(bathroomDoorOpening.end_mm-bathroomDoorOpening.start_mm))<.001,'Bathroom plan arc and wall elevation widths diverged');
 assert.deepEqual(bathroomDoorSwing.schematic_open_end_world_xy_mm,bathOpen,'3D door metadata and plan disagree on opening direction');
+const bathroomDoorElevation=r.elevations.find(q=>q.id==='bathroom-elevation-entrance');
+assert.ok(bathroomDoorElevation,'Bathroom door wall drawing missing');
+assert.deepEqual(bathroomDoorElevation.geometry.opening.swing,bathroomDoorSwing,'Door wall elevation and canonical room opening disagree');
+assert.ok(bathroomDoorElevation.measurements.some(q=>q[0]==='Открывание'&&q[1]==='Наружу в коридор; петли слева из ванной'&&q[2]==='подтверждено владельцем'),'Bathroom door confirmation absent from wall drawing');
+
 const wallSpecs=[['bath',0,1],['entrance',1,3],['step',3,4],['vanity_right',4,5],['vanity_back',5,6],['window',8,0],['shaft_long',6,7],['shaft_return',7,8]];
 const solid3D=result.working.surfaces.filter(f=>['architecture','wall','reveal','frame'].includes(f.kind));
 const sub3=(a,b)=>a.map((v,i)=>v-b[i]);
