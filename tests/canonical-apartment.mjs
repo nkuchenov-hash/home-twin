@@ -179,6 +179,11 @@ for(const [id,dims,actual,side] of [[1012,[800,67,500],[800,67,500],'far'],[1402
  assert.equal(o.actual_depth_mm,67,'Radiator body depth derived from wall distances');
  assert.equal(o.actual_wall_clearance_mm,6,'Radiator rear clearance');
  assert.equal(o.wall_to_front_mm,73,'Radiator wall projection');
+ assert.equal(o.working_floor_clearance_mm,117,'Owner approximate clearance');
+ assert.equal(o.floor_clearance_status,'owner_approximate');
+ assert.equal(o.actual_floor_clearance_mm,null,'Approximate clearance must not be certified exact');
+ assert.ok(Math.abs(o.preview_bounds[0][2]-ow.anchor[2]-117)<.001,'Radiator floor clearance in 3D');
+ assert.ok(Math.abs(o.preview_bounds[1][2]-ow.anchor[2]-617)<.001,'Radiator upper edge in 3D');
  const [lo,hi]=o.preview_bounds, [ax,ay]=ow.anchor;
  const wall=ay+ow.length_mm;
  assert.ok(Math.abs((side==='far'?wall-hi[1]:lo[0]-ax)-6)<.001,'Rear clearance in model');
