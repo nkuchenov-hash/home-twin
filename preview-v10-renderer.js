@@ -83,7 +83,7 @@ window.renderTwin3D=async function(work){
    if(kind==='floor')Object.assign(opt,{color:0xffffff,map:textures.get('oak_floor')||null,bumpMap:textures.get('oak_floor')||null,bumpScale:.0018,roughness:.48});
    else if(kind==='wall')Object.assign(opt,{color:0xf2f0e9,roughness:.94});
    else if(kind==='glass')Object.assign(opt,{color:0xd9e8e7,transparent:true,opacity:.23,depthWrite:false,roughness:.15,metalness:.08});
-   else if(kind==='sofa')Object.assign(opt,{color:textures.has('sofa_fabric')?0xffffff:0x48787d,map:textures.get('sofa_fabric')||null,bumpMap:textures.get('sofa_fabric')||null,bumpScale:.0005,roughness:.95});
+   else if(kind==='sofa')Object.assign(opt,{color:new T.Color(color||'#54818c'),map:null,bumpMap:null,bumpScale:0,roughness:1,metalness:0,transparent:false,opacity:1});
    else if(kind==='desk')Object.assign(opt,{color:0xffffff,map:textures.get('oak_floor')||null,bumpMap:textures.get('oak_floor')||null,bumpScale:.0013,roughness:.55});
    else if(kind==='wood')Object.assign(opt,{color:textures.has('wood_panel')?0xffffff:0x95704e,map:textures.get('wood_panel')||null,bumpMap:textures.get('wood_panel')||null,bumpScale:.001,roughness:.64});
    else if(kind==='solid')Object.assign(opt,{color:new T.Color(color||'#bbb8ad')});
