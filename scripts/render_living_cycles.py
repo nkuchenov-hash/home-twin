@@ -14,7 +14,7 @@ def args():
     p = argparse.ArgumentParser()
     p.add_argument("--db", default="apartment-db.json")
     p.add_argument("--out", default="renders")
-    p.add_argument("--scheme", default="balanced")
+    p.add_argument("--scheme", default=None)
     p.add_argument("--samples", type=int, default=32)
     p.add_argument("--width", type=int, default=960)
     return p.parse_args(sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else [])
@@ -59,6 +59,7 @@ def main():
     geo=room["geometry"]
     lighting=rec["lighting"]
     assert lighting["room_id"]==5
+    a.scheme=a.scheme or lighting["photometry"]["recommended_scheme"]
     design=lighting["designs"][a.scheme]
     region=lighting["region"]
     xmin=min(p[0] for p in region); xmax=max(p[0] for p in region)
