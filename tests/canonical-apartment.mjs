@@ -404,6 +404,20 @@ for(const finish of r.wall_finishes){
  const front=r.architecture.find(q=>q.id==='bathroom-photo-finish-'+finish.side+'-tile');
  assert.equal(bevel.triangles.length,front.triangles.length*4,'Each glazed tile must have four beveled edges');
 }
+// Validate the *rendered* geometry, not only the recorded tile dimensions.
+const bathTileFace=r.architecture.find(q=>q.id==='bathroom-photo-finish-bath-tile');
+const bathTileQuads=[];
+for(let i=0;i<bathTileFace.triangles.length;i+=2){
+ const pts=bathTileFace.triangles.slice(i,i+2).flat(),xs=pts.map(q=>q[0]),zs=pts.map(q=>q[2]-ceilingZero);
+ bathTileQuads.push({u:Math.min(...xs)-floorRing[0][0],h:Math.min(...zs),w:Math.max(...xs)-Math.min(...xs),height:Math.max(...zs)-Math.min(...zs)});
+}
+const fullTileFaces=bathTileQuads.filter(q=>Math.abs(q.w-174)<.01&&Math.abs(q.height-109)<.01);
+assert.ok(fullTileFaces.length>30,'Bathroom tiles have too few full 180×115-mm nominal faces');
+const uniqueOrigins=(vals)=>[...new Set(vals.map(v=>Math.round(v*1000)/1000))].sort((a,b)=>a-b);
+const tileColumns=uniqueOrigins(fullTileFaces.map(q=>q.u)),tileRows=uniqueOrigins(fullTileFaces.map(q=>q.h));
+assert.ok(tileColumns.length>3&&tileRows.length>10,'Bathroom tile modules not spread across the wall');
+assert.ok(tileColumns.slice(1).every((v,i)=>Math.abs(v-tileColumns[i]-183)<.01),'Real 180+3-mm horizontal tile pitch not represented in 3D');
+assert.ok(tileRows.slice(1).every((v,i)=>Math.abs(v-tileRows[i]-118)<.01),'Real 115+3-mm vertical tile pitch not represented in 3D');
 for(const side of ['entrance','window','shaft_long']){
  const e=r.elevations.find(q=>q.geometry.room_id===2&&q.geometry.side===side).geometry;
  const [a,b]=side==='entrance'?[floorRing[1],floorRing[3]]:side==='shaft_long'?[floorRing[6],floorRing[7]]:[floorRing[8],floorRing[0]],len=Math.hypot(b[0]-a[0],b[1]-a[1]),op=e.opening;
