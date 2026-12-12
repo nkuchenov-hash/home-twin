@@ -1461,5 +1461,28 @@ function compile(D,g){
  compileExteriorSections(D,g);
  return {data:D,revision:D.working,point,skipObjects,dropTriangle};
 }
-window.HomeTwinWorking={correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
+
+// Closed, smooth rounded upholstery with continuous analytic normals.
+// Tessellation is a geometric detail, never a fabric grid or wireframe.
+function smoothUpholsteryVertices(q,color){
+ const h=q.slice(3,6).map(v=>v/2),c=q.slice(0,3).map((v,i)=>v+h[i]),meta=q[7]||{};
+ const r=Math.max(.1,Math.min(meta.radius_mm||25,...h.map(v=>v*.96))),core=h.map(v=>v-r);
+ const samples=h.map(v=>[-v,-v+r*.2,-v+r*.4,-v+r*.6,-v+r*.8,-v+r,v-r,v-r*.8,v-r*.6,v-r*.4,v-r*.2,v]);
+ const a=meta.bottom_inset_start||0,b=meta.bottom_inset_end||0,out=[];
+ const make=(axis,sign,u,v)=>{const p=[0,0,0];p[axis]=sign*h[axis];p[(axis+1)%3]=u;p[(axis+2)%3]=v;
+  const inner=p.map((t,i)=>clamp(t,-core[i],core[i])),delta=p.map((t,i)=>t-inner[i]),len=Math.hypot(...delta),n=delta.map(t=>t/len);
+  const pos=inner.map((t,i)=>t+r*n[i]+c[i]);
+  if(a||b){const t=clamp((pos[2]-q[2])/q[5],0,1),f=(pos[0]-q[0])/q[3],k=1-(a+b)*(1-t);pos[0]=q[0]+q[3]*(a*(1-t)+f*k);n[0]/=k;n[2]-=n[0]*q[3]*((a+b)*f-a)/q[5];}
+  const nl=Math.hypot(...n);return [...pos,...n.map(t=>t/nl),color];
+ };
+ for(let axis=0;axis<3;axis++)for(const sign of [-1,1]){
+  const U=samples[(axis+1)%3],V=samples[(axis+2)%3];
+  for(let i=0;i<U.length-1;i++)for(let j=0;j<V.length-1;j++){
+   const A=make(axis,sign,U[i],V[j]),B=make(axis,sign,U[i+1],V[j]),C=make(axis,sign,U[i+1],V[j+1]),D=make(axis,sign,U[i],V[j+1]);
+   out.push(...(sign>0?[A,B,C,A,C,D]:[A,C,B,A,D,C]));
+  }
+ }
+ return out;
+}
+window.HomeTwinWorking={smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
 })();

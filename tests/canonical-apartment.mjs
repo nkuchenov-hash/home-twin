@@ -169,6 +169,19 @@ assert.equal(ow.end.sill_thickness_status,'owner_accepted_working');
 assert.equal(ow.side.sill.thickness_status,'owner_accepted_working');
 assert.equal(ow.unresolved.sill_thickness,false);
 const photoOffice=r.photo_objects.filter(o=>Number(o.room)===office.id);
+const officeSofa=photoOffice.find(o=>o.id===1008);
+assert.ok(officeSofa&&officeSofa.parts.length===13,'Office sofa must remain one canonical furniture object');
+assert.deepEqual(officeSofa.actual_dimensions_mm,[1030,2200,1020],'Office sofa measured dimensions changed');
+assert.equal(officeSofa.upholstery_material.pattern,'none','Office sofa must be plain fabric');
+assert.equal(officeSofa.parts.filter(p=>p[7]?.shape==='smooth_upholstery').length,9,'Missing smooth upholstered surfaces');
+for(const p of officeSofa.parts.filter(p=>p[7]?.shape==='smooth_upholstery')){
+ const verts=engine.smoothUpholsteryVertices(p,[84,129,140,255]);
+ assert.ok(verts.length>1000&&verts.length%3===0,'Smooth upholstery mesh must be triangulated');
+ assert.ok(verts.every(v=>v.slice(0,6).every(Number.isFinite)&&Math.abs(Math.hypot(...v.slice(3,6))-1)<1e-8),'Invalid smooth upholstery normals');
+ for(let j=0;j<3;j++)assert.ok(verts.every(v=>v[j]>=p[j]-1e-6&&v[j]<=p[j]+p[j+3]+1e-6),'Upholstery mesh exceeds canonical bounds');
+}
+assert.ok(read('office-update-loader.js').includes('window.HomeTwinWorking.smoothUpholsteryVertices(q,rgb(q[6]))'),'Shared 3D renderer bypasses smooth sofa surfaces');
+
 assert.equal(photoOffice.length,17,'Missing office photo objects');
 // Architectural plans are not interior decoration inventories. Retain the objects in 3D.
 const planRoles=new Set(['furniture','fixed_equipment','visual_only']);
