@@ -536,6 +536,34 @@ function signature() {
  assert.equal(living.geometry.actual_ceiling_height_mm,null,'Archive ceiling is not a measured height');
 }
 
+
+// Kitchen archive audit: preserve source evidence and do not claim a field survey.
+if(r.kitchen_geometry_audit){
+ const k=r.kitchen_geometry_audit, room=r.rooms.find(x=>x.id===k.room_id);
+ const f=r.floors.find(x=>x.id===k.source_floor_id);
+ assert.equal(room.geometry.floor_id,f.id);
+ assert.ok(Math.abs(polygonArea(f.rings[0])/1e6-k.clear_floor_area_m2)<.001);
+ const bounds=poly=>[0,1].map(n=>[Math.min(...poly.map(p=>p[n])),Math.max(...poly.map(p=>p[n]))]);
+ const extent=bounds(f.rings[0]).map(b=>b[1]-b[0]);
+ assert.deepEqual(extent,k.clear_floor_extents_mm);
+ const items=k.archive_cabinet_source_ids.map(id=>r.inventory.items.find(x=>x.source==='archive'&&x.source_id===id));
+ assert.ok(items.every(x=>x&&x.room_id===k.room_id),'Kitchen audit contains foreign/missing inventory');
+ const overlaps=[];
+ for(let i=0;i<items.length;i++)for(let n=i+1;n<items.length;n++){
+  const a=items[i],b=items[n],A=a.geometry_bounds_mm,B=b.geometry_bounds_mm;
+  const v=[0,1,2].map(d=>Math.min(A[1][d],B[1][d])-Math.max(A[0][d],B[0][d]));
+  if(v.every(q=>q>0))overlaps.push({source_ids:[a.source_id,b.source_id],overlap_mm:v.map(q=>Math.round(q*1000)/1000),status:'bounding_box_candidate_not_mesh_collision'});
+ }
+ assert.deepEqual(overlaps,k.archive_cabinet_aabb_overlap_candidates,'Kitchen archive module overlap audit is stale');
+ const sections=k.archive_window.source_section_ids.map(id=>r.windows.find(x=>x.id===id));
+ assert.ok(sections.every(Boolean));
+ const w=sections.map(x=>bounds(x.rings[0])).sort((a,b)=>a[1][0]-b[1][0]);
+ assert.deepEqual(w[0][0],w[1][0],'Kitchen window sections no longer share a horizontal span');
+ assert.equal(w[0][0][1]-w[0][0][0],k.archive_window.shared_span_mm);
+ assert.equal(w[1][1][0]-w[0][1][1],k.archive_window.section_joint_residual_mm);
+ assert.deepEqual(sections.map(x=>x.depth),k.archive_window.section_depths_mm);
+}
+
 const once=signature();
 engine.openDatabase(result,db);
 assert.equal(signature(),once,'Duplicate geometry generated on reload');
