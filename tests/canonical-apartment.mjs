@@ -315,6 +315,18 @@ assert.ok(r.photo_objects.find(q=>q.id===1021).parts.some(q=>q[7]?.shape==='tube
 assert.ok(r.photo_objects.find(q=>q.id===1023).parts.length>=10);
 assert.ok(r.photo_objects.find(q=>q.id===1026).parts.length>=8);
 assert.ok(r.architecture.some(q=>q.id.startsWith('bathroom-photo-floor-')));
+const bathroomFinish=r.architecture.filter(q=>q.id.startsWith('bathroom-photo-floor-'));
+const visibleFloor=r.architecture.find(q=>q.id==='floor-room-2');
+assert.ok(visibleFloor?.triangles.length,'Missing canonical bathroom floor surface');
+const polygonInside=(point,ring)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>point[1])!==(b[1]>point[1])&&point[0]<(b[0]-a[0])*(point[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
+let bathroomFinishArea=0;
+for(const surface of bathroomFinish)for(const triangle of surface.triangles){
+ const mid=triangle[0].map((_,i)=>triangle.reduce((sum,p)=>sum+p[i],0)/3);
+ assert.ok(polygonInside(mid,floorRing),'Bathroom floor finishing escaped the canonical floor contour');
+ bathroomFinishArea+=Math.abs(orient(...triangle.map(p=>p.slice(0,2))))/2;
+}
+const bathroomArea=polygonArea(floorRing);
+assert.ok(bathroomFinishArea>bathroomArea*.94&&bathroomFinishArea<=bathroomArea+.1,'Bathroom flooring leaves gaps or overlaps the single physical floor');
 const shaft=r.bathroom_shaft_survey;
 const hatchOpening=bath.geometry.openings.find(q=>q.kind==='service_hatch');
 assert.ok(hatchOpening&&hatchOpening.side==='shaft_long','Service hatch absent from canonical opening register');
@@ -332,6 +344,11 @@ for(const tri of hatchFront.triangles){const mid=tri[0].map((_,i)=>tri.reduce((z
 assert.equal(shaft.depth_mm,165);
 assert.deepEqual(shaft.width_range_mm,[503,504]);
 assert.equal(shaft.working_width_mm,503.5);
+const shaftGrid=r.wall_finishes.find(q=>q.side==='shaft_long');
+assert.equal(shaftGrid.horizontal_grid_start_mm,-45.5,'Photo-estimated tile origin was discarded');
+const shaftTiles=r.architecture.find(q=>q.id==='bathroom-photo-finish-shaft_long-tile');
+const tileU=shaftTiles.triangles.flat().map(p=>floorRing[6][1]-p[1]);
+assert.ok(tileU.some(u=>Math.abs(u-(shaftGrid.horizontal_grid_start_mm+shaftGrid.grout_mm/2+shaftGrid.tile_width_mm))<.1),'Shaft tile seam no longer follows the canonical grid anchor');
 if(shaft.hatch_position_mm?.horizontal_photo_estimate){const hp=shaft.hatch_position_mm;assert.equal(hp.offset_from_outer_corner_mm,45);assert.ok(Math.abs(hp.horizontal_start_world_y_mm-floorRing[7][1]-45)<.01);assert.ok(Math.abs(hp.offset_from_outer_corner_mm+shaft.hatch_dimensions_mm.width+hp.offset_from_inner_corner_mm-shaft.working_width_mm)<.01);assert.equal(hp.horizontal_photo_estimate.actual_offset_mm,null);}
 const photoArchive=r.bathroom_photo_review.persistent_archive;
 if(photoArchive?.unique_sha256_count){assert.equal(photoArchive.files.length,12);assert.equal(new Set(photoArchive.files.map(f=>f.sha256)).size,12);const known=new Set(photoArchive.files.map(f=>f.id));for(const q of r.photo_objects.filter(q=>q.room===2))assert.ok((q.persistent_photo_refs||[]).every(x=>known.has(x)));}
