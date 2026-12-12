@@ -956,6 +956,37 @@ function completeOfficePhotoFinish(db,room,finish){
  }
 }
 
+/* Photo-observed radiator branches. The known main risers and owner-measured
+ * panel envelope remain independent of the estimated branch routing. */
+function completeOfficeRadiatorConnections(db,room){
+ const r=db.records,w=room.working,s=db.survey.photo_surveys?.find(q=>q.room_id===room.id)?.radiator_detail_survey;
+ const prefix='office-radiator-connection-';r.architecture=r.architecture.filter(q=>!q.id.startsWith(prefix));
+ if(!s)return;
+ const [x0,y0,z0]=w.anchor,far=y0+w.length_mm;
+ const append=(name,pts,source)=>{
+  const tris=[],radius=s.working_connection_diameter_mm/2,N=12;
+  for(let k=1;k<pts.length;k++){
+   const a=pts[k-1],b=pts[k],v=b.map((p,j)=>p-a[j]),len=Math.hypot(...v);if(len<.1)continue;
+   const d=v.map(p=>p/len),ref=Math.abs(d[2])>.9?[1,0,0]:[0,0,1];
+   const cross=(u,v)=>[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+   const u0=cross(d,ref),ul=Math.hypot(...u0),u=u0.map(x=>x/ul),n=cross(d,u);
+   const p=(base,i)=>base.map((v,j)=>v+radius*(u[j]*Math.cos(i*2*Math.PI/N)+n[j]*Math.sin(i*2*Math.PI/N)));
+   for(let i=0;i<N;i++){const A=p(a,i),B=p(a,i+1),C=p(b,i+1),D=p(b,i);tris.push([A,B,C],[A,C,D]);}
+  }
+  r.architecture.push({id:prefix+name,kind:'pipe',room_id:room.id,color:[227,226,218,255],source_status:'photo_observed_route_estimated',field_verified:false,render_only:true,source_refs:[source],triangles:tris});
+ };
+ const right=r.photo_objects.find(q=>q.id===1012),left=r.photo_objects.find(q=>q.id===14024);
+ if(!right||!left)return;
+ const [ra,rb]=right.preview_bounds,[la,lb]=left.preview_bounds;
+ const rx=rb[0],ry=far-right.working_wall_clearance_mm-right.working_depth_mm/2,rz=[ra[2]+35,rb[2]-35];
+ const [p0,p1]=w.pipes.axis_x_mm,py=w.pipes.axis_y_mm;
+ append('right-upper',[[rx,ry,rz[1]],[p0-35,ry,rz[1]],[p0,py,rz[1]]],s.source_refs[0]);
+ append('right-lower',[[rx,ry,rz[0]],[p1-35,ry,rz[0]],[p1,py,rz[0]]],s.source_refs[0]);
+ const ly=lb[1],lx=x0+left.working_wall_clearance_mm+left.working_depth_mm/2,lz=[la[2]+35,lb[2]-35],sy=y0+s.working_side_riser_axis_y_mm,sx=x0+s.working_side_riser_wall_offset_mm;
+ append('left-upper',[[lx,ly,lz[1]],[lx,sy-45,lz[1]],[sx,sy,lz[1]+35],[sx,sy,z0+w.height_mm]],s.source_refs[1]);
+ append('left-lower',[[lx,ly,lz[0]],[lx,sy-45,lz[0]],[sx,sy,lz[0]-25],[sx,sy,z0]],s.source_refs[1]);
+}
+
 function completeOfficeDetails(db){
  const r=db.records,room=r.rooms.find(q=>q.id===db.survey.room_id),g=room?.measurement,w=room?.working;
  if(!g?.entrance||!w?.door||!w.end||!w.side||!w.anchor)return;
@@ -1089,6 +1120,7 @@ function completeOfficeDetails(db){
  completeOfficeCeiling(db,room);
  completeOfficeExterior(db,room);
  completeOfficePhotoFinish(db,room,finish);
+ completeOfficeRadiatorConnections(db,room);
  // Derive an office inventory with independent confidence status and bounds checks.
  w.inventory=[...r.objects.filter(o=>{const c=o.min.map((p,j)=>(p+o.max[j])/2);return c[0]>=x0&&c[0]<=x0+w.near_width_mm&&c[1]>=near&&c[1]<=far;}).map(o=>({id:o.id,name:o.name,bounds:[o.min,o.max],status:o.current_model===false?'superseded_photo':'archive_unverified'})),...r.photo_objects.filter(o=>Number(o.room)===room.id).map(o=>({id:o.id,name:o.name,bounds:o.preview_bounds,status:'visual_estimate'}))];
 }

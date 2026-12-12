@@ -155,7 +155,7 @@ assert.equal(r.architecture.filter(a=>a.id.startsWith('office-envelope-')).lengt
 assert.equal(ow.dimension_audit.conflicts.length,0,'Office survey-geometry conflict');
 assert.ok(ow.dimension_audit.records>=48,'Incomplete office dimensions');
 const photoOffice=r.photo_objects.filter(o=>Number(o.room)===office.id);
-assert.equal(photoOffice.length,16,'Missing office photo objects');
+assert.equal(photoOffice.length,17,'Missing office photo objects');
 // Architectural plans are not interior decoration inventories. Retain the objects in 3D.
 const planRoles=new Set(['furniture','fixed_equipment','visual_only']);
 assert.ok(r.photo_objects.every(o=>planRoles.has(o.plan_role)),'Photo object lacks canonical drawing visibility');
@@ -167,7 +167,18 @@ for(const name of visualOnlyNames){
 }
 assert.ok(photoOffice.some(x=>x.name==='Сине-зелёный диван'&&x.plan_role==='furniture'),'Sofa vanished from drawing');
 assert.ok(photoOffice.some(x=>x.name==='Рабочий стол'&&x.plan_role==='furniture'),'Desk vanished from drawing');
-assert.equal(photoOffice.reduce((sum,o)=>sum+o.parts.length,0),226,'Office photographed components missing');
+assert.equal(photoOffice.reduce((sum,o)=>sum+o.parts.length,0),270,'Office photographed components missing');
+for(const [id,dims,actual,side] of [[1012,[800,105,500],[800,null,500],'far'],[14024,[105,400,500],[null,400,500],'left']]){
+ const o=photoOffice.find(q=>q.id===id);
+ assert.equal(o.plan_role,'fixed_equipment');
+ assert.deepEqual(o.actual_dimensions_mm,actual);
+ assert.deepEqual(o.preview_bounds[1].map((v,i)=>Math.round(v-o.preview_bounds[0][i])),dims);
+ assert.ok(r.elevations.some(e=>e.geometry?.room_id===4&&e.geometry.side===side&&e.geometry.object_details.some(q=>q.id===id)),'Radiator absent from elevation');
+ const item=r.inventory.items.find(q=>q.id==='photo-'+id);
+ assert.deepEqual(item.actual_dimensions_mm,actual,'Radiator owner measurements lost');
+ assert.equal(o.actual_depth_mm,null,'Unmeasured radiator depth must not be certified');
+}
+assert.equal(r.architecture.filter(q=>q.id.startsWith('office-radiator-connection-')&&q.field_verified===false).length,4,'Radiator visual branch routing');
 assert.ok(photoOffice.every(o=>o.plan_rings?.length&&o.plan_rings.every(r=>r.length>=3&&r.flat().every(Number.isFinite))),'Invalid office furniture plan');
 const sillPlants=photoOffice.find(o=>o.name==='Растения на подоконнике');
 assert.equal(sillPlants?.plan_rings.length,5,'Plants lost curved plan footprints');
