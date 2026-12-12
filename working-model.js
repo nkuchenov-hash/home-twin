@@ -464,7 +464,18 @@ function completeBathroomDetails(db){
   let op=null;if(s.opening){const o=s.opening,t=[at(p[o.a]),at(p[o.b])].sort((a,b)=>a-b);op={kind:o.kind,start_mm:Math.max(0,t[0]),end_mm:Math.min(len,t[1]),bottom_mm:o.lo,top_mm:o.hi,source_status:status};add('wall',0,op.start_mm,0,H);add('wall',op.end_mm,len,0,H);add('wall',op.start_mm,op.end_mm,0,o.lo);add('wall',op.start_mm,op.end_mm,o.hi,H);add(o.kind==='window'?'glass':'door',op.start_mm,op.end_mm,o.lo,o.hi);}
   else if(s.side==='shaft_long'&&r.bathroom_shaft_survey?.hatch_recess_geometry){
    const hp=r.bathroom_shaft_survey.hatch_position_mm,hm=r.bathroom_shaft_survey.hatch_dimensions_mm,lo=a[1]-hp.horizontal_start_world_y_mm-hm.width,hi=lo+hm.width,bot=hp.bottom_above_floor_mm,top=hp.top_above_floor_mm;
-   if(lo>0&&hi<len&&bot>0&&top<H){add('wall',0,lo,0,H);add('wall',hi,len,0,H);add('wall',lo,hi,0,bot);add('wall',lo,hi,top,H);}else add('wall',0,len,0,H);
+   if(lo>0&&hi<len&&bot>0&&top<H){
+     // This is the very same physical opening as the recess cut in the 3D
+     // shaft surface: its owner-measured size and photo-estimated horizontal
+     // location are derived from the canonical shaft survey.
+     op={kind:'service_hatch',start_mm:lo,end_mm:hi,bottom_mm:bot,top_mm:top,
+      source_status:'owner_measured_size_photo_estimated_position',field_verified:false,
+      horizontal_uncertainty_mm:hp.horizontal_photo_estimate?.uncertainty_mm??null,
+      actual_recess_depth_mm:r.bathroom_shaft_survey.hatch_recess_geometry.actual_depth_mm};
+     add('wall',0,lo,0,H);add('wall',hi,len,0,H);
+     add('wall',lo,hi,0,bot);add('wall',lo,hi,top,H);
+     add('service_hatch',lo,hi,bot,top);
+    }else add('wall',0,len,0,H);
   }else add('wall',0,len,0,H);
   const object_details=[];
   const ids=s.side==='vanity_back'?[1015,1016,1018]:s.side==='vanity_right'?[1017,1015]:[];
@@ -472,7 +483,8 @@ function completeBathroomDetails(db){
   if(s.side==='bath'){const tub=r.objects.find(q=>q.id===1);if(tub?.min&&tub?.max){const q={id:tub.id,name:tub.name,parts:[[...tub.min,...tub.max.map((v,j)=>v-tub.min[j]),'#fff']]};object_details.push(...makeProjection(q,a,u,len));}}
   const measuredShaft=s.side==='shaft_long'||s.side==='shaft_return';
   const measurements=[['Длина стены',Math.round(len*10)/10,measuredShaft?(s.side==='shaft_long'?'обмер 503–504 мм':'обмер'):'расчёт'],['Высота по архиву',Math.round(H*10)/10,'не уточнено']];
-  if(op)measurements.push(['Ширина проёма',Math.round((op.end_mm-op.start_mm)*10)/10,'SKP'],['Высота проёма',Math.round((op.top_mm-op.bottom_mm)*10)/10,'SKP'],['Высота низа проёма',Math.round(op.bottom_mm*10)/10,'SKP']);
+  if(op){const source=op.kind==='service_hatch'?'обмер владельца; положение по фото':'SKP';
+    measurements.push(['Ширина проёма',Math.round((op.end_mm-op.start_mm)*10)/10,source],['Высота проёма',Math.round((op.top_mm-op.bottom_mm)*10)/10,source],['Высота низа проёма',Math.round(op.bottom_mm*10)/10,op.kind==='service_hatch'?'расчёт по обмеру столешницы':'SKP']);}
   r.elevations.push({id,geometry:{room_id:2,side:s.side,name:s.name,faces:s.faces,rings:details.map(d=>[d.ring]),details,object_details,width:len,height:H,opening:op,source_status:status},measurements});
   for(const face of s.faces)map[String(face)]=id;
   r.measurements.push({id:-98100-i,room_id:2,a:[...a,z0],b:[...b,z0],length_mm:len,label:s.name,source_status:measuredShaft?'measured':status,observed_mm:measuredShaft?len:null,offset_mm:330});
