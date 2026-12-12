@@ -305,6 +305,10 @@ const shaft=r.bathroom_shaft_survey;
 assert.equal(shaft.depth_mm,165);
 assert.deepEqual(shaft.width_range_mm,[503,504]);
 assert.equal(shaft.working_width_mm,503.5);
+if(shaft.hatch_position_mm?.horizontal_photo_estimate){const hp=shaft.hatch_position_mm;assert.equal(hp.offset_from_outer_corner_mm,45);assert.ok(Math.abs(hp.horizontal_start_world_y_mm-floorRing[7][1]-45)<.01);assert.ok(Math.abs(hp.offset_from_outer_corner_mm+shaft.hatch_dimensions_mm.width+hp.offset_from_inner_corner_mm-shaft.working_width_mm)<.01);assert.equal(hp.horizontal_photo_estimate.actual_offset_mm,null);}
+const photoArchive=r.bathroom_photo_review.persistent_archive;
+if(photoArchive?.unique_sha256_count){assert.equal(photoArchive.files.length,12);assert.equal(new Set(photoArchive.files.map(f=>f.sha256)).size,12);const known=new Set(photoArchive.files.map(f=>f.id));for(const q of r.photo_objects.filter(q=>q.room===2))assert.ok((q.persistent_photo_refs||[]).every(x=>known.has(x)));}
+
 if(shaft.lower_box_geometry){const o=r.photo_objects.find(q=>q.id===1031),b=o.preview_bounds;assert.deepEqual(b[1].map((v,i)=>Math.round(v-b[0][i])),[600,324,245]);assert.equal(o.parts.length,3);}
 if(shaft.hatch_recess_geometry){const o=r.photo_objects.find(q=>q.id===1032);assert.equal(shaft.hatch_position_mm.top_above_floor_mm,995);assert.equal(shaft.hatch_position_mm.bottom_above_floor_mm,690);assert.ok(r.architecture.some(q=>q.id==='bathroom-hatch-recess'));const e=r.elevations.find(q=>q.id==='bathroom-elevation-shaft_long').geometry;assert.equal(e.details.filter(q=>q.kind==='wall').length,4);assert.ok(o.parts[0][0]<floorRing[6][0]);}
 
