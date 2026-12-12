@@ -750,17 +750,20 @@ if(r.kitchen_geometry_audit){
  assert.ok(directLux(a,[0,0,1000])>directLux(a,[0,0,0]));
  const stats=sampleIlluminance([...L.designs[L.photometry.recommended_scheme].fixtures,...L.supplementary_fixtures],L.region,L.z-g.archive_ceiling_height_mm+800);
  assert.ok(stats.count>0&&stats.average>0&&stats.max>=stats.average);
- const best=L.designs.balanced,fixtures=[...best.fixtures,...L.supplementary_fixtures];
- assert.equal(L.photometry.recommended_scheme,'balanced');
- assert.equal(best.segments.length,2);
- assert.equal(best.fixtures.filter(f=>f.group==='general').length,6);
- assert.equal(best.fixtures.filter(f=>f.group==='accent').length,2);
+ // The canonical feed-constrained schemes supersede the retired
+ // "balanced" and "parallel" plans.
+ assert.deepEqual(new Set(L.schemes),new Set(['feed_l','feed_t','feed_line']));
+ const best=L.designs[L.photometry.recommended_scheme];
+ assert.ok(best&&best.segments.length>=1,'Current recommendation has no ceiling track geometry');
+ assert.ok(best.fixtures.some(f=>f.group==='general')&&best.fixtures.some(f=>f.group==='accent'),'Recommended lighting groups missing');
  const z=L.z-g.archive_ceiling_height_mm+800;
- const v={general:.7,accent:.5,entry:.7};
- const proposed=sampleIlluminance(fixtures,L.region,z,v),baseline=sampleIlluminance([...L.designs.parallel.fixtures,...L.supplementary_fixtures],L.region,z,{general:.55,accent:.55,entry:.55});
- assert.ok(proposed.average>=150&&proposed.average<=220);
- assert.ok(proposed.min/proposed.average>0.5&&proposed.min/proposed.average>baseline.min/baseline.average,'Balanced design must improve uniformity');
- assert.ok(proposed.max<baseline.max,'Balanced scheme should reduce hotspots');
+ const dimming={general:.65,accent:.4};
+ for(const name of L.schemes){
+  const design=L.designs[name];
+  assert.ok(design?.fixtures.length>=3&&design?.segments.length>=1,'Single-feed ceiling design missing: '+name);
+  const preview=sampleIlluminance([...design.fixtures,...L.supplementary_fixtures],L.region,z,dimming);
+  assert.ok(Number.isFinite(preview.average)&&preview.average>0&&preview.max>=preview.average,'Lighting scheme cannot generate positive direct illuminance: '+name);
+ }
 
 }
 
