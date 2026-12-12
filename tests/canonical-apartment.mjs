@@ -592,8 +592,8 @@ function signature() {
  assert.ok(result.photo_layer.objects.includes(sofa),'3D preview did not use canonical sofa record');
  const sofaInventory=r.inventory.items.find(x=>x.id==='photo-15006');
  assert.ok(sofaInventory&&sofaInventory.source_id===sofa.id,'One canonical furniture inventory must include sofa');
- const f=r.floors.find(q=>q.id===living.geometry.floor_id);
- assert.ok([sa[0],sb[0]].every(x=>[sa[1],sb[1]].every(y=>(()=>{const ring=f.rings[0];let inside=false;for(let i=0,k=ring.length-1;i<ring.length;k=i++){const a=ring[i],b=ring[k];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])inside=!inside;}return inside})())),'Sofa footprint is not fully within living polygon');
+ const sofaFloor=r.floors.find(q=>q.id===living.geometry.floor_id);
+ assert.ok([sa[0],sb[0]].every(x=>[sa[1],sb[1]].every(y=>(()=>{const ring=sofaFloor.rings[0];let inside=false;for(let i=0,k=ring.length-1;i<ring.length;k=i++){const a=ring[i],b=ring[k];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])inside=!inside;}return inside})())),'Sofa footprint is not fully within living polygon');
  const rad=livingObjects.find(q=>q.id===15005);
  assert.equal(rad.actual_dimensions_mm,null);assert.equal(rad.actual_coordinates_mm,null);assert.equal(rad.plan_role,'fixed_equipment');
  assert.equal(living.geometry.actual_ceiling_height_mm,null,'Archive ceiling is not a measured height');
