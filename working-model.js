@@ -1496,7 +1496,7 @@ function compile(D,g){
 function smoothUpholsteryVertices(q,color){
  const h=q.slice(3,6).map(v=>v/2),c=q.slice(0,3).map((v,i)=>v+h[i]),meta=q[7]||{};
  const r=Math.max(.1,Math.min(meta.radius_mm||25,...h.map(v=>v*.96))),core=h.map(v=>v-r);
- const samples=h.map(v=>[-v,-v+r*.2,-v+r*.4,-v+r*.6,-v+r*.8,-v+r,v-r,v-r*.8,v-r*.6,v-r*.4,v-r*.2,v]);
+ const samples=h.map(v=>[-v,-v+r*.2,-v+r*.4,-v+r*.6,-v+r*.8,-v+r,...(meta.pillow_softness?Array.from({length:15},(_,i)=>-v+r+(2*v-2*r)*(i+1)/16):[]),v-r,v-r*.8,v-r*.6,v-r*.4,v-r*.2,v]);
  const a=meta.bottom_inset_start||0,b=meta.bottom_inset_end||0,out=[];
  const make=(axis,sign,u,v)=>{const p=[0,0,0];p[axis]=sign*h[axis];p[(axis+1)%3]=u;p[(axis+2)%3]=v;
   const inner=p.map((t,i)=>clamp(t,-core[i],core[i])),delta=p.map((t,i)=>t-inner[i]),len=Math.hypot(...delta),n=delta.map(t=>t/len);
