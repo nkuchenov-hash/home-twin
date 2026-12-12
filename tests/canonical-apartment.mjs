@@ -652,6 +652,8 @@ assert.ok(loader.includes("Петли слева из кабинета (спра
 
 assert.ok(loader.includes("!['furniture','fixed_equipment'].includes(o.plan_role)"),'Shared 2D plan does not filter decorative objects');
 assert.ok(loader.includes("(wg.object_details||[]).filter(d=>P.objects.some"),'Wall elevations do not filter decorative objects');
+assert.ok(loader.includes("o.status==='planned_not_delivered'"),'Planned sofa lacks explicit source status on shared 2D plan');
+assert.ok(loader.includes("d.width+' × '+d.depth"),'Sofa nominal dimensions missing from common object properties');
 assert.ok(loader.includes("for(const o of ph.objects){const verts=o.parts"),'3D objects are unexpectedly filtered');
 assert.ok(loader.includes("new URL('apartment-db.json'"),'Site not using current canonical apartment database');
 assert.ok(loader.includes('type="checkbox" checked> Размеры</label><select id="dimlevel"'),'Engineering dimensions are hidden on first open');
