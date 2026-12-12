@@ -566,7 +566,23 @@ function signature() {
 
  assert.ok(doorDetail.element_ids.every(id=>result.working.surfaces.some(s=>s.entity_id===id)),'Living entrance absent from shared 3D');
  const livingObjects=r.photo_objects.filter(q=>q.room===5);
- assert.deepEqual(new Set(livingObjects.map(q=>q.id)),new Set([15001,15005]),'Living room must remain empty except curtains and fixed radiator');
+ assert.deepEqual(new Set(livingObjects.map(q=>q.id)),new Set([15001,15005,15006]),'Living room must contain only curtains, provisional radiator, and the planned sofa');
+ const sofa=livingObjects.find(q=>q.id===15006);
+ assert.ok(sofa&&sofa.status==='planned_not_delivered'&&sofa.plan_role==='furniture','Future sofa must be identifiable as planned');
+ assert.deepEqual(sofa.product_nominal_dimensions_mm,{width:2400,depth:1210,height:null},'Approved sofa footprint lost');
+ assert.equal(sofa.actual_dimensions_mm,null);assert.equal(sofa.actual_coordinates_mm,null);
+ assert.equal(sofa.placement_status,'provisional_not_approved');
+ assert.ok(sofa.parts.length>=20&&sofa.parts.length===sofa.part_roles.length,'Detailed sofa cushions, arms, seams and feet missing');
+ const [sa,sb]=sofa.preview_bounds;
+ near(sb[0]-sa[0],1210,'Sofa depth');near(sb[1]-sa[1],2400,'Sofa width');
+ assert.ok(sa[1]>=10362.246255&&sb[1]<=living.geometry.bounds[3]&&sb[0]<=living.geometry.bounds[2],'Planned sofa extends outside living area');
+ assert.ok(sb[2]<living.geometry.ceiling_plane_z_mm,'Planned sofa extends above ceiling');
+ assert.ok(sofa.parts.every(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0)),'Sofa contains invalid geometry');
+ assert.ok(result.photo_layer.objects.includes(sofa),'3D preview did not use canonical sofa record');
+ const sofaInventory=r.inventory.items.find(x=>x.id==='photo-15006');
+ assert.ok(sofaInventory&&sofaInventory.source_id===sofa.id,'One canonical furniture inventory must include sofa');
+ const f=r.floors.find(q=>q.id===living.geometry.floor_id);
+ assert.ok([sa[0],sb[0]].every(x=>[sa[1],sb[1]].every(y=>(()=>{const ring=f.rings[0];let inside=false;for(let i=0,k=ring.length-1;i<ring.length;k=i++){const a=ring[i],b=ring[k];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])inside=!inside;}return inside})())),'Sofa footprint is not fully within living polygon');
  const rad=livingObjects.find(q=>q.id===15005);
  assert.equal(rad.actual_dimensions_mm,null);assert.equal(rad.actual_coordinates_mm,null);assert.equal(rad.plan_role,'fixed_equipment');
  assert.equal(living.geometry.actual_ceiling_height_mm,null,'Archive ceiling is not a measured height');
