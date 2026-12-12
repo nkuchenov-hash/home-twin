@@ -581,6 +581,31 @@ function completeBathroomDetails(db){
 
  room.geometry.ceiling={height_mm:H,world_z_mm:z0+H,area_m2:area(outline)/1e6,source_status:status,actual_height_mm:room.ceiling_actual_mm??null};
  room.geometry.openings=r.elevations.filter(e=>e.geometry.room_id===2&&e.geometry.opening).map(e=>({...e.geometry.opening,side:e.geometry.side}));
+ // Bathroom door: the direction and hinge side are an owner-confirmed
+ // observation; the width and jamb coordinates are archived geometry.
+ // The 90° arc is schematic, not a measured maximum opening angle.
+ const bathDoor=r.objects.find(q=>q.id===63),confirmed=bathDoor?.opening_observation;
+ const swingId='bathroom-door-63';
+ r.plan_features=r.plan_features.filter(q=>q.entity_id!==swingId);
+ const doorOpening=room.geometry.openings.find(q=>q.side==='entrance'&&q.kind==='door');
+ if(doorOpening&&confirmed?.source==='owner_confirmed'&&
+    confirmed.direction==='outward_to_corridor'&&
+    confirmed.hinge_side_from_bathroom==='left'&&
+    confirmed.viewpoint==='bathroom_facing_corridor'){
+  const hinge=p[3],free=p[2],width=Math.hypot(hinge[0]-free[0],hinge[1]-free[1]);
+  assert(Math.abs(hinge[0]-free[0])<.1&&hinge[1]>free[1]&&width>600&&width<1000,'bathroom entrance hinge orientation');
+  // Looking out of the bathroom is +X; the viewer's left is +Y.
+  const end=[hinge[0]+width,hinge[1]];
+  doorOpening.swing={source:'owner_confirmed',viewpoint:confirmed.viewpoint,
+   direction:confirmed.direction,hinge_side_from_bathroom:confirmed.hinge_side_from_bathroom,
+   hinge_world_xy_mm:[...hinge],free_edge_closed_world_xy_mm:[...free],
+   schematic_open_end_world_xy_mm:end,schematic_angle_deg:90,
+   actual_open_angle_deg:confirmed.actual_open_angle_deg??null,
+   width_source:'archived_opening_not_measured',status:'direction_confirmed_angle_schematic'};
+  r.plan_features.push({kind:'door_swing',entity_id:swingId,room_id:2,
+   points:[[...hinge],[...free],end],radius_mm:width,sweep:0,
+   status:'owner_confirmed_direction_hinge_schematic_angle'});
+ }
  return true;
 }
 // A room audit is derived, not a second geometry source. Unknown physical
