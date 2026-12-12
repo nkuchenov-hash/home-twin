@@ -154,6 +154,11 @@ assert.equal(r.windows.filter(w=>w.exterior_geometry_status&&[3434905,3437764].i
 assert.equal(r.architecture.filter(a=>a.id.startsWith('office-envelope-')).length,8,'Exterior wall solid missing');
 assert.equal(ow.dimension_audit.conflicts.length,0,'Office survey-geometry conflict');
 assert.ok(ow.dimension_audit.records>=48,'Incomplete office dimensions');
+assert.equal(ow.end.sill_thickness_mm,20);
+assert.equal(ow.side.sill.thickness_mm,20);
+assert.equal(ow.end.sill_thickness_status,'owner_accepted_working');
+assert.equal(ow.side.sill.thickness_status,'owner_accepted_working');
+assert.equal(ow.unresolved.sill_thickness,false);
 const photoOffice=r.photo_objects.filter(o=>Number(o.room)===office.id);
 assert.equal(photoOffice.length,17,'Missing office photo objects');
 // Architectural plans are not interior decoration inventories. Retain the objects in 3D.
