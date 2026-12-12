@@ -691,6 +691,18 @@ if(r.kitchen_geometry_audit){
  assert.ok(directLux(a,[0,0,1000])>directLux(a,[0,0,0]));
  const stats=sampleIlluminance([...L.designs[L.photometry.recommended_scheme].fixtures,...L.supplementary_fixtures],L.region,L.z-g.archive_ceiling_height_mm+800);
  assert.ok(stats.count>0&&stats.average>0&&stats.max>=stats.average);
+ const best=L.designs.balanced,fixtures=[...best.fixtures,...L.supplementary_fixtures];
+ assert.equal(L.photometry.recommended_scheme,'balanced');
+ assert.equal(best.segments.length,2);
+ assert.equal(best.fixtures.filter(f=>f.group==='general').length,6);
+ assert.equal(best.fixtures.filter(f=>f.group==='accent').length,2);
+ const z=L.z-g.archive_ceiling_height_mm+800;
+ const v={general:.7,accent:.5,entry:.7};
+ const proposed=sampleIlluminance(fixtures,L.region,z,v),baseline=sampleIlluminance([...L.designs.parallel.fixtures,...L.supplementary_fixtures],L.region,z,{general:.55,accent:.55,entry:.55});
+ assert.ok(proposed.average>=150&&proposed.average<=220);
+ assert.ok(proposed.min/proposed.average>0.5&&proposed.min/proposed.average>baseline.min/baseline.average,'Balanced design must improve uniformity');
+ assert.ok(proposed.max<baseline.max,'Balanced scheme should reduce hotspots');
+
 }
 
 const once=signature();
