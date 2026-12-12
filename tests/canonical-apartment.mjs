@@ -505,7 +505,20 @@ function signature() {
  const floorFinishArea=finishSurfaces.reduce((s,x)=>s+meshArea(x),0);
  assert.ok(floorFinishArea<=f.area+1e-6&&floorFinishArea>f.area*.97,'Living wood-effect finish does not match canonical floor footprint');
  const doorDetail=living.geometry.openings.find(x=>x.kind==='door').working_detail;
- assert.ok(doorDetail?.field_verified===false&&doorDetail.actual_hinge_side===null&&doorDetail.actual_opening_direction===null,'Living entrance uncertain details must remain unverified');
+ assert.ok(doorDetail?.field_verified===false&&doorDetail.actual_hinge_side===null&&doorDetail.actual_opening_direction==='inward_living_room','Living entrance owner-confirmed direction must be retained without certifying estimated dimensions');
+ const livingDoor=living.geometry.openings.find(x=>x.kind==='door'),swing=livingDoor.swing;
+ assert.equal(swing.towards,'wardrobe_and_entry_cupboard');
+ assert.equal(swing.hinge_side_from_living_room,'left');
+ assert.equal(swing.actual_angle_deg,null);
+ const arc=r.plan_features.find(q=>q.entity_id==='living-entry'&&q.kind==='door_swing');
+ assert.ok(arc&&arc.points[2][1]>arc.points[0][1]&&arc.points[1][0]<arc.points[0][0],'Living door swing must point inward toward wardrobe-side hinge');
+ near(arc.points[2][1]-arc.points[0][1],arc.radius_mm,'Living door arc radius');
+ const leafParts=r.architecture.filter(q=>q.id.startsWith('living-entry-detail-leaf-')||q.id==='living-entry-detail-glazing');
+ const lp=leafParts.flatMap(q=>q.triangles.flat()),floorZ=living.geometry.ceiling_plane_z_mm-living.geometry.archive_ceiling_height_mm;
+ assert.ok(lp.every(p=>p[0]<wardrobe.geometry.bounds[0]&&p[2]>=floorZ),'Open living door collides with wardrobe or finished floor');
+ near(Math.max(...lp.map(p=>p[1])),arc.points[2][1],'Open leaf endpoint agrees with plan arc');
+ assert.ok(result.working.plan_features.some(q=>q.entity_id==='living-entry'&&q.kind==='door_swing'),'Living door swing not visible on shared drawing');
+
  assert.ok(doorDetail.element_ids.every(id=>result.working.surfaces.some(s=>s.entity_id===id)),'Living entrance absent from shared 3D');
  const livingObjects=r.photo_objects.filter(q=>q.room===5);
  assert.deepEqual(new Set(livingObjects.map(q=>q.id)),new Set([15001,15005]),'Living room must remain empty except curtains and fixed radiator');
