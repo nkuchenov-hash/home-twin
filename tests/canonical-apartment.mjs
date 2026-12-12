@@ -168,7 +168,7 @@ for(const name of visualOnlyNames){
 assert.ok(photoOffice.some(x=>x.name==='Сине-зелёный диван'&&x.plan_role==='furniture'),'Sofa vanished from drawing');
 assert.ok(photoOffice.some(x=>x.name==='Рабочий стол'&&x.plan_role==='furniture'),'Desk vanished from drawing');
 assert.equal(photoOffice.reduce((sum,o)=>sum+o.parts.length,0),270,'Office photographed components missing');
-for(const [id,dims,actual,side] of [[1012,[800,105,500],[800,null,500],'far'],[14024,[105,400,500],[null,400,500],'left']]){
+for(const [id,dims,actual,side] of [[1012,[800,67,500],[800,67,500],'far'],[14024,[67,400,500],[67,400,500],'left']]){
  const o=photoOffice.find(q=>q.id===id);
  assert.equal(o.plan_role,'fixed_equipment');
  assert.deepEqual(o.actual_dimensions_mm,actual);
@@ -176,7 +176,13 @@ for(const [id,dims,actual,side] of [[1012,[800,105,500],[800,null,500],'far'],[1
  assert.ok(r.elevations.some(e=>e.geometry?.room_id===4&&e.geometry.side===side&&e.geometry.object_details.some(q=>q.id===id)),'Radiator absent from elevation');
  const item=r.inventory.items.find(q=>q.id==='photo-'+id);
  assert.deepEqual(item.actual_dimensions_mm,actual,'Radiator owner measurements lost');
- assert.equal(o.actual_depth_mm,null,'Unmeasured radiator depth must not be certified');
+ assert.equal(o.actual_depth_mm,67,'Radiator body depth derived from wall distances');
+ assert.equal(o.actual_wall_clearance_mm,6,'Radiator rear clearance');
+ assert.equal(o.wall_to_front_mm,73,'Radiator wall projection');
+ const [lo,hi]=o.preview_bounds, [ax,ay]=ow.anchor;
+ const wall=ay+ow.length_mm;
+ assert.ok(Math.abs((side==='far'?wall-hi[1]:lo[0]-ax)-6)<.001,'Rear clearance in model');
+ assert.ok(Math.abs((side==='far'?wall-lo[1]:hi[0]-ax)-73)<.001,'Front projection in model');
 }
 assert.equal(r.architecture.filter(q=>q.id.startsWith('office-radiator-connection-')&&q.field_verified===false).length,4,'Radiator visual branch routing');
 assert.ok(photoOffice.every(o=>o.plan_rings?.length&&o.plan_rings.every(r=>r.length>=3&&r.flat().every(Number.isFinite))),'Invalid office furniture plan');
