@@ -371,6 +371,8 @@ assert.equal(photographedSpeaker.plan_role,'visual_only','Speaker must not clutt
 assert.ok(photographedSpeaker.parts.some(q=>q[7]?.shape==='cylinder'),'Speaker lacks cylindrical 3D geometry');
 assert.equal(r.wall_finishes.filter(x=>x.room_id===2).length,8,'Eight photographed wall finishes must be present');
 const tileProfile=r.bathroom_tile_profile;
+assert.equal(tileProfile.render_mode,'single_canonical_tile_grid_without_secondary_bevel_mesh');
+assert.equal(tileProfile.secondary_bevel_mesh_enabled,false);
 assert.ok(tileProfile&&tileProfile.kind==='glazed_ceramic_pillowed_surface','Bathroom glazing lacks a canonical source record');
 assert.deepEqual(tileProfile.measured_tile_dimensions_mm,[180,115]);
 assert.equal(tileProfile.measured_grout_mm,3);
@@ -389,20 +391,25 @@ for(const finish of r.wall_finishes){
  assert.equal(finish.tile_height_mm,115);
  assert.equal(finish.grout_mm,3);
  assert.equal(finish.layout_verified,false,'Tile layout origin is not measured');
- for(const part of ['grout','tile','bevel']){
-  const surface=r.architecture.find(a=>a.id==='bathroom-photo-finish-'+finish.side+'-'+part);
+ for(const part of ['grout','tile']){
+  const surface=r.architecture.find(q=>q.id==='bathroom-photo-finish-'+finish.side+'-'+part);
   assert.ok(surface?.render_only&&surface.triangles.length,'3D tile finish not generated: '+finish.side+' '+part);
   assert.ok(surface.triangles.flat(2).every(Number.isFinite),'Invalid tile finish triangles');
-  assert.equal(surface.field_verified,false,'3D tile surface profile incorrectly marked measured');
+  assert.equal(surface.field_verified,false,'3D finish geometry must not claim owner-measured surface shape');
  }
- const bevel=r.architecture.find(q=>q.id==='bathroom-photo-finish-'+finish.side+'-bevel');
- assert.deepEqual(bevel.tile_nominal_dimensions_mm,[180,115],'Bathroom nominal tile size changed in beveled preview');
- assert.equal(bevel.grout_mm,3,'Bathroom joint width changed in beveled preview');
- assert.equal(bevel.profile_status,tileProfile.profile_source_status,'Tile bevel provenance disagrees with canonical database');
- assert.equal(bevel.profile_id,tileProfile.id,'Rendered relief is not linked to the single canonical source');
- assert.ok(bevel.bevel_inset_working_mm>0&&bevel.bevel_raise_working_mm>0,'Photo-visible relief lost from tiles');
+ assert.ok(!r.architecture.some(q=>q.id==='bathroom-photo-finish-'+finish.side+'-bevel'),'Duplicate tile outline resurfaced: '+finish.side);
  const front=r.architecture.find(q=>q.id==='bathroom-photo-finish-'+finish.side+'-tile');
- assert.equal(bevel.triangles.length,front.triangles.length*4,'Each glazed tile must have four beveled edges');
+ const grout=r.architecture.find(q=>q.id==='bathroom-photo-finish-'+finish.side+'-grout');
+ assert.equal(front.triangles.length%2,0,'Each tile rectangle must render exactly two triangles');
+ assert.ok(grout.triangles.length>0&&front.triangles.length>0,'Missing canonical tile layers');
+ assert.ok(front.triangles.every(t=>{
+  const a=t[0],b=t[1],c=t[2];
+  const n=[(b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1]),(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2])];
+  // Every bathroom wall is traversed CCW, so the inward normal is (-ty,+tx).
+  const [sa,sb]=({bath:[0,1],entrance:[1,3],step:[3,4],vanity_right:[4,5],vanity_back:[5,6],window:[8,0],shaft_long:[6,7],shaft_return:[7,8]})[finish.side];
+  const va=floorRing[sa],vb=floorRing[sb],dx=vb[0]-va[0],dy=vb[1]-va[1];
+  return n[0]*(-dy)+n[1]*dx>0;
+ }),'Bathroom tiled faces point away from interior: '+finish.side);
 }
 // Validate the *rendered* geometry, not only the recorded tile dimensions.
 const bathTileFace=r.architecture.find(q=>q.id==='bathroom-photo-finish-bath-tile');
@@ -411,7 +418,7 @@ for(let i=0;i<bathTileFace.triangles.length;i+=2){
  const pts=bathTileFace.triangles.slice(i,i+2).flat(),xs=pts.map(q=>q[0]),zs=pts.map(q=>q[2]-ceilingZero);
  bathTileQuads.push({u:Math.min(...xs)-floorRing[0][0],h:Math.min(...zs),w:Math.max(...xs)-Math.min(...xs),height:Math.max(...zs)-Math.min(...zs)});
 }
-const fullTileFaces=bathTileQuads.filter(q=>Math.abs(q.w-174)<.01&&Math.abs(q.height-109)<.01);
+const fullTileFaces=bathTileQuads.filter(q=>Math.abs(q.w-180)<.01&&Math.abs(q.height-115)<.01);
 assert.ok(fullTileFaces.length>30,'Bathroom tiles have too few full 180×115-mm nominal faces');
 const uniqueOrigins=(vals)=>[...new Set(vals.map(v=>Math.round(v*1000)/1000))].sort((a,b)=>a-b);
 const tileColumns=uniqueOrigins(fullTileFaces.map(q=>q.u)),tileRows=uniqueOrigins(fullTileFaces.map(q=>q.h));
@@ -460,8 +467,8 @@ assert.deepEqual(shaft.width_range_mm,[503,504]);
 assert.equal(shaft.working_width_mm,503.5);
 const shaftGrid=r.wall_finishes.find(q=>q.side==='shaft_long');
 assert.equal(shaftGrid.horizontal_grid_start_mm,-45.5,'Photo-estimated tile origin was discarded');
-const shaftTileEdges=r.architecture.find(q=>q.id==='bathroom-photo-finish-shaft_long-bevel');
-const tileU=shaftTileEdges.triangles.flat().map(p=>floorRing[6][1]-p[1]);
+const shaftTileFaces=r.architecture.find(q=>q.id==='bathroom-photo-finish-shaft_long-tile');
+const tileU=shaftTileFaces.triangles.flat().map(p=>floorRing[6][1]-p[1]);
 assert.ok(tileU.some(u=>Math.abs(u-(shaftGrid.horizontal_grid_start_mm+shaftGrid.grout_mm/2+shaftGrid.tile_width_mm))<.1),'Shaft tile seam no longer follows the canonical grid anchor');
 if(shaft.hatch_position_mm?.horizontal_photo_estimate){const hp=shaft.hatch_position_mm;assert.equal(hp.offset_from_outer_corner_mm,45);assert.ok(Math.abs(hp.horizontal_start_world_y_mm-floorRing[7][1]-45)<.01);assert.ok(Math.abs(hp.offset_from_outer_corner_mm+shaft.hatch_dimensions_mm.width+hp.offset_from_inner_corner_mm-shaft.working_width_mm)<.01);assert.equal(hp.horizontal_photo_estimate.actual_offset_mm,null);}
 const photoArchive=r.bathroom_photo_review.persistent_archive;
