@@ -1,0 +1,51 @@
+name: Living room Cycles preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - apartment-db.json
+      - scripts/render_living_cycles.py
+      - .github/workflows/living-cycles.yml
+permissions:
+  contents: read
+concurrency:
+  group: living-cycles
+  cancel-in-progress: true
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y blender
+          blender --version
+      - name: Validate Python and render
+        run: |
+          python3 -m py_compile scripts/render_living_cycles.py
+          blender -b -t 4 --python-exit-code 1 --python scripts/render_living_cycles.py -- --db apartment-db.json --out renders --samples 24 --width 800
+      - name: Verify render outputs
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          p=pathlib.Path("renders")
+          m=json.loads((p/"manifest.json").read_text())
+          db=json.loads(pathlib.Path("apartment-db.json").read_text())
+          assert m["database_revision"]==db["revision"]
+          assert m["fixture_count"]==len(db["records"]["lighting"]["designs"][m["scheme"]]["fixtures"])+len(db["records"]["lighting"].get("supplementary_fixtures",[]))
+          for s in m["scenes"]:
+              for v in m["views"]:
+                  f=p/(m["scheme"]+"-"+s+"-"+v+".png")
+                  assert f.stat().st_size>10000
+                  assert f.read_bytes()[:8]==b"\x89PNG\r\n\x1a\n"
+          assert (p/"living-preview.blend").stat().st_size>10000
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: living-cycles-preview
+          path: renders/
+          retention-days: 7
+          if-no-files-found: error
