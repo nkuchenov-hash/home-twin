@@ -210,7 +210,7 @@ const bath=r.rooms.find(x=>x.id===2);
 const audit=r.bathroom_geometry_audit;
 assert.ok(bath&&audit,'Bathroom audit missing');
 assert.equal(audit.elevation_count,8);
-assert.equal(audit.opening_count,2);
+assert.equal(audit.opening_count,3,'Door, window and service hatch must share the same opening register');
 const floorRing=r.floors.find(q=>q.id===bath.geometry.floor_id)?.rings?.[0];
 assert.ok(floorRing?.length===12,'Unexpected bathroom architectural wall contour');
 const wallSpecs=[['bath',0,1],['entrance',1,3],['step',3,4],['vanity_right',4,5],['vanity_back',5,6],['window',8,0],['shaft_long',6,7],['shaft_return',7,8]];
@@ -304,9 +304,9 @@ for(const finish of r.wall_finishes){
   assert.ok(surface.triangles.flat(2).every(Number.isFinite),'Invalid tile finish triangles');
  }
 }
-for(const side of ['entrance','window']){
+for(const side of ['entrance','window','shaft_long']){
  const e=r.elevations.find(q=>q.geometry.room_id===2&&q.geometry.side===side).geometry;
- const [a,b]=side==='entrance'?[floorRing[1],floorRing[3]]:[floorRing[8],floorRing[0]],len=Math.hypot(b[0]-a[0],b[1]-a[1]),op=e.opening;
+ const [a,b]=side==='entrance'?[floorRing[1],floorRing[3]]:side==='shaft_long'?[floorRing[6],floorRing[7]]:[floorRing[8],floorRing[0]],len=Math.hypot(b[0]-a[0],b[1]-a[1]),op=e.opening;
  for(const f of r.architecture.filter(q=>q.id.startsWith('bathroom-photo-finish-'+side)))for(const tri of f.triangles){const mid=tri[0].map((_,i)=>tri.reduce((s,p)=>s+p[i],0)/3),u=((mid[0]-a[0])*(b[0]-a[0])+(mid[1]-a[1])*(b[1]-a[1]))/len,z=mid[2]-ceilingZero;assert.ok(!(u>op.start_mm+1&&u<op.end_mm-1&&z>op.bottom_mm+1&&z<op.top_mm-1),'Tile finish covers opening');}
 }
 assert.equal(photographedVanity.part_shapes.length,photographedVanity.parts.length);
@@ -316,6 +316,19 @@ assert.ok(r.photo_objects.find(q=>q.id===1023).parts.length>=10);
 assert.ok(r.photo_objects.find(q=>q.id===1026).parts.length>=8);
 assert.ok(r.architecture.some(q=>q.id.startsWith('bathroom-photo-floor-')));
 const shaft=r.bathroom_shaft_survey;
+const hatchOpening=bath.geometry.openings.find(q=>q.kind==='service_hatch');
+assert.ok(hatchOpening&&hatchOpening.side==='shaft_long','Service hatch absent from canonical opening register');
+assert.equal(hatchOpening.end_mm-hatchOpening.start_mm,shaft.hatch_dimensions_mm.width,'Hatch plan/elevation width differs from owner measurement');
+assert.equal(hatchOpening.top_mm-hatchOpening.bottom_mm,shaft.hatch_dimensions_mm.height,'Hatch elevation height differs from owner measurement');
+assert.equal(hatchOpening.horizontal_uncertainty_mm,15,'Estimated hatch offset accuracy lost');
+assert.equal(hatchOpening.actual_recess_depth_mm,null,'Unmeasured hatch recess depth must remain unknown');
+const hatchElevation=r.elevations.find(q=>q.id==='bathroom-elevation-shaft_long');
+assert.deepEqual(hatchElevation.geometry.opening,hatchOpening&&(({side,...o})=>o)(hatchOpening),'3D and elevation hatch descriptions diverged');
+assert.equal(hatchElevation.geometry.details.filter(q=>q.kind==='service_hatch').length,1,'Hatch opening missing in wall drawing');
+assert.ok(hatchElevation.measurements.some(q=>q[0]==='Ширина проёма'&&q[1]===400&&q[2].startsWith('обмер')),'Measured hatch marked as SKP estimate');
+const hatchFront=r.architecture.find(q=>q.id===shaft.id);
+assert.ok(hatchFront?.triangles.length,'3D front shaft wall missing');
+for(const tri of hatchFront.triangles){const mid=tri[0].map((_,i)=>tri.reduce((z,p)=>z+p[i],0)/3);const inHatch=Math.abs(mid[0]-floorRing[6][0])<.1&&mid[1]>shaft.hatch_position_mm.horizontal_start_world_y_mm+1&&mid[1]<shaft.hatch_position_mm.horizontal_start_world_y_mm+shaft.hatch_dimensions_mm.width-1&&mid[2]>ceilingZero+hatchOpening.bottom_mm+1&&mid[2]<ceilingZero+hatchOpening.top_mm-1;assert.ok(!inHatch,'3D shaft wall blocks registered service opening');}
 assert.equal(shaft.depth_mm,165);
 assert.deepEqual(shaft.width_range_mm,[503,504]);
 assert.equal(shaft.working_width_mm,503.5);
@@ -340,6 +353,7 @@ for(const c of audit.expected_interface_candidates){
 }
 const liveLoader=read('office-update-loader.js');
 assert.ok(liveLoader.includes('t:transparent,canonical:true'),'3D loader does not render translucent panes');
+assert.ok(liveLoader.includes("part.kind==='service_hatch'"),'Shared elevation must visibly mark service hatch');
 
 assert.ok(audit.checked_object_ids.includes(1),'Historic bath mesh missing');
 for(const id of [1015,1016,1017,1018])assert.ok(audit.checked_object_ids.includes(id),'Bathroom fixture missing '+id);
