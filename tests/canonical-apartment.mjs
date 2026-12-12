@@ -658,13 +658,21 @@ function signature() {
   let area=0;for(const p of a.ts)for(const q of b.ts)area+=intersect(p,q);
   assert.ok(area<1,'Overlapping room floor footprints (mm²): '+a.id+'/'+b.id+' '+area);
  }
- const finish=r.floor_finishes.find(x=>x.room_id===5);
+ const finish=r.floor_finishes.find(x=>x.id==='apartment-shared-wood-floor');
  assert.equal(finish.material,'wood_effect_planks');
+ assert.deepEqual(finish.room_ids,[1,3,4,5,9]);
+ assert.deepEqual(finish.origin_xy_mm,[0,0]);
  assert.equal(finish.actual_dimensions_mm,null,'Approximate floor modules cannot be marked measured');
- const finishSurfaces=r.architecture.filter(x=>x.id.startsWith('living-photo-floor-'));
- assert.ok(finishSurfaces.length>0&&finishSurfaces.every(x=>x.render_only&&x.field_verified===false&&x.parent_floor_id===living.geometry.floor_id),'Living finish missing or not linked to canonical floor');
- const floorFinishArea=finishSurfaces.reduce((s,x)=>s+meshArea(x),0);
- assert.ok(floorFinishArea<=f.area+1e-6&&floorFinishArea>f.area*.97,'Living wood-effect finish does not match canonical floor footprint');
+ assert.ok(!r.architecture.some(x=>x.id.startsWith('living-photo-floor-')||x.id.startsWith('office-photo-finish-floor-')),'Duplicate room-specific floor finish');
+ for(const id of finish.room_ids){
+  const room=r.rooms.find(x=>x.id===id),fl=r.floors.find(x=>x.id===room.geometry.floor_id);
+  const surfaces=r.architecture.filter(x=>x.id.startsWith('shared-wood-floor-'+id+'-'));
+  assert.ok(surfaces.length>0&&surfaces.every(x=>x.render_only&&x.field_verified===false&&x.parent_floor_id===fl.id&&x.material_id===finish.id),'Shared finish missing or detached: '+id);
+  assert.ok(surfaces.every(x=>finish.colors.some(c=>c.every((v,i)=>v===x.color[i]))),'Room-specific floor palette: '+id);
+  const area=tri(fl).reduce((sum,t)=>sum+parea(t),0)/1e6;
+  const covered=surfaces.reduce((s,x)=>s+meshArea(x),0);
+  assert.ok(covered<=area+1e-6&&covered>area*.97,'Shared finish coverage: '+id+' '+covered+'/'+area);
+ }
  const doorDetail=living.geometry.openings.find(x=>x.kind==='door').working_detail;
  assert.ok(doorDetail?.field_verified===false&&doorDetail.actual_hinge_side===null&&doorDetail.actual_opening_direction==='inward_living_room','Living entrance owner-confirmed direction must be retained without certifying estimated dimensions');
  const livingDoor=living.geometry.openings.find(x=>x.kind==='door'),swing=livingDoor.swing;
