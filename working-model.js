@@ -510,12 +510,15 @@ function completeBathroomDetails(db){
    const q=[v(u0,h0),v(u1,h0),v(u1,h1),v(u0,h1)];
    return [[q[0],q[1],q[2]],[q[0],q[2],q[3]]];};
   const wallRects=el.details.filter(q=>q.kind==='wall').map(q=>{const us=q.ring.map(v=>v[0]),hs=q.ring.map(v=>v[1]);return [Math.min(...us),Math.max(...us),Math.min(...hs),Math.max(...hs)]});
-  const grout=wallRects.flatMap(v=>surf(...v,1.5));
+  const profile=r.bathroom_tile_profile;
+  assert(profile?.profile_field_verified===false&&profile?.measured_grout_mm===joint&&profile?.measured_tile_dimensions_mm?.[0]===tw&&profile?.measured_tile_dimensions_mm?.[1]===th,'canonical tile profile or measured module mismatch');
+  const grout=wallRects.flatMap(v=>surf(...v,profile.grout_surface_offset_working_mm));
   const tiles=[],bevels=[];
   // Factory tile dimensions and grout are owner-measured. Glazed-face
   // bevel depth is a photo-based visual estimate, NOT a measured parameter.
-  const profileInset=Math.min(3,tw/12,th/12);
-  const outerOffset=2.1,faceOffset=3.5; // Grout is set back at 1.5 mm.
+  const profileInset=Math.min(profile.bevel_inset_working_mm,tw/12,th/12);
+  const outerOffset=profile.grout_surface_offset_working_mm+profile.edge_raise_from_grout_working_mm;
+  const faceOffset=profile.grout_surface_offset_working_mm+profile.face_raise_from_grout_working_mm;
   const pt=(u,h,offset)=>[a[0]+tx*u+nx*offset,a[1]+ty*u+ny*offset,z0+h];
   const edgeColor=finish.tile_edge_rgba||finish.tile_rgba.map((v,i)=>i===3?v:Math.round(v*.92));
   const gridStart=Number.isFinite(finish.horizontal_grid_start_mm)?finish.horizontal_grid_start_mm:(finish.horizontal_grid_anchor==='outer_corner'?(len%(tw+joint)-(tw+joint)):0);
@@ -545,7 +548,7 @@ function completeBathroomDetails(db){
   r.architecture.push({id:'bathroom-photo-finish-'+finish.side+'-tile',...shared,
    color:finish.tile_rgba,triangles:tiles});
   r.architecture.push({id:'bathroom-photo-finish-'+finish.side+'-bevel',...shared,
-   color:edgeColor,profile_status:'photo_estimate_not_measured',
+   color:edgeColor,profile_status:profile.profile_source_status,profile_id:profile.id,
    tile_nominal_dimensions_mm:[tw,th],grout_mm:joint,
    bevel_inset_working_mm:profileInset,bevel_raise_working_mm:faceOffset-outerOffset,
    triangles:bevels});
