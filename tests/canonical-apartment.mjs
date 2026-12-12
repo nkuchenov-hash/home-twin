@@ -117,6 +117,10 @@ assert.equal(ow.unresolved.door_swing,false,'Confirmed door direction still mark
 assert.deepEqual(ow.door.leaf.hinge_plan_xy,[ow.door.inner[1],ow.anchor[1]],'Hinge is on wrong side of opening');
 assert.equal(ow.door.leaf.open_angle_status,'calculated_unverified','Estimated arc mistaken for measured opening angle');
 assert.equal(doorSurvey.opening_limit,'handle_contacts_wall');
+assert.equal(ow.door.leaf.thickness_mm,34);
+assert.equal(ow.door.leaf.thickness_status,'owner_measured');
+assert.equal(ow.unresolved.door_leaf_thickness,false);
+assert.ok(Math.abs(Math.hypot(...ow.door.leaf.mesh_plan_ring[0].map((v,i)=>v-ow.door.leaf.mesh_plan_ring[1][i]))-34)<.001,'Door leaf mesh thickness');
 assert.equal(doorSurvey.working_handle_estimate.status,'visual_assumption_not_measured');
 assert.ok(ow.door.leaf.handle_contact.angle_deg>90&&ow.door.leaf.handle_contact.angle_deg<100,'Owner reported slightly over 90 degrees');
 assert.ok(Math.abs(ow.door.leaf.handle_contact.wall_gap_mm)<.001,'Estimated handle does not stop at wall');
