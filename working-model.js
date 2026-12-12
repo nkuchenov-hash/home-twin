@@ -1496,7 +1496,7 @@ function compile(D,g){
 function smoothUpholsteryVertices(q,color){
  const h=q.slice(3,6).map(v=>v/2),c=q.slice(0,3).map((v,i)=>v+h[i]),meta=q[7]||{};
  const r=Math.max(.1,Math.min(meta.radius_mm||25,...h.map(v=>v*.96))),core=h.map(v=>v-r);
- const samples=h.map(v=>[-v,-v+r*.2,-v+r*.4,-v+r*.6,-v+r*.8,-v+r,...(meta.pillow_softness?Array.from({length:15},(_,i)=>-v+r+(2*v-2*r)*(i+1)/16):[]),v-r,v-r*.8,v-r*.6,v-r*.4,v-r*.2,v]);
+ const samples=h.map(v=>[-v,-v+r*.2,-v+r*.4,-v+r*.6,-v+r*.8,-v+r,...((meta.pillow_softness||meta.backrest_front_profile)?Array.from({length:15},(_,i)=>-v+r+(2*v-2*r)*(i+1)/16):[]),v-r,v-r*.8,v-r*.6,v-r*.4,v-r*.2,v]);
  const a=meta.bottom_inset_start||0,b=meta.bottom_inset_end||0,out=[];
  const make=(axis,sign,u,v)=>{const p=[0,0,0];p[axis]=sign*h[axis];p[(axis+1)%3]=u;p[(axis+2)%3]=v;
   const inner=p.map((t,i)=>clamp(t,-core[i],core[i])),delta=p.map((t,i)=>t-inner[i]),len=Math.hypot(...delta),n=delta.map(t=>t/len);
@@ -1512,6 +1512,14 @@ function smoothUpholsteryVertices(q,color){
    pos[0]=c[0]+x*k;pos[2]-=dip*edge*edge*t*t*t;
    const nx=n[0]/k,nz=(n[2]-x*kz*nx)/zz;
    n[1]-=x*ky*nx+zy*nz;n[0]=nx;n[2]=nz;
+  }
+  // Backrest front profile follows the upholstered transition behind the integrated seat.
+  if(Array.isArray(meta.backrest_front_profile)&&meta.backrest_front_profile.length>1){
+   const profile=meta.backrest_front_profile,t=clamp((pos[2]-q[2])/q[5],0,1);
+   let i=0;while(i<profile.length-2&&t>profile[i+1][0])i++;
+   const [t0,d0]=profile[i],[t1,d1]=profile[i+1],offset=mix(d0,d1,clamp((t-t0)/(t1-t0),0,1));
+   const fraction=clamp((pos[0]-q[0])/q[3],0,1),k=1-offset/q[3],dz=(d1-d0)/(t1-t0)/q[5];
+   pos[0]=q[0]+offset+fraction*(q[3]-offset);n[0]/=k;n[2]-=(1-fraction)*dz*n[0];
   }
   if(a||b){const t=clamp((pos[2]-q[2])/q[5],0,1),f=(pos[0]-q[0])/q[3],k=1-(a+b)*(1-t);pos[0]=q[0]+q[3]*(a*(1-t)+f*k);n[0]/=k;n[2]-=n[0]*q[3]*((a+b)*f-a)/q[5];}
   const nl=Math.hypot(...n);return [...pos,...n.map(t=>t/nl),color];
