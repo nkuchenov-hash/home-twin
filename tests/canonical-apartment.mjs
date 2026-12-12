@@ -194,6 +194,12 @@ assert.equal(desk.height_adjustment.max_height_mm,null,'Desk maximum adjustable 
 const tabletop=desk.parts.find(p=>Math.abs(p[3]-2000)<.01&&Math.abs(p[4]-700)<.01&&Math.abs(p[5]-40)<.01);
 assert.ok(tabletop,'Measured 2000 x 700 x 40 mm tabletop was not reconstructed in 3D');
 assert.ok(Math.abs(tabletop[2]+tabletop[5]-ow.anchor[2]-710)<.01,'Working 3D tabletop surface differs from approximate 710 mm height');
+
+const deskEquipment=photoOffice.find(x=>x.id===14019);
+assert.ok(deskEquipment?.parts?.length,'Office desktop accessories missing');
+const tabletopZ=tabletop[2]+tabletop[5];
+assert.ok(Math.abs(Math.min(...deskEquipment.parts.map(p=>p[2]))-tabletopZ)<.01,'Office desktop accessories float above or penetrate the tabletop');
+assert.ok(Math.abs(deskEquipment.preview_bounds[0][2]-tabletopZ)<.01,'Desktop equipment bounds diverge from tabletop support');
 const piano=photoOffice.find(x=>x.id===1010);
 assert.ok(piano&&piano.plan_role==='furniture'&&piano.parts.length>0,'Piano must remain a standalone movable object in plan and 3D');
 assert.equal(piano.actual_dimensions_mm,null,'Unmeasured piano dimensions were converted into certified physical sizes');
