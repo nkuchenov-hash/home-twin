@@ -188,7 +188,13 @@ def main():
             ob.location=pos(eye)
             ob.rotation_euler=(pos(target)-ob.location).to_track_quat("-Z","Y").to_euler()
             scene.render.filepath=str(out/(a.scheme+"-"+name+"-"+view+".png"))
-            bpy.ops.render.render(write_still=True)
+            try:
+                bpy.ops.render.render(write_still=True)
+            except RuntimeError as err:
+                if 'OpenImageDenoiser' not in str(err):
+                    raise
+                scene.cycles.use_denoising=False
+                bpy.ops.render.render(write_still=True)
     (out/"manifest.json").write_text(json.dumps({
         "database_revision":data["revision"],"scheme":a.scheme,"fixture_count":len(fixtures),
         "nominal_flux_lm":sum(f["flux_lm"] for f in fixtures),
