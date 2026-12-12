@@ -262,7 +262,7 @@ assert.equal(bathPhotos?.source_count,13,'Bathroom source photo inventory is inc
 assert.equal(new Set(bathPhotos.reference_files).size,13,'Bathroom photo identity or de-duplication changed');
 assert.equal(r.bathroom_photo_review.full_room_identical,false,'Unverified bathroom cannot be marked identical');
 assert.equal(r.bathroom_photo_review.dimension_confidence,'visual_estimate_only','Photo dimensions mislabeled as measured');
-assert.equal(r.photo_objects.filter(q=>q.room===2).length,25,'Bathroom photographed equipment missing');
+assert.equal(r.photo_objects.filter(q=>q.room===2).length,26,'Bathroom photographed equipment or door glazing missing');
 for(const id of Array.from({length:25},(_,i)=>1015+i)){
  const fixture=r.photo_objects.find(q=>q.id===id);
  assert.ok(fixture?.parts?.length,'Missing photographed bathroom element: '+id);
@@ -284,6 +284,17 @@ for(const id of Array.from({length:25},(_,i)=>1015+i)){
  assert.equal(fixture.actual_coordinates_mm,null,'Unmeasured fixture coordinates asserted: '+id);
  assert.notEqual(fixture.field_verified,true,'Photographic estimate mislabeled as measured: '+id);
 }
+const photographedDoor=r.objects.find(q=>q.id===63);
+const photographedDoorGlass=r.photo_objects.find(q=>q.id===1040);
+assert.ok(photographedDoor&&photographedDoorGlass,'Bathroom door photographic detail missing');
+assert.equal(photographedDoor.name,'Дверь ванной — деревянная с матовой вставкой','Archive door still has placeholder name');
+assert.equal(photographedDoorGlass.parent_source_id,63,'Door glass not linked to its canonical parent');
+assert.equal(photographedDoorGlass.plan_role,'visual_only','Door glass must not become a second wall');
+assert.equal(photographedDoorGlass.geometry_status,'visual_estimate_not_measured','Door pane estimate mislabeled as measured');
+assert.equal(photographedDoorGlass.actual_dimensions_mm,null,'Invented measured bathroom door glass dimensions');
+assert.deepEqual(photographedDoorGlass.persistent_photo_refs,['bath-photo-09','bath-photo-10']);
+assert.ok(photographedDoorGlass.parts.length===1&&photographedDoorGlass.parts[0][0]<photographedDoor.min[0],'Door glazing must be visible from inside bathroom');
+assert.ok(r.inventory.items.some(q=>q.source_id===1040),'Bathroom glass detail absent from shared inventory');
 const photographedVanity=r.photo_objects.find(q=>q.id===1015);
 assert.ok(photographedVanity.parts.length>=14,'Two drawers and two-handle faucet details omitted');
 assert.ok(photographedVanity.part_shapes.includes('basin'),'Inset curved sink omitted');
