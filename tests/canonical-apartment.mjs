@@ -434,8 +434,8 @@ assert.deepEqual(shaft.width_range_mm,[503,504]);
 assert.equal(shaft.working_width_mm,503.5);
 const shaftGrid=r.wall_finishes.find(q=>q.side==='shaft_long');
 assert.equal(shaftGrid.horizontal_grid_start_mm,-45.5,'Photo-estimated tile origin was discarded');
-const shaftTiles=r.architecture.find(q=>q.id==='bathroom-photo-finish-shaft_long-tile');
-const tileU=shaftTiles.triangles.flat().map(p=>floorRing[6][1]-p[1]);
+const shaftTileEdges=r.architecture.find(q=>q.id==='bathroom-photo-finish-shaft_long-bevel');
+const tileU=shaftTileEdges.triangles.flat().map(p=>floorRing[6][1]-p[1]);
 assert.ok(tileU.some(u=>Math.abs(u-(shaftGrid.horizontal_grid_start_mm+shaftGrid.grout_mm/2+shaftGrid.tile_width_mm))<.1),'Shaft tile seam no longer follows the canonical grid anchor');
 if(shaft.hatch_position_mm?.horizontal_photo_estimate){const hp=shaft.hatch_position_mm;assert.equal(hp.offset_from_outer_corner_mm,45);assert.ok(Math.abs(hp.horizontal_start_world_y_mm-floorRing[7][1]-45)<.01);assert.ok(Math.abs(hp.offset_from_outer_corner_mm+shaft.hatch_dimensions_mm.width+hp.offset_from_inner_corner_mm-shaft.working_width_mm)<.01);assert.equal(hp.horizontal_photo_estimate.actual_offset_mm,null);}
 const photoArchive=r.bathroom_photo_review.persistent_archive;
