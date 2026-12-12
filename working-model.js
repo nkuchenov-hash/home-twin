@@ -512,7 +512,8 @@ function completeBathroomDetails(db){
   const wallRects=el.details.filter(q=>q.kind==='wall').map(q=>{const us=q.ring.map(v=>v[0]),hs=q.ring.map(v=>v[1]);return [Math.min(...us),Math.max(...us),Math.min(...hs),Math.max(...hs)]});
   const grout=wallRects.flatMap(v=>surf(...v,1.5));
   const tiles=[];
-  for(let u=finish.horizontal_grid_anchor==='outer_corner'?(len%(tw+joint)-(tw+joint)):0;u<len;u+=tw+joint)for(let h=0;h<H;h+=th+joint){
+  const gridStart=Number.isFinite(finish.horizontal_grid_start_mm)?finish.horizontal_grid_start_mm:(finish.horizontal_grid_anchor==='outer_corner'?(len%(tw+joint)-(tw+joint)):0);
+   for(let u=gridStart;u<len;u+=tw+joint)for(let h=0;h<H;h+=th+joint){
    const u0=u+joint/2,u1=Math.min(len,u+joint/2+tw),h0=h+joint/2,h1=Math.min(H,h+joint/2+th);
    for(const [a,b,c,d] of wallRects){const aa=Math.max(a,u0),bb=Math.min(b,u1),cc=Math.max(c,h0),dd=Math.min(d,h1);if(bb-aa>1&&dd-cc>1)tiles.push(...surf(aa,bb,cc,dd,3));}
   }
@@ -527,9 +528,33 @@ function completeBathroomDetails(db){
  r.architecture=r.architecture.filter(a=>!String(a.id).startsWith('bathroom-photo-floor-'));
  const ff=(r.floor_finishes||[]).find(q=>q.room_id===2);
  if(ff?.plank_width_mm>20&&ff.plank_length_mm>20){
- const rr=shaft?[[p[8][0]+2,p[1][0],p[0][1],p[3][1]],[p[8][0]+2,p[5][0],p[3][1],p[7][1]],[p[6][0]+2,p[5][0],p[7][1],p[6][1]]]:[[Math.max(p[0][0],p[6][0])+2,p[1][0],p[0][1],p[3][1]],[p[6][0]+2,p[5][0],p[3][1],p[6][1]]];const groups=ff.colors.map(()=>[]),w=ff.plank_width_mm,L=ff.plank_length_mm,g=ff.grout_mm;
- for(const [x0,x1,y0,y1] of rr)for(let y=y0,j=0;y<y1;y+=w,j++)for(let x=x0-(j%2)*L/2,k=0;x<x1;x+=L,k++){
- const a=Math.max(x0,x+g/2),b=Math.min(x1,x+L-g/2),c=y+g/2,d=Math.min(y1,y+w-g/2);if(b-a<1||d-c<1)continue;const zz=z0+.8,A=[a,c,zz],B=[b,c,zz],C=[b,d,zz],D=[a,d,zz];groups[(j+k)%groups.length].push([A,B,C],[A,C,D]);}
+ // Clip each decorative plank against the same physical floor mesh used
+ // by the plan and 3D. No separate set of rectangular floor patches.
+ const floorMesh=r.architecture.find(q=>q.id==='floor-room-2');
+ const groups=ff.colors.map(()=>[]),w=ff.plank_width_mm,L=ff.plank_length_mm,g=ff.grout_mm;
+ if(floorMesh?.triangles?.length&&groups.length){
+  const pts=floorMesh.triangles.flat(),min=k=>Math.min(...pts.map(q=>q[k])),max=k=>Math.max(...pts.map(q=>q[k]));
+  const x0=min(0),x1=max(0),y0=min(1),y1=max(1);
+  const clip=(poly,axis,val,sign)=>{const out=[];for(let i=0;i<poly.length;i++){
+   const a=poly[i],b=poly[(i+1)%poly.length],da=sign*(a[axis]-val),db=sign*(b[axis]-val);
+   if(da>=0)out.push(a);
+   if((da>=0)!==(db>=0)){const t=da/(da-db);out.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);}
+  }return out;};
+  for(let y=y0,j=0;y<y1;y+=w,j++)for(let x=x0-(j%2)*L/2,k=0;x<x1;x+=L,k++){
+   const rect=[Math.max(x0,x+g/2),Math.min(x1,x+L-g/2),Math.max(y0,y+g/2),Math.min(y1,y+w-g/2)];
+   if(rect[1]-rect[0]<.1||rect[3]-rect[2]<.1)continue;
+   for(const tri of floorMesh.triangles){
+    let poly=tri.map(q=>q.slice(0,2));
+    poly=clip(poly,0,rect[0],1);poly=clip(poly,0,rect[1],-1);
+    poly=clip(poly,1,rect[2],1);poly=clip(poly,1,rect[3],-1);
+    for(let q=1;q+1<poly.length;q++){
+     const A=poly[0],B=poly[q],C=poly[q+1];
+     if(Math.abs((B[0]-A[0])*(C[1]-A[1])-(B[1]-A[1])*(C[0]-A[0]))<.02)continue;
+     groups[(j+k)%groups.length].push([A,B,C].map(p=>[p[0],p[1],z0+.8]));
+    }
+   }
+  }
+ }
  for(let i=0;i<groups.length;i++)r.architecture.push({id:'bathroom-photo-floor-'+i,room_id:2,kind:'finish',color:ff.colors[i],source_status:ff.source_status,source_refs:ff.source_refs,render_only:true,triangles:groups[i]});
  }
  // Visual glazing is a derivative of the same archived window and opening.
