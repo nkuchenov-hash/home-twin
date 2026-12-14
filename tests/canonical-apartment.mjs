@@ -670,7 +670,14 @@ function signature() {
   assert.ok(surfaces.length>0&&surfaces.every(x=>x.render_only&&x.field_verified===false&&x.parent_floor_id===fl.id&&x.material_id===finish.id),'Shared finish missing or detached: '+id);
   assert.ok(surfaces.every(x=>finish.colors.some(c=>c.every((v,i)=>v===x.color[i]))),'Room-specific floor palette: '+id);
   const area=tri(fl).reduce((sum,t)=>sum+parea(t),0)/1e6;
-  const covered=surfaces.reduce((s,x)=>s+meshArea(x),0);
+  const tiles=id===3?r.architecture.filter(x=>x.id.startsWith('entrance-tile-floor-tile-')):[];
+  const covered=[...surfaces,...tiles].reduce((s,x)=>s+meshArea(x),0);
+  if(id===3){const entry=r.floor_finishes.find(x=>x.id==='entrance-wood-look-tile');
+   assert.deepEqual(entry.actual_dimensions_mm,[894,145]);
+   assert.ok(tiles.length>0&&tiles.every(x=>x.triangles.every(t=>t.every(p=>p[0]>=entry.working_transition_x_mm-1e-5))));
+   assert.ok(surfaces.every(x=>x.triangles.every(t=>t.every(p=>p[0]<=entry.working_transition_x_mm+1e-5))));
+   const bench=r.photo_objects.find(x=>x.id===13110);assert.deepEqual(bench.catalog_dimensions_mm,[900,400,550]);assert.equal(bench.purchase_fit_verified,false);
+  }
   assert.ok(covered<=area+1e-6&&covered>area*.97,'Shared finish coverage: '+id+' '+covered+'/'+area);
  }
  const doorDetail=living.geometry.openings.find(x=>x.kind==='door').working_detail;

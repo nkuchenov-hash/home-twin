@@ -348,7 +348,7 @@ function makeDatabase(geom,survey){
 function completeSharedWoodFloor(db){
  const r=db.records,prefix='shared-wood-floor-',f=(r.floor_finishes||[]).find(q=>q.id==='apartment-shared-wood-floor');
  if(!f)return;
- r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix)&&!a.id.startsWith('living-photo-floor-')&&!a.id.startsWith('office-photo-finish-floor-'));
+ r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix)&&!a.id.startsWith('entrance-tile-floor-')&&!a.id.startsWith('living-photo-floor-')&&!a.id.startsWith('office-photo-finish-floor-'));
  if(!f.colors?.length||!(f.plank_width_mm>20&&f.plank_length_mm>20&&f.joint_mm>=0&&f.joint_mm<f.plank_width_mm/4))return;
  const [ox,oy]=f.origin_xy_mm,w=f.plank_width_mm,L=f.plank_length_mm,g=f.joint_mm;
  const mod=(a,n)=>((a%n)+n)%n;
@@ -365,8 +365,28 @@ function completeSharedWoodFloor(db){
   const base=r.architecture.find(q=>q.id==='floor-room-'+room.id)||(room.id===4?r.architecture.find(q=>q.id==='working-face-0'&&q.kind==='floor'):r.architecture.find(q=>q.id==='face-'+floor.id));
   const z0=base?.triangles?.[0]?.[0]?.[2];
   if(!Number.isFinite(z0))continue;
-  const ts=triangulateFace(floor.rings.map(ring=>ring.map(p=>[p[0],p[1],z0])),[0,0,1]);
+  let ts=triangulateFace(floor.rings.map(ring=>ring.map(p=>[p[0],p[1],z0])),[0,0,1]);
   if(!ts.length)continue;
+  const entry=room.id===3?(r.floor_finishes||[]).find(q=>q.id==='entrance-wood-look-tile'):null;
+  if(entry&&Number.isFinite(entry.working_transition_x_mm)){
+   const cut=entry.working_transition_x_mm;
+   const split=(sign)=>ts.flatMap(tri=>{const p=clip(tri.map(v=>v.slice(0,2)),0,cut,sign),out=[];for(let k=1;k+1<p.length;k++)out.push([p[0],p[k],p[k+1]].map(v=>[...v,z0]));return out;});
+   const tileTs=split(1);ts=split(-1);
+   const [tw,tl]=[entry.actual_dimensions_mm[1],entry.actual_dimensions_mm[0]],g=entry.working_joint_mm;
+   const bb=bounds(floor.rings.flat()),groups=entry.colors.map(()=>[]),grout=[],strip=[];
+   const emit=(poly,arr,z)=>{for(let k=1;k+1<poly.length;k++){const a=poly[0],b=poly[k],c=poly[k+1];if(Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))>.02)arr.push([a,b,c].map(q=>[q[0],q[1],z]));}};
+   for(const tri of tileTs)emit(tri.map(v=>v.slice(0,2)),grout,z0+.35);
+   for(let i=0;cut+i*tw<bb[2];i++){const x=cut+i*tw,phase=bb[1]-mod(i,3)*tl/3;
+    for(let j=0;phase+j*tl<bb[3];j++){const y=phase+j*tl;
+     for(const tri of tileTs){let p=tri.map(v=>v.slice(0,2));p=clip(p,0,x+g/2,1);p=clip(p,0,x+tw-g/2,-1);p=clip(p,1,y+g/2,1);p=clip(p,1,y+tl-g/2,-1);emit(p,groups[mod(i*7+j*11,groups.length)],z0+.8);}
+    }
+   }
+   for(const tri of tileTs){let p=tri.map(v=>v.slice(0,2));p=clip(p,0,cut+entry.working_transition_strip_width_mm,-1);emit(p,strip,z0+2);}
+   const layer=(id,color,triangles)=>({id:'entrance-tile-floor-'+id,room_id:3,kind:'finish',parent_floor_id:floor.id,material_id:entry.id,source_status:entry.source_status,field_verified:false,render_only:true,color,triangles});
+   if(grout.length)r.architecture.push(layer('grout',entry.joint_color,grout));
+   groups.forEach((g,i)=>{if(g.length)r.architecture.push(layer('tile-'+i,entry.colors[i],g));});
+   if(strip.length)r.architecture.push(layer('threshold',entry.threshold_color,strip));
+  }
   base.color=f.joint_color;
   const [x0,y0,x1,y1]=bounds(floor.rings.flat()),z=z0+.8,groups=f.colors.map(()=>[]);
   for(let i=Math.floor((x0-ox)/w);ox+i*w<x1;i++){
@@ -772,6 +792,7 @@ function calculateDatabase(db){
  for(const d of r.measurements){if(d.a&&d.b){const length=Math.hypot(...d.a.map((v,j)=>v-d.b[j]));if(d.observed_mm===undefined)d.observed_mm=d.source_status==='measured'?d.length_mm:null;d.calculated_mm=length;d.residual_mm=d.observed_mm==null?null:length-d.observed_mm;d.length_mm=length;const agrees=d.observed_mm!=null&&Math.abs(d.residual_mm)<.5;if(d.observed_mm!=null)d.source_status=agrees?'measured':'calculated_unverified';}add('dimension-'+d.id,d.label||'Размер',d.length_mm,d.source_status==='measured','координаты концов');const rec=out.at(-1);rec.observed_mm=d.observed_mm??null;rec.residual_mm=d.residual_mm??null;}
  for(const e of r.elevations){const w=e.geometry;add('elevation-'+e.id,'Ширина развёртки',w.width);add('elevation-'+e.id,'Высота развёртки',w.height);}
  for(const s of r.segments)add('segment-'+s.id,'Длина отрезка',Math.hypot(...s.a.map((v,i)=>v-s.b[i])),s.source_status==='measured','координаты концов');
+ const entry=db.survey.photo_surveys?.find(q=>q.feature_id==='apartment-entrance-zone');if(entry){const m=entry.owner_measurements_mm||{};for(const [id,label,v] of [['entry-floor-transition','От угла стены до порожка',m.floor_transition_from_corner],['entry-transition-clear-width','Между плинтусами',m.transition_clear_width_between_baseboards],['entry-baseboard-projection','Толщина плинтуса',m.baseboard_projection],['entry-floor-tile-length','Длина плитки прихожей',entry.floor.tile_dimensions_mm?.[0]],['entry-floor-tile-width','Ширина плитки прихожей',entry.floor.tile_dimensions_mm?.[1]]])if(Number.isFinite(v))add(id,label,v,true,'обмер владельца');if(Number.isFinite(entry.floor.entry_clear_width_mm))add('entry-transition-wall-width','Между стенами по линии порожка',entry.floor.entry_clear_width_mm,false,'расчёт по обмеру плинтусов');}
  out.push(...officeMeasurementAudit(db));
  return out;
 }
