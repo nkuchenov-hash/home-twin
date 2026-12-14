@@ -676,7 +676,7 @@ function signature() {
    assert.deepEqual(entry.actual_dimensions_mm,[894,145]);
    assert.ok(tiles.length>0&&tiles.every(x=>x.triangles.every(t=>t.every(p=>p[0]>=entry.working_transition_x_mm-1e-5))));
    assert.ok(surfaces.every(x=>x.triangles.every(t=>t.every(p=>p[0]<=entry.working_transition_x_mm+1e-5))));
-   const bench=r.photo_objects.find(x=>x.id===13110);assert.deepEqual(bench.catalog_dimensions_mm,[1100,350,550]);assert.equal(bench.purchase_fit_verified,false);assert.equal(bench.tray_positions.length,4);assert.deepEqual(bench.tray_positions.map(x=>x.shelf),[1,1,2,2]);assert.ok(bench.tray_positions.every(x=>x.z_mm>bench.preview_bounds[0][2]));assert.ok(!r.photo_objects.some(x=>x.id===13111),'No standalone floor tray');
+   const bench=r.photo_objects.find(x=>x.id===13110);assert.deepEqual(bench.catalog_dimensions_mm,[1598,330,540]);assert.deepEqual(bench.catalog_unit_dimensions_mm,[794,330,540]);assert.equal(bench.quantity,2);assert.equal(bench.plan_rings.length,2);assert.deepEqual(bench.tray_positions.map(x=>x.bench),[1,2,1,2]);assert.equal(bench.purchase_fit_verified,false);assert.equal(bench.tray_positions.length,4);assert.deepEqual(bench.tray_positions.map(x=>x.shelf),[1,1,2,2]);assert.ok(bench.tray_positions.every(x=>x.z_mm>bench.preview_bounds[0][2]));assert.ok(!r.photo_objects.some(x=>x.id===13111),'No standalone floor tray');
   }
   assert.ok(covered<=area+1e-6&&covered>area*.97,'Shared finish coverage: '+id+' '+covered+'/'+area);
  }
