@@ -36,6 +36,10 @@ try {
  const frame=await (await iframe.elementHandle()).contentFrame();
  const nav=frame.locator('#nav').getByText(/План|Чертёж|Чертеж/i,{exact:false}).first();await nav.click({timeout:60000});
  await frame.locator('#plan [data-door-id]').first().waitFor({state:'visible',timeout:60000});
+ const rail=frame.locator('#plan [data-layer="canonical-overhead-edges"] [data-source-entity="face-3439531"]');
+ await rail.waitFor({state:'visible',timeout:30000});
+ const railLength=await rail.evaluate(line=>line.getTotalLength());
+ assert.ok(railLength>0,'The published balcony railing is missing from the drawing');
  const result=await frame.evaluate(()=>{
   const root=document.querySelector('#plan'), features=window.twinGeometry.data.working.plan_features;
   return {doors:[...root.querySelectorAll('[data-door-id]')].map(e=>{

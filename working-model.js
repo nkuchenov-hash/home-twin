@@ -2512,6 +2512,16 @@ function architecturalPlan(r){
   balconyDoors.push({id:'balcony-door-2',entity_id:'balcony-door-2',room_id:7,points:ring,closed_leaf:[[a,b],[c,b],[c,d],[a,d]],width_mm:X-x,swing:null,source_object_id:balcony.id,source_status:'archived_door_actual_swing_unconfirmed'});
   openings.push({id:'balcony-door-2',rings:[ring]});
  }
+ const balconyRailTop=r.architecture.find(q=>q.id==='face-3439531');
+ const overheadEdges=[];
+ if(balconyRailTop?.triangles.length){
+  const vertices=balconyRailTop.triangles.flat();
+  const [x0,y0,x1,y1]=bounds(vertices);
+  // Project the existing handrail above the plan cut. Its thin outline
+  // represents the rail itself, leaving the open balcony separate from walls.
+  const centerY=(y0+y1)/2;
+  overheadEdges.push({entity_id:balconyRailTop.id,room_id:8,kind:'balcony_handrail',a:[x0,centerY],b:[x1,centerY]});
+ }
  const polygons=records.map(w=>w.rings),holes=openings.map(w=>w.rings);
  const insideRing=(p,ring)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
  const inside=(p,rings)=>rings.reduce((v,ring)=>v!==insideRing(p,ring),false);
@@ -2574,7 +2584,7 @@ function architecturalPlan(r){
    return [{id:'room-clear-section-'+room.id+'-'+axis,room_id:room.id,a:A,b:B,length_mm:ab[1]-ab[0],source_status:'calculated_working',axis,overview_eligible:true,dimension_kind:'actual_floor_cross_section',display_offset_mm:0}];
   });
  });
- return {cut_height_mm:1000,balcony_doors:balconyDoors,wall_sections:records.map(q=>({id:q.id,rings:q.rings,source_status:q.source_status})),openings,wall_boundary:result,room_dimensions:dims,source:'canonical_runtime_geometry'};
+ return {cut_height_mm:1000,overhead_edges:overheadEdges,balcony_doors:balconyDoors,wall_sections:records.map(q=>({id:q.id,rings:q.rings,source_status:q.source_status})),openings,wall_boundary:result,room_dimensions:dims,source:'canonical_runtime_geometry'};
 }
 
 

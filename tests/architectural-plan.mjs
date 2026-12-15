@@ -9,6 +9,15 @@ assert.equal(p.wall_sections.length,r.walls.length+r.uncertain_walls.length);
 assert.equal(p.openings.length,r.windows.length+8);
 assert.equal(p.balcony_doors.length,1);
 assert.equal(p.balcony_doors[0].source_object_id,2);
+const handrail=p.overhead_edges.find(edge=>edge.kind==='balcony_handrail');
+assert.ok(handrail,'The balcony railing above the section plane must appear as an overhead edge');
+assert.ok(!p.wall_sections.some(w=>w.id===handrail.entity_id),'The railing must not fill the balcony opening as a wall');
+const railingMesh=view.working.surfaces.filter(f=>f.entity_id===handrail.entity_id).flatMap(f=>f.pts);
+assert.ok(railingMesh.length&&railingMesh.every(v=>v[2]>p.cut_height_mm),'The projection must come from the handrail above the cut');
+const xs=railingMesh.map(v=>v[0]),ys=railingMesh.map(v=>v[1]);
+const centerY=(Math.min(...ys)+Math.max(...ys))/2;
+assert.deepEqual([handrail.a,handrail.b],[[Math.min(...xs),centerY],[Math.max(...xs),centerY]]);
+
 assert.equal(new Set(p.room_dimensions.map(d=>d.room_id)).size,r.rooms.length);
 assert.ok(p.room_dimensions.length>=r.rooms.length*2);
 assert.equal(p.room_dimensions.filter(d=>d.room_id===4).length,3);
