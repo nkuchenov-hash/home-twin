@@ -15,6 +15,23 @@ assert.equal(new Set(db.records.architecture.map(a=>a.id)).size,db.records.archi
 const result = {};
 const geometry=engine.openDatabase(result, db);
 const r = db.records;
+{
+ const l=r.lighting,trim=r.architecture.find(q=>q.id==='living-ceiling-cornice');
+ assert.equal(l.border_width_mm,100);
+ assert.equal(l.border_width_mm,db.survey.living_lighting.border_width_mm);
+ assert.ok(trim&&trim.triangles.length===48,'Existing ceiling cornice must be in canonical architecture');
+ assert.deepEqual(trim.color,[31,58,47,255]);
+ const projected=result.working.surfaces.filter(q=>q.entity_id===trim.id);
+ assert.equal(projected.length,48,'Cornice absent from regular actual-state 3D geometry');
+ const z=r.rooms.find(q=>q.id===5).geometry.ceiling_plane_z_mm;
+ assert.ok(projected.some(q=>q.pts.every(p=>p[2]<z)),'Cornice hidden behind ceiling plane');
+ const horizontal=projected.filter(q=>q.pts.every(p=>p[2]===Math.min(...trim.triangles.flat().map(p=>p[2]))));
+ const area=horizontal.reduce((sum,q)=>{const [a,b,c]=q.pts;return sum+Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2},0);
+ const xs=l.region.map(p=>p[0]),ys=l.region.map(p=>p[1]),w=l.border_width_mm,W=Math.max(...xs)-Math.min(...xs),L=Math.max(...ys)-Math.min(...ys);
+ assert.ok(Math.abs(area-(W*L-(W-2*w)*(L-2*w)))<.01,'Cornice does not follow canonical 100 mm perimeter');
+ console.log('PASS: green 100 mm cornice projected in actual architecture independent of lighting scheme');
+}
+
  // Individual door fit is tested before unrelated room checks. Dimensions are
  // per opening, not an equality requirement between different door blocks.
  {
