@@ -39,6 +39,7 @@ try{
  const api=await frame.evaluate(()=>({geometry:window.homeTwinInspection.geometry(),methods:Object.keys(window.homeTwinInspection)}));
  assert.equal(api.geometry.revision,db.revision,'Viewer revision differs from checkout');
  for(const method of ['camera','selectRoom','meshes','pixels','pick','materials','overview','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
+ report.interfaceOpened=true;
  const canvas=frame.locator('canvas.ht3-canvas');await canvas.waitFor({state:'visible'});
  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
  const roomList=await frame.evaluate(()=>{const r=window.twinGeometry.database.records;return r.rooms.flatMap(room=>{const p=r.floors.find(x=>x.id===room.geometry?.floor_id)?.rings?.[0],c=room.geometry?.ceiling;if(!p||!c)return[];const a=p[0],b=p[1],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!L)return[];const nx=-(b[1]-a[1])/L,ny=(b[0]-a[0])/L,z=c.world_z_mm-c.height_mm;return [{id:room.id,name:room.name,pose:{pos:[(a[0]+b[0])/2+nx*950,(a[1]+b[1])/2+ny*950,z+1500],yaw:Math.atan2(-ny,-nx),pitch:0,fov:57}}];});});
