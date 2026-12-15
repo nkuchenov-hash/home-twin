@@ -16,6 +16,18 @@ const result = {};
 const geometry=engine.openDatabase(result, db);
 const r = db.records;
 {
+ const h=r.lighting.existing_power_opening;
+ assert.equal(h.diameter_mm,100);
+ assert.equal(h.field_verified,false);
+ const [x,y,z]=h.center_mm;
+ const contains=t=>{const s=t.map((a,i)=>{const b=t[(i+1)%3];return (b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0])});return s.every(v=>v>=-1e-6)||s.every(v=>v<=1e-6);};
+ assert.ok(!result.working.surfaces.some(f=>f.pts.every(p=>Math.abs(p[2]-z)<5)&&contains(f.pts)),'Existing electrical opening covered by a ceiling surface');
+ assert.ok(result.working.surfaces.some(f=>f.entity_id==='living-ceiling-power-opening-reveal'));
+ assert.ok(result.working.surfaces.some(f=>f.entity_id==='living-ceiling-power-opening-recess'&&contains(f.pts)));
+ console.log('PASS: existing 100 mm ceiling aperture is open in actual room geometry');
+}
+
+{
  const l=r.lighting,trim=r.architecture.find(q=>q.id==='living-ceiling-cornice');
  assert.equal(l.border_width_mm,100);
  assert.equal(l.border_width_mm,db.survey.living_lighting.border_width_mm);
@@ -759,7 +771,7 @@ function signature() {
  near(r.living_wardrobe_geometry_audit.outer_chain_mm.overall_depth_mm,6330,'Archive depth retained separately');
  near(r.living_wardrobe_geometry_audit.outer_chain_mm.main_zone_depth_mm,3695,'Archive main depth retained separately');
  near(meshArea(mesh('floor-room-5')),f.area,'Living plan / floor mesh area',1e-6);
- near(meshArea(mesh('ceiling-room-5')),f.area,'Living plan / ceiling mesh area',1e-6);
+ near(meshArea(mesh('ceiling-room-5'))+(r.lighting.existing_power_opening?.area_mm2||0)/1e6,f.area,'Living gross ceiling area including electrical opening',1e-6);
  const opening=living.geometry.openings.find(x=>x.kind==='window');
  const g=mesh('living-window-glazing');
  assert.ok(g&&g.color[3]<255&&g.field_verified===false,'Window render-only glazing missing or falsely verified');
