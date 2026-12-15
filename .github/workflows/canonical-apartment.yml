@@ -31,3 +31,14 @@ jobs:
       - name: Validate architectural drawing derivation
         if: ${{ !cancelled() }}
         run: node tests/architectural-plan.mjs
+
+      - name: Verify migrated bodies and record independent apartment-wide 3D section diagnostic
+        if: ${{ !cancelled() }}
+        run: node scripts/geometry-section-audit.mjs > geometry-section-audit.json
+      - name: Archive independent section audit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: geometry-section-audit
+          path: geometry-section-audit.json
+          if-no-files-found: warn
