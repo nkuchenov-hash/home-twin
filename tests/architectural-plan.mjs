@@ -322,3 +322,27 @@ console.log('Exact all-room wall-floor intersections, surveyed office clearance 
  assert.ok(Math.abs(a.required_reference_corner_y_mm+r.rooms.find(q=>q.id===9).measurement.length_mm+obs.value_mm-a.window_wall_y_mm)<.001);
 }
 console.log('Living owner depth is independent of derived geometry; cupboard wall section and elevation agree');
+
+
+// Reported living corner defects: independent occupancy samples, not copies
+// of the reported audit lengths. A point contact is not a wall junction.
+{
+ const j=r.living_corner_junction_audit,c=r.living_straight_corner_audit;
+ assert.ok(j&&c);
+ const inside=(p,ring)=>{let hit=false;for(let i=0,k=ring.length-1;i<ring.length;k=i++){const a=ring[i],b=ring[k];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
+ const occupied=pt=>p.wall_sections.some(w=>w.rings.reduce((v,r)=>v!==inside(pt,r),false))&&!p.openings.some(w=>w.rings.reduce((v,r)=>v!==inside(pt,r),false));
+ const [x,X]=j.left_cupboard.x_mm,[y,Y]=j.left_cupboard.y_mm;
+ for(let i=1;i<20;i++)for(let k=1;k<20;k++)assert.ok(occupied([x+(X-x)*i/20,y+(Y-y)*k/20]),'Missing masonry at left cupboard corner');
+ const north=j.north,ny=north.balcony_return_end_y_mm-50;
+ for(const dx of [-.001,0,.001])assert.ok(occupied([north.shared_x_mm+dx,ny]),'Open living facade/return junction');
+ assert.ok(view.working.surfaces.some(s=>s.entity_id==='living-north-facade-exposed-end'),'Missing exposed facade end surface');
+ const [lo,hi]=c.range_y_mm,lf=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===5).geometry.floor_id);
+ for(let i=1;i<20;i++){
+  const yy=lo+(hi-lo)*i/20;
+  assert.ok(!occupied([c.new_inside_x_mm+10,yy])&&inside([c.new_inside_x_mm+10,yy],lf.rings[0]),'False bend intrudes into living clear space');
+  assert.ok(occupied([c.new_inside_x_mm-10,yy]),'Straightened wall is missing masonry');
+ }
+ assert.ok(Math.abs(r.final_room_area_audit.find(q=>q.room_id===5).mesh_minus_plan_m2)<.000001);
+ assert.ok(!r.wall_floor_intersection_audit.find(q=>q.room_id===3).section_overlaps.some(q=>q.wall_id==='wall-section-1'));
+}
+console.log('Living corner regressions: cupboard masonry, facade junction, straight room wall and floor agreement passed');
