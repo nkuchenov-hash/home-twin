@@ -155,21 +155,21 @@
      }else bathStatus='Дверь ванной: архивное полотно не удалось отделить от коробки';
     }catch(e){bathStatus='Дверь ванной: '+e.message}finally{gl.bindBuffer(gl.ARRAY_BUFFER,old);for(const l of bathLayouts)archiveBytes.delete(l.b.buf)}
    }
-   const vs=shader(gl.VERTEX_SHADER,(is2?'#version 300 es\n':'')+(is2?'in vec3 p;in vec4 c;out vec4 col;out vec3 world;':'attribute vec3 p;attribute vec4 c;varying vec4 col;varying vec3 world;')+'uniform vec3 eye,f,r,u;uniform vec2 scale,hinge,turn;void main(){vec2 q=p.xy-hinge;vec2 xy=vec2(turn.x*q.x-turn.y*q.y,turn.y*q.x+turn.x*q.y)+hinge;vec3 wp=vec3(xy,p.z);vec3 v=wp-eye;float z=dot(v,f);gl_Position=vec4(dot(v,r)*scale.x,dot(v,u)*scale.y,z*1.01005025-201.005025,z);col=c;world=wp;}');
+   const vs=shader(gl.VERTEX_SHADER,(is2?'#version 300 es\n':'')+(is2?'in vec3 p;in vec4 c;out vec4 col;out vec3 world;':'attribute vec3 p;attribute vec4 c;varying vec4 col;varying vec3 world;')+'uniform vec3 eye,f,r,u;uniform vec2 scale,hinge,turn;uniform float ortho;void main(){vec2 q=p.xy-hinge;vec2 xy=vec2(turn.x*q.x-turn.y*q.y,turn.y*q.x+turn.x*q.y)+hinge;vec3 wp=vec3(xy,p.z);vec3 v=wp-eye;float z=dot(v,f);gl_Position=ortho>0.0?vec4(dot(v,r)*scale.x,dot(v,u)*scale.y,z/10000.0-1.0,1.0):vec4(dot(v,r)*scale.x,dot(v,u)*scale.y,z*1.01005025-201.005025,z);col=c;world=wp;}');
    const deriv=is2||gl.getExtension('OES_standard_derivatives');
    const fs=shader(gl.FRAGMENT_SHADER,(is2?'#version 300 es\n':deriv?'#extension GL_OES_standard_derivatives : enable\n':'')+'precision highp float;'+(is2?'in vec4 col;in vec3 world;out vec4 result;':'varying vec4 col;varying vec3 world;')+'void main(){float light=1.0;'+(deriv?'vec3 n=normalize(cross(dFdx(world),dFdy(world)));light=0.76+0.24*abs(dot(n,normalize(vec3(.4,.6,1.0))));':'')+(is2?'result':'gl_FragColor')+'=vec4(col.rgb*light,col.a);}');
    const p=gl.createProgram();gl.attachShader(p,vs);gl.attachShader(p,fs);gl.bindAttribLocation(p,0,'p');gl.bindAttribLocation(p,1,'c');gl.linkProgram(p);gl.deleteShader(vs);gl.deleteShader(fs);if(!gl.getProgramParameter(p,gl.LINK_STATUS)){const msg=gl.getProgramInfoLog(p);gl.deleteProgram(p);throw Error(msg)}program=p;vao=is2?gl.createVertexArray():ext.createVertexArrayOES();
   }
   function draw(){const width=Math.max(1,Math.round(canvas.clientWidth*Math.min(w.devicePixelRatio||1,2))),height=Math.max(1,Math.round(canvas.clientHeight*Math.min(w.devicePixelRatio||1,2)));if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
    const old={framebuffer:gl.getParameter(gl.FRAMEBUFFER_BINDING),program:gl.getParameter(gl.CURRENT_PROGRAM),buffer:gl.getParameter(gl.ARRAY_BUFFER_BINDING),vao:gl.getParameter(vaoParam),viewport:gl.getParameter(gl.VIEWPORT),clear:gl.getParameter(gl.COLOR_CLEAR_VALUE),offsetFactor:gl.getParameter(gl.POLYGON_OFFSET_FACTOR),offsetUnits:gl.getParameter(gl.POLYGON_OFFSET_UNITS),depth:gl.getParameter(gl.DEPTH_WRITEMASK),df:gl.getParameter(gl.DEPTH_FUNC),mask:gl.getParameter(gl.COLOR_WRITEMASK),src:gl.getParameter(gl.BLEND_SRC_RGB),dst:gl.getParameter(gl.BLEND_DST_RGB),srcA:gl.getParameter(gl.BLEND_SRC_ALPHA),dstA:gl.getParameter(gl.BLEND_DST_ALPHA),caps:[gl.DEPTH_TEST,gl.CULL_FACE,gl.BLEND,gl.SCISSOR_TEST,gl.POLYGON_OFFSET_FILL].map(k=>[k,gl.isEnabled(k)])};
-   try{gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.useProgram(program);bindVAO(vao);gl.viewport(0,0,width,height);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.disable(gl.SCISSOR_TEST);gl.disable(gl.BLEND);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);gl.colorMask(true,true,true,true);gl.clearColor(.91,.91,.9,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);const a=axes(pose.yaw,pose.pitch),s=1/Math.tan(pose.fov*Math.PI/360);for(const [name,v] of Object.entries({eye:pose.pos,...a}))gl.uniform3fv(gl.getUniformLocation(program,name),v);gl.uniform2f(gl.getUniformLocation(program,'scale'),s/(width/height),s);
+   try{gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.useProgram(program);bindVAO(vao);gl.viewport(0,0,width,height);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.disable(gl.SCISSOR_TEST);gl.disable(gl.BLEND);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);gl.colorMask(true,true,true,true);gl.clearColor(.91,.91,.9,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);const a=axes(pose.yaw,pose.pitch),s=1/Math.tan(pose.fov*Math.PI/360);for(const [name,v] of Object.entries({eye:pose.pos,...a}))gl.uniform3fv(gl.getUniformLocation(program,name),v);const k=pose.orthoHeight?2/pose.orthoHeight:s;gl.uniform1f(gl.getUniformLocation(program,'ortho'),pose.orthoHeight||0);gl.uniform2f(gl.getUniformLocation(program,'scale'),k/(width/height),k);
    gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);for(const transparent of [false,true]){if(transparent){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false)}for(const {b,p,c} of layouts){if(!!b.t!==transparent||hidden.has(String(b.id))||b.project)continue;const d=doors.find(d=>b.walkGroup?.startsWith('door:'+d.id));const a=d?d.angle-(d.baseAngle??d.delta):0;gl.uniform2fv(gl.getUniformLocation(program,'hinge'),d?.hinge||[0,0]);gl.uniform2f(gl.getUniformLocation(program,'turn'),Math.cos(a),Math.sin(a));if(b.walkGroup?.endsWith('finish')){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(-1,-1)}else gl.disable(gl.POLYGON_OFFSET_FILL);gl.bindBuffer(gl.ARRAY_BUFFER,b.buf);gl.vertexAttribPointer(0,p.size,p.type,p.normalized,p.stride,p.offset);gl.vertexAttribPointer(1,c.size,c.type,c.normalized,c.stride,c.offset);gl.drawArrays(gl.TRIANGLES,0,b.n)}}
    }finally{gl.bindFramebuffer(gl.FRAMEBUFFER,old.framebuffer);bindVAO(old.vao);gl.useProgram(old.program);gl.bindBuffer(gl.ARRAY_BUFFER,old.buffer);gl.viewport(...old.viewport);gl.clearColor(...old.clear);gl.polygonOffset(old.offsetFactor,old.offsetUnits);gl.depthMask(old.depth);gl.depthFunc(old.df);gl.colorMask(...old.mask);gl.blendFuncSeparate(old.src,old.dst,old.srcA,old.dstA);for(const [k,on] of old.caps)on?gl.enable(k):gl.disable(k)}
   }
   function tick(t){frame=0;if(!active||!canvas.isConnected)return;if(!canvas.getClientRects().length){stop();return}const dt=last?Math.min(.05,(t-last)/1000):0;last=t;const f=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown')),r=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));if(f||r){const n=Math.hypot(f,r),d=1250*dt/n;nav.move(pose.pos,(Math.cos(pose.yaw)*f+Math.sin(pose.yaw)*r)*d,(Math.sin(pose.yaw)*f-Math.cos(pose.yaw)*r)*d)}
    let animating=false;for(const d of doors){const gap=d.target-d.angle;if(Math.abs(gap)>.001){d.angle+=Math.sign(gap)*Math.min(Math.abs(gap),dt*2.7);animating=true;dirty=true}else d.angle=d.target}try{if(dirty||f||r){dirty=false;draw()}}catch(e){stop();hint.hidden=false;hint.textContent='Режим прогулки: '+e.message;return}if(keys.size||animating)frame=w.requestAnimationFrame(tick);else last=0}
   function request(){dirty=true;if(active&&!frame)frame=w.requestAnimationFrame(tick)}
-  function setRoom(id){const p=nav.spawn(id);if(!p)return false;const room=records.rooms.find(r=>String(r.id)===String(id))||records.rooms.find(r=>r.id===3),g=geometry?.[String(room?.id)],floor=Number.isFinite(g?.ceiling_plane_z_mm)&&Number.isFinite(g?.archive_ceiling_height_mm)?g.ceiling_plane_z_mm-g.archive_ceiling_height_mm:-24.929967;Object.assign(pose,{pos:[...p,floor+1600],yaw:-Math.PI/2,pitch:0,fov:70});return true}
+  function setRoom(id){const p=nav.spawn(id);if(!p)return false;const room=records.rooms.find(r=>String(r.id)===String(id))||records.rooms.find(r=>r.id===3),g=geometry?.[String(room?.id)],floor=Number.isFinite(g?.ceiling_plane_z_mm)&&Number.isFinite(g?.archive_ceiling_height_mm)?g.ceiling_plane_z_mm-g.archive_ceiling_height_mm:-24.929967;Object.assign(pose,{pos:[...p,floor+1600],yaw:-Math.PI/2,pitch:0,fov:70,orthoHeight:0});return true}
   function start(){if(disconnected)return;try{setup();if(!active&&!setRoom(roomsel.value))throw Error('Не найдена свободная точка в комнате');resetLighting();active=true;last=0;btn.textContent='Обзор';btn.setAttribute('aria-pressed','true');hint.hidden=false;hint.textContent='WASD — идти · мышь — смотреть · Esc — освободить курсор';canvas.tabIndex=0;canvas.focus();request()}catch(e){hint.hidden=false;hint.textContent='Режим прогулки: '+e.message}}
   function stop(){if(!active)return;active=false;keys.clear();drag=null;if(frame)w.cancelAnimationFrame(frame);frame=0;if(doc.pointerLockElement===canvas)doc.exitPointerLock();btn.textContent='От первого лица';btn.setAttribute('aria-pressed','false');hint.hidden=true;schedule()}
   function on(el,type,fn,opts=true){el.addEventListener(type,fn,opts);listeners.push(()=>el.removeEventListener(type,fn,opts))}
@@ -186,12 +186,53 @@
   function inspect(next){
    if(!next||!Array.isArray(next.pos)||next.pos.length!==3||!next.pos.every(Number.isFinite)||![next.yaw,next.pitch,next.fov].every(Number.isFinite))throw Error('Invalid diagnostic camera pose');
    if(disconnected)throw Error('Viewer closed');
-   setup();resetLighting();Object.assign(pose,{pos:[...next.pos],yaw:next.yaw,pitch:clamp(next.pitch,-1.45,1.45),fov:clamp(next.fov,15,105)});
+   if(next.orthoHeight!=null&&(!Number.isFinite(next.orthoHeight)||next.orthoHeight<100||next.orthoHeight>30000))throw Error('Invalid orthographic height');
+   setup();resetLighting();Object.assign(pose,{pos:[...next.pos],yaw:next.yaw,pitch:clamp(next.pitch,-Math.PI/2,Math.PI/2),fov:clamp(next.fov,15,105),orthoHeight:next.orthoHeight||0});
    active=true;btn.textContent='Обзор';btn.setAttribute('aria-pressed','true');dirty=false;draw();
    return {pose:{...pose,pos:[...pose.pos]},viewport:[canvas.width,canvas.height],batches:layouts.length,glError:gl.getError()};
   }
   function inspectDoor(id,open){setup();const d=doors.find(x=>x.id===id);if(!d)throw Error('Missing movable door: '+id);d.angle=d.target=open?d.delta:0;draw();return {id,angle:d.angle,endpoint:doorEnd(d),glError:gl.getError(),batches:layouts.filter(l=>l.b.walkGroup?.startsWith('door:'+id)).length};}
-  return {get active(){return active},request,stop,inspect,inspectDoor};
+  // Diagnostic readback from the same GPU buffers that the production walk view draws.
+  function inspectMeshes(id){
+   setup();if(!is2)throw Error('Mesh inspection requires WebGL2');
+   const old=gl.getParameter(gl.ARRAY_BUFFER_BINDING),result=[];
+   try{for(const {b,p,c} of layouts){
+    if(id!=null&&String(b.id)!==String(id))continue;
+    if(p.type!==gl.FLOAT||p.size<3)throw Error('Unsupported position format for '+b.id);
+    gl.bindBuffer(gl.ARRAY_BUFFER,b.buf);const raw=new Uint8Array(gl.getBufferParameter(gl.ARRAY_BUFFER,gl.BUFFER_SIZE));gl.getBufferSubData(gl.ARRAY_BUFFER,0,raw);
+    const v=new DataView(raw.buffer),min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity],colors=new Set();
+    const stride=p.stride||p.size*4,cs=c.stride||c.size*(c.type===gl.FLOAT?4:1);
+    const d=doors.find(d=>b.walkGroup?.startsWith('door:'+d.id)),a=d?d.angle-(d.baseAngle??d.delta):0;
+    for(let i=0;i<b.n;i++){const o=i*stride+p.offset,xyz=[0,1,2].map(j=>v.getFloat32(o+4*j,true));if(d){const x=xyz[0]-d.hinge[0],y=xyz[1]-d.hinge[1];xyz[0]=d.hinge[0]+Math.cos(a)*x-Math.sin(a)*y;xyz[1]=d.hinge[1]+Math.sin(a)*x+Math.cos(a)*y;}
+     xyz.forEach((q,j)=>{if(!Number.isFinite(q))throw Error('Nonfinite GPU vertex');min[j]=Math.min(min[j],q);max[j]=Math.max(max[j],q);});
+     if(colors.size<64&&(c.type===gl.FLOAT||c.type===gl.UNSIGNED_BYTE)){const co=i*cs+c.offset;colors.add([0,1,2].map(j=>c.type===gl.FLOAT?Math.round(v.getFloat32(co+4*j,true)*255):v.getUint8(co+j)).join(','));}
+    }
+    result.push({id:b.id,group:b.walkGroup||null,vertices:b.n,visible:!hidden.has(String(b.id))&&!b.project,min,max,dimensionsMm:max.map((q,j)=>q-min[j]),sampleVertexColors:[...colors],materialMode:'vertex-color (walk renderer)'});
+   }}finally{gl.bindBuffer(gl.ARRAY_BUFFER,old);}
+   return result;
+  }
+  // Ray intersection against actual rendered triangles (not canonical metadata or an AABB).
+  function pickPixel(x,y){
+   if(!active||!is2)throw Error('Activate the WebGL2 inspection camera first');
+   if(![x,y].every(Number.isFinite)||x<0||y<0||x>=canvas.width||y>=canvas.height)throw Error('Pixel outside canvas');
+   const {f,r,u}=axes(pose.yaw,pose.pitch),aspect=canvas.width/canvas.height,px=2*(x+.5)/canvas.width-1,py=1-2*(y+.5)/canvas.height;
+   const k=pose.orthoHeight?pose.orthoHeight/2:Math.tan(pose.fov*Math.PI/360);
+   const shift=r.map((v,j)=>v*px*k*aspect+u[j]*py*k);
+   const origin=pose.pos.map((v,j)=>v+(pose.orthoHeight?shift[j]:0)),dir=f.map((v,j)=>v+(pose.orthoHeight?0:shift[j]));
+   const len=Math.hypot(...dir);for(let j=0;j<3;j++)dir[j]/=len;
+   const sub=(a,b)=>a.map((v,j)=>v-b[j]),dot=(a,b)=>a.reduce((s,v,j)=>s+v*b[j],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+   const old=gl.getParameter(gl.ARRAY_BUFFER_BINDING);let best=null;
+   try{for(const {b,p} of layouts){if(hidden.has(String(b.id))||b.project||p.type!==gl.FLOAT||p.size<3)continue;
+    gl.bindBuffer(gl.ARRAY_BUFFER,b.buf);const raw=new Uint8Array(gl.getBufferParameter(gl.ARRAY_BUFFER,gl.BUFFER_SIZE));gl.getBufferSubData(gl.ARRAY_BUFFER,0,raw);
+    const v=new DataView(raw.buffer),stride=p.stride||p.size*4,d=doors.find(d=>b.walkGroup?.startsWith('door:'+d.id)),a=d?d.angle-(d.baseAngle??d.delta):0;
+    function pt(i){const q=[0,1,2].map(j=>v.getFloat32(i*stride+p.offset+j*4,true));if(d){const x=q[0]-d.hinge[0],y=q[1]-d.hinge[1];q[0]=d.hinge[0]+Math.cos(a)*x-Math.sin(a)*y;q[1]=d.hinge[1]+Math.sin(a)*x+Math.cos(a)*y;}return q;}
+    for(let i=0;i+2<b.n;i+=3){const A=pt(i),B=pt(i+1),C=pt(i+2),e1=sub(B,A),e2=sub(C,A),h=cross(dir,e2),det=dot(e1,h);if(Math.abs(det)<1e-8)continue;const s=sub(origin,A),u=dot(s,h)/det;if(u<0||u>1)continue;const q=cross(s,e1),v=dot(dir,q)/det;if(v<0||u+v>1)continue;const t=dot(e2,q)/det;if(t<=0||best&&t>=best.distanceMm)continue;const point=origin.map((v,j)=>v+t*dir[j]);const depth=dot(sub(point,pose.pos),f);if(depth<(pose.orthoHeight?0:100)||depth>(pose.orthoHeight?20000:20000))continue;best={id:b.id,group:b.walkGroup||null,pointMm:point,distanceMm:t,triangle:i/3};}
+   }}finally{gl.bindBuffer(gl.ARRAY_BUFFER,old);}
+   return best;
+  }
+  function inspectPixels(){if(!active)throw Error('Inspection camera is not active');draw();const data=new Uint8Array(canvas.width*canvas.height*4);gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,data);if(gl.getError()!==0)throw Error('Pixel readback failed');const scan=(axis,fixed)=>{let ranges=[],start=-1,N=axis==='x'?canvas.width:canvas.height;for(let i=0;i<N;i++){const x=axis==='x'?i:fixed,y=axis==='x'?fixed:i,j=4*(y*canvas.width+x),dark=Math.max(data[j],data[j+1],data[j+2])<110;if(dark&&start<0)start=i;if(!dark&&start>=0){ranges.push([start,i-1]);start=-1;}}return ranges.filter(q=>q[1]-q[0]<10).map(q=>(q[0]+q[1])/2);};return {width:canvas.width,height:canvas.height,lines:{hs:scan('x',Math.round(canvas.height*.52)),vs:scan('y',Math.round(canvas.width*.52))}};}
+  function captureFrame(){if(!active)throw Error('Inspection camera is not active');draw();const W=canvas.width,H=canvas.height,raw=new Uint8Array(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,raw);if(gl.getError()!==0)throw Error('Frame readback failed');const image=doc.createElement('canvas');image.width=W;image.height=H;const ctx=image.getContext('2d'),data=ctx.createImageData(W,H);for(let y=0;y<H;y++)data.data.set(raw.subarray((H-1-y)*W*4,(H-y)*W*4),y*W*4);ctx.putImageData(data,0,0);return {png:image.toDataURL('image/png'),width:W,height:H,pose:{...pose,pos:[...pose.pos]}};}
+  return {get active(){return active},request,stop,inspect,inspectDoor,inspectMeshes,inspectPixels,pickPixel,captureFrame};
  }
  const api={mount,navigation,entrance,axes,pointer,layout,surfaceGroup,doorsFromRecords,doorEnd,pickDoor,furnitureCollision,markArchiveUpload,captureUpload,bathroomDoor,splitDoorMesh};if(typeof module!=='undefined'&&module.exports)module.exports=api;else global.HomeTwinWalk=api;
 })(typeof window!=='undefined'?window:globalThis);
