@@ -1,0 +1,71 @@
+name: Published door verification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pages-door-publication.yml'
+permissions:
+  contents: read
+jobs:
+  verify-pages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify actual public assets
+        run: |
+          set -eu
+          base=https://nkuchenov-hash.github.io/home-twin
+          for name in index.html office-update-loader.js working-model.js apartment-db.json walk-camera.js; do
+            curl -fsSL --retry 2 -H 'Cache-Control: no-cache' "$base/$name?publication=$GITHUB_SHA" -o "/tmp/published-$name"
+            echo "PUBLISHED_FILE $name"
+            sha256sum "/tmp/published-$name" "$name"
+          done
+          grep -q 'instantiateSharedInteriorDoors' /tmp/published-working-model.js
+          grep -q 'office-entry-shared-frame-' /tmp/published-working-model.js
+          grep -q 'kitchen-entry-detail-' /tmp/published-working-model.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Open public site and count rendered door blocks
+        env:
+          HOME_TWIN_PASSWORD: ${{ secrets.HOME_TWIN_PASSWORD }}
+        run: |
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          import assert from 'node:assert/strict';
+          const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+          try{
+            const page=await browser.newPage({viewport:{width:1440,height:1000}});
+            await page.goto('https://nkuchenov-hash.github.io/home-twin/?publication='+process.env.GITHUB_SHA);
+            await page.locator('#password').fill(process.env.HOME_TWIN_PASSWORD);
+            await page.locator('#unlock button').click();
+            const iframe=page.locator('iframe[title="Home Twin"]');
+            await iframe.waitFor({timeout:60000});
+            const f=await (await iframe.elementHandle()).contentFrame();
+            await f.waitForFunction(()=>!!window.twinGeometry);
+            await f.evaluate(()=>window.twinNavigate('three'));
+            await f.waitForFunction(()=>!!window.homeTwinInspection);
+            const state=await f.evaluate(()=>{
+              const g=window.twinGeometry,rows=g.database.records.interior_door_template?.instances||[];
+              const surfaces=g.data.working.surfaces;
+              return {revision:g.database.revision,doors:rows.map(d=>({room:d.room,id:d.id,surfaces:surfaces.filter(s=>s.material_id==='interior-door-common-v1'&&s.entity_id&&(s.entity_id.startsWith(({1:'bedroom-entry-',2:'bath-door-',4:'office-',5:'living-entry-',6:'shower-entry-',7:'kitchen-entry-'})[d.room]))).length})),meshes:window.homeTwinInspection.meshes().filter(m=>m.visible).length};
+            });
+            console.log('PUBLISHED_DOORS '+JSON.stringify(state));
+            assert.equal(state.doors.length,6);
+            assert.ok(state.doors.every(d=>d.surfaces>0));
+            for(const id of [1,2,4,5,6,7]){
+              await f.evaluate(id=>window.homeTwinInspection.overview(id),id);
+              await f.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+              await f.locator('canvas.ht3-canvas').screenshot({path:'published-door-room-'+id+'.png'});
+            }
+          }finally{await browser.close()}
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: published-door-overviews
+          path: published-door-room-*.png
+          retention-days: 7
