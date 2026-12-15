@@ -2125,7 +2125,17 @@ function instantiateSharedInteriorDoors(db){
   r.plan_features.push({kind:'door_opening_symbol',entity_id:q.id,room_id:q.room,points:[P(a,y0),P(b,y0),P(b,y1),P(a,y1)],closed_leaf:closed,swing:arc?{points:arc.points,radius_mm:arc.radius_mm,sweep:arc.sweep,status:arc.status}:null,width_mm:width,status:'individual_working_opening'});
  }
  const entryLeaf=r.plan_features.find(f=>f.entity_id==='entrance-main-door'&&f.kind==='door_leaf');
- if(entryLeaf){r.plan_features.push({kind:'door_opening_symbol',entity_id:entryLeaf.entity_id,room_id:3,points:entryLeaf.points,closed_leaf:entryLeaf.points,swing:null,width_mm:Math.max(...entryLeaf.points.map(p=>p[1]))-Math.min(...entryLeaf.points.map(p=>p[1])),status:'owner_measured_entrance_leaf_swing_unconfirmed'});}
+ if(entryLeaf){
+  const entry=r.rooms.find(q=>q.id===3)?.measurement?.upper_entrance_recess?.entry_door;
+  const p=entry.working_profile, survey=entry.owner_survey;
+  const ys=entryLeaf.points.map(q=>q[1]),xs=entryLeaf.points.map(q=>q[0]);
+  const low=Math.min(...ys),high=Math.max(...ys),outer=Math.max(...xs),width=high-low;
+  const side=p.side_frame_width_mm,front=p.trim_face_world_x_mm;
+  const points=[[front,low-side],[front,high+side],[outer,high+side],[outer,low-side]];
+  const swing=survey.swing.direction==='outward'&&survey.swing.hinge_side_from_inside==='right'?
+   {points:[[outer,low],[outer,high],[outer+width,low]],radius_mm:width,sweep:0,status:'owner_confirmed_outward_right_schematic_angle'}:null;
+  r.plan_features.push({kind:'door_opening_symbol',entity_id:entryLeaf.entity_id,room_id:3,points,closed_leaf:entryLeaf.points,swing,width_mm:width,status:'owner_measured_entrance_leaf_and_recess'});
+ }
 
  for(const a of r.architecture)if(a.id.startsWith('bedroom-entry-detail-'))a.material_id=profile.id;
  r.interior_door_template={...profile,instances:[{id:'bedroom-entry',room:1},...targets.map(d=>({id:d.id,room:d.room}))],pending_rooms:[6,7].filter(id=>!targets.some(d=>d.room===id)),scope:'interior room doors only; entrance excluded'};
