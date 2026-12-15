@@ -51,3 +51,16 @@ assert.ok(p.room_dimensions.filter(d=>d.room_id===3).every(d=>d.overview_eligibl
 assert.ok(p.room_dimensions.filter(d=>d.room_id===7).every(d=>d.overview_eligible===true));
 assert.ok(loader.includes('if(d.overview_eligible===false)continue'));
 console.log('North facade gap and misleading corridor envelope regression passed');
+
+const bed=r.bedroom_east_partition_audit;
+assert.ok(bed&&bed.archive_inner_skew_mm>0&&!bed.field_verified);
+assert.ok(Math.abs(north.adjacent_outer_plane_delta_mm)<.001,'North facade must be straight');
+for(const [id,x] of [[3436091,bed.inside_plane_x_mm],[3438369,bed.outside_plane_x_mm]]){
+ const seg=r.segments.find(q=>q.id===id);
+ assert.ok(Math.abs(seg.a[0]-x)<.01&&Math.abs(seg.b[0]-x)<.01,'Bedroom plan partition must be orthogonal');
+ const mesh=view.working.surfaces.filter(q=>q.entity_id==='face-'+id).flatMap(q=>q.pts);
+ assert.ok(mesh.length&&mesh.every(q=>Math.abs(q[0]-x)<.01),'Bedroom mesh must match plan');
+}
+const bf=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===1).geometry.floor_id);
+assert.ok(bf.rings[0].filter(q=>q[0]>bed.inside_plane_x_mm-1).every(q=>Math.abs(q[0]-bed.inside_plane_x_mm)<.01));
+console.log('Bedroom floor and 3D partition are orthogonal; north facade is coplanar');
