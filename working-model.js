@@ -2589,7 +2589,7 @@ function alignLivingEntranceFront(db){
   q.asset_translation_mm=(q.asset_translation_mm||[0,0,0]).map((v,i)=>i===1?v+dy:v);
  }
  const dy=target-d.working_leaf_closed_bounds_mm[1];
- for(const q of r.architecture.filter(q=>q.id.startsWith('living-entry-detail-')||q.id.startsWith('living-entry-shared-frame-')))q.triangles=q.triangles.map(tr=>tr.map(p=>shift(p,dy)));
+ for(const q of r.architecture.filter(q=>q.id.startsWith('living-entry-detail-')||q.id.startsWith('living-entry-shared-frame-')||q.id.startsWith('local-door-rebate-living-entry-')))q.triangles=q.triangles.map(tr=>tr.map(p=>shift(p,dy)));
  for(const q of r.plan_features.filter(q=>q.entity_id==='living-entry')){
   if(q.points)q.points=q.points.map(p=>shift(p,dy));
   if(q.closed_leaf)q.closed_leaf=q.closed_leaf.map(p=>shift(p,dy));
@@ -2600,7 +2600,8 @@ function alignLivingEntranceFront(db){
  d.working_opening_bounds_mm[1]=target;
  if(door.swing?.hinge_world_xy_mm)door.swing.hinge_world_xy_mm=shift(door.swing.hinge_world_xy_mm,dy);
  const hall=r.rooms.find(q=>q.id===3),f=r.floors.find(q=>q.id===hall.geometry.floor_id),mesh=r.architecture.find(q=>q.id==='face-'+f.id);
- f.rings=f.rings.map(ring=>ring.map(p=>p[0]>=3246-.1&&p[0]<=4196?map(p):p));
+ // A 20 x 1.54 mm archive sliver at the old cupboard face is not a floor opening.
+ f.rings=f.rings.filter((ring,i)=>i===0||area(ring)>100).map(ring=>ring.map(p=>p[0]>=3246-.1&&p[0]<=4196?map(p):p));
  f.area=f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);
  hall.geometry.area_m2=f.area;
  if(mesh){const z=mesh.triangles[0][0][2];mesh.triangles=triangulateFace(f.rings.map(ring=>ring.map(p=>[...p,z])),[0,0,1]);}
