@@ -183,3 +183,34 @@ console.log('Living entrance front is coplanar in plan and 3D');
   assert.equal(length.length_mm,2655);
  }
  console.log('Wardrobe length mutation updates the partition, floor, ceiling and drawing from one source');
+
+
+ // Elevation tables must follow the same final geometry as plan and 3D.
+ {
+  const check=(d,v)=>{
+   const rr=d.records,w=rr.rooms.find(q=>q.id===9),m=w.measurement;
+   const val=(id,label)=>v.working.face_measurements[id].find(q=>q[0]===label)[1];
+   const same=(id,label,n)=>assert.ok(Math.abs(val(id,label)-n)<.001,'Stale elevation row '+id+' / '+label);
+   same('wardrobe-left','Чистая площадь',w.geometry.clear_floor_area_m2);
+   same('wardrobe-left','Расстояние между секциями',w.geometry.cabinet_reconstruction.clearance_between_units_mm);
+   same('wardrobe-left','Длина',m.length_mm);
+   same('wardrobe-right','Длина',m.length_mm);
+   same('wardrobe-left','От стены с дверью до прохода',m.door_wall_to_opening_mm);
+   same('wardrobe-left','Ширина прохода',m.opening_width_mm);
+   same('wardrobe-left','От противоположной наружной стены до прохода',m.external_wall_to_opening_mm);
+   for(const id of ['wall-living-right-near','wall-living-right-far'])
+    same(id,'Длина участка',v.engineering.wallgroups[id].width);
+   same('living-entrance-wall','Перепад пола',rr.rooms.find(q=>q.id===5).geometry.openings.find(q=>q.id==='living-entry').level_difference_mm);
+  };
+  check(db,view);
+  const fixture=JSON.parse(read('apartment-db.json')),changed={};
+  const survey=fixture.survey.additional_surveys.find(q=>q.id==='wardrobe');
+  survey.length_mm+=20;survey.door_wall_to_opening_mm+=20;
+  win.HomeTwinWorking.openDatabase(changed,fixture);
+  check(fixture,changed);
+  assert.notEqual(changed.working.face_measurements['wardrobe-left'].find(q=>q[0]==='Чистая площадь')[1],view.working.face_measurements['wardrobe-left'].find(q=>q[0]==='Чистая площадь')[1]);
+  const first=JSON.stringify(changed.working.face_measurements);
+  const again={};win.HomeTwinWorking.openDatabase(again,fixture);
+  assert.equal(JSON.stringify(again.working.face_measurements),first,'Elevation schedule must be idempotent');
+ }
+ console.log('Final elevation schedules and owner measurement mutation passed');

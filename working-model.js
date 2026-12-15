@@ -2781,6 +2781,33 @@ function reconcileFinalRoomAreas(db){
  }
 }
 
+
+// Final elevation schedules must not retain stale archival measurements.
+function syncFinalElevationSchedules(db){
+ const r=db.records;
+ const set=(id,label,value,status)=>{
+  const e=r.elevations.find(q=>q.id===id),row=e?.measurements.find(q=>q[0]===label);
+  assert(row&&Number.isFinite(value),'Missing final elevation value: '+id+' / '+label);
+  row[1]=Math.round(value*1000)/1000;
+  if(status)row[2]=status;
+ };
+ const w=r.rooms.find(q=>q.id===9),m=w.measurement,c=w.geometry.cabinet_reconstruction;
+ const computed='расчёт по итоговой геометрии, не обмер';
+ for(const id of ['wardrobe-left','wardrobe-right'])set(id,'Длина',m.length_mm,'обмер владельца');
+ for(const id of ['wardrobe-near','wardrobe-far'])set(id,'Ширина',m.width_mm,'обмер владельца');
+ set('wardrobe-left','От противоположной наружной стены до прохода',m.external_wall_to_opening_mm,'обмер владельца');
+ set('wardrobe-left','Ширина прохода',m.opening_width_mm,'обмер владельца');
+ set('wardrobe-left','От стены с дверью до прохода',m.door_wall_to_opening_mm,'обмер владельца');
+ set('wardrobe-left','Чистая площадь',w.geometry.clear_floor_area_m2,computed);
+ set('wardrobe-left','Расстояние между секциями',c.clearance_between_units_mm,computed);
+ for(const id of ['wall-living-right-near','wall-living-right-far']){
+  const e=r.elevations.find(q=>q.id===id);
+  set(id,'Длина участка',e.geometry.width,computed);
+ }
+ const door=r.rooms.find(q=>q.id===5).geometry.openings.find(q=>q.id==='living-entry');
+ set('living-entrance-wall','Перепад пола',door.level_difference_mm,'подтверждено владельцем');
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
@@ -2815,6 +2842,7 @@ function openDatabase(D,db){
  reconcileJunctionCuts(db);
  completeCommonBaseboards(db);
  reconcileFinalRoomAreas(db);
+ syncFinalElevationSchedules(db);
  inventoryApartment(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
