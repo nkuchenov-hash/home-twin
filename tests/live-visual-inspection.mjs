@@ -5,7 +5,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
 import {checkReference,within} from './visual-reference.mjs';
-const root=fileURLToPath(new URL('../',import.meta.url));
+const root=path.resolve(fileURLToPath(new URL('../',import.meta.url)));
 const out=path.join(root,'live-inspection-output');
 fs.mkdirSync(out,{recursive:true});
 const db=JSON.parse(fs.readFileSync(path.join(root,'apartment-db.json'),'utf8'));
@@ -19,7 +19,7 @@ try{
  assert.ok(password,'BLOCKED: HOME_TWIN_PASSWORD is not configured; encrypted production interface cannot be opened. No fallback is accepted.');
  server=http.createServer((req,res)=>{try{
   const pathname=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
-  const rel=pathname==='/'?'index.html':pathname.replace(/^\\/+/,''),file=path.resolve(root,rel);
+  const rel=pathname==='/'?'index.html':pathname.slice(1),file=path.resolve(root,rel);
   if(!file.startsWith(root+path.sep)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return;}
   res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});fs.createReadStream(file).pipe(res);
  }catch{res.writeHead(404);res.end();}});
@@ -38,7 +38,7 @@ try{
  await frame.waitForFunction(()=>!!window.homeTwinInspection,{timeout:60000});
  const api=await frame.evaluate(()=>({geometry:window.homeTwinInspection.geometry(),methods:Object.keys(window.homeTwinInspection)}));
  assert.equal(api.geometry.revision,db.revision,'Viewer revision differs from checkout');
- for(const method of ['camera','selectRoom','meshes','pixels','pick','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
+ for(const method of ['camera','selectRoom','meshes','pixels','pick','materials','overview','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
  const canvas=frame.locator('canvas.ht3-canvas');await canvas.waitFor({state:'visible'});
  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
  const roomList=await frame.evaluate(()=>{const r=window.twinGeometry.database.records;return r.rooms.flatMap(room=>{const p=r.floors.find(x=>x.id===room.geometry?.floor_id)?.rings?.[0],c=room.geometry?.ceiling;if(!p||!c)return[];const a=p[0],b=p[1],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!L)return[];const nx=-(b[1]-a[1])/L,ny=(b[0]-a[0])/L,z=c.world_z_mm-c.height_mm;return [{id:room.id,name:room.name,pose:{pos:[(a[0]+b[0])/2+nx*950,(a[1]+b[1])/2+ny*950,z+1500],yaw:Math.atan2(-ny,-nx),pitch:0,fov:57}}];});});
@@ -50,6 +50,11 @@ try{
   record('room-'+room.id,result);
  }
  const bath=roomList.find(x=>Number(x.id)===2);assert.ok(bath);
+ const atlas=await frame.evaluate(id=>{const a=window.homeTwinInspection;a.overview(id);return a.materials();},bath.id);
+ await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ await canvas.screenshot({path:path.join(out,'bath-overview-materials.png')});
+ fs.writeFileSync(path.join(out,'materials.json'),JSON.stringify(atlas,null,2));
+ record('material-inspector',{swatches:atlas.swatches.length,atlasPresent:atlas.atlasPresent,mode:atlas.mode});
  const measured=await frame.evaluate(({id,pose})=>{const a=window.homeTwinInspection;a.selectRoom(id);const state=a.camera({...pose,orthoHeight:1500});return {state,pixels:a.pixels()};},bath);
  assert.equal(measured.state.glError,0);assert.equal(measured.state.pose.orthoHeight,1500);
  await canvas.screenshot({path:path.join(out,'bath-orthographic.png')});
