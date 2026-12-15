@@ -11,6 +11,9 @@ fs.mkdirSync(out,{recursive:true});
 const db=JSON.parse(fs.readFileSync(path.join(root,'apartment-db.json'),'utf8'));
 const report={revision:db.revision,commit:process.env.GITHUB_SHA||null,liveChecked:false,checks:[],errors:[],photoMatch:'not-verified',referenceBaseline:'not-verified'};
 let browser,server,page,frame;
+let stage='startup';
+report.browserEvents=[];
+const note=(type,message)=>{report.browserEvents.push({stage,type,message:String(message).slice(0,800)});if(report.browserEvents.length>100)report.browserEvents.shift();};
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml'};
 function record(name,detail){report.checks.push({name,detail});}
 function medianPitch(a){const d=a.slice(1).map((v,i)=>v-a[i]).filter(v=>v>20).sort((a,b)=>a-b);return d.length?d[Math.floor(d.length/2)]:null;}
@@ -28,14 +31,29 @@ try{
  report.url=url;
  browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  page=await browser.newPage({viewport:{width:1440,height:1000},deviceScaleFactor:1});
- page.on('pageerror',e=>report.errors.push(e.message));
+ page.on('pageerror',e=>{report.errors.push(e.message);note('pageerror',e.message);});
+ page.on('console',m=>{if(['warning','error'].includes(m.type()))note(m.type(),m.text());});
+ page.on('requestfailed',q=>note('requestfailed',new URL(q.url()).pathname+' '+q.failure()?.errorText));
+ page.on('response',q=>{if(q.status()>=400)note('http',q.status()+' '+new URL(q.url()).pathname);});
+ stage='login page';
  await page.goto(url,{waitUntil:'domcontentloaded'});
+ stage='unlock';
  await page.locator('#password').fill(password);await page.locator('#unlock button').click();
  const iframe=page.locator('iframe[title="Home Twin"]');await iframe.waitFor({timeout:60000});
  frame=await (await iframe.elementHandle()).contentFrame();assert.ok(frame);
- await frame.waitForFunction(()=>typeof window.twinNavigate==='function',{timeout:60000});
- await frame.evaluate(()=>window.twinNavigate('three'));
- await frame.waitForFunction(()=>!!window.homeTwinInspection,{timeout:60000});
+ stage='iframe initialization';
+ await frame.waitForLoadState('domcontentloaded',{timeout:90000});
+ const state=()=>frame.evaluate(()=>({ready:document.readyState,nav:typeof window.twinNavigate,working:typeof window.HomeTwinWorking,geometry:!!window.twinGeometry,walk:typeof window.HomeTwinWalk,inspection:!!window.homeTwinInspection,controls:[...document.querySelectorAll('#nav button,#nav a')].map(e=>({label:e.textContent.trim().slice(0,70),title:e.title,aria:e.getAttribute('aria-label')})),canvases:document.querySelectorAll('canvas').length}));
+ report.initialState=await state();
+ stage='open 3D view';
+ const nav=frame.locator('#nav').getByText(/3D|3Д|Трёхмерная/i,{exact:false}).first();
+ if(await nav.isVisible())await nav.click();
+ else if(await frame.evaluate(()=>typeof window.twinNavigate==='function'))await frame.evaluate(()=>window.twinNavigate('three'));
+ else throw Error('3D navigation not found: '+JSON.stringify(await state()));
+ stage='wait for production inspector';
+ await frame.waitForFunction(()=>!!window.homeTwinInspection,undefined,{timeout:120000});
+ report.initializedState=await state();
+ stage='inspect production scene';
  const api=await frame.evaluate(()=>({geometry:window.homeTwinInspection.geometry(),methods:Object.keys(window.homeTwinInspection)}));
  assert.equal(api.geometry.revision,db.revision,'Viewer revision differs from checkout');
  for(const method of ['camera','selectRoom','meshes','pixels','pick','materials','overview','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
@@ -103,8 +121,11 @@ try{
  assert.equal(report.photoMatch,'passed','Photographic comparisons failed or are missing');
  assert.equal(report.referenceBaseline,'passed','Version regression comparisons failed or are missing');
 }catch(e){
- report.failure=e.message;console.error(e.message);
+ report.failure=e.message;report.failureStage=stage;console.error('INSPECTION_STAGE '+stage+' '+e.message);
+ if(frame)report.failureState=await frame.evaluate(()=>({ready:document.readyState,nav:typeof window.twinNavigate,working:typeof window.HomeTwinWorking,geometry:!!window.twinGeometry,walk:typeof window.HomeTwinWalk,inspection:!!window.homeTwinInspection,canvases:document.querySelectorAll('canvas').length,controls:[...document.querySelectorAll('#nav button,#nav a')].map(e=>e.textContent.trim().slice(0,70))})).catch(()=>null);
+ console.log('INSPECTION_DIAGNOSTICS '+JSON.stringify({stage,initial:report.initialState,failure:report.failureState,events:report.browserEvents}));
  if(frame)await frame.locator('canvas.ht3-canvas').screenshot({path:path.join(out,'failure.png'),timeout:3000}).catch(()=>{});
+ if(page)await page.screenshot({path:path.join(out,'failure-interface.png'),timeout:5000}).catch(()=>{});
  process.exitCode=1;
 }finally{
  fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));
