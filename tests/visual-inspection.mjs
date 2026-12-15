@@ -6,23 +6,24 @@ const root=new URL('../',import.meta.url),read=n=>fs.readFileSync(new URL(n,root
 const database=JSON.parse(read('apartment-db.json'));
 const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const page=await browser.newPage({viewport:{width:1000,height:800},deviceScaleFactor:1});
-const errors=[],diagnostics=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(['error','warning'].includes(m.type()))diagnostics.push(m.text().slice(0,500))});page.on('requestfailed',q=>diagnostics.push(q.url().split('?')[0]+' '+q.failure()?.errorText));
+const livePage=await browser.newPage({viewport:{width:1000,height:800},deviceScaleFactor:1});
+const errors=[],diagnostics=[];for(const p of [page,livePage]){p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(['error','warning'].includes(m.type()))diagnostics.push(m.text().slice(0,500))});p.on('requestfailed',q=>diagnostics.push(q.url().split('?')[0]+' '+q.failure()?.errorText));}
 const password=process.env.HOME_TWIN_PASSWORD;
 const live='https://nkuchenov-hash.github.io/home-twin/';
 try {
- await page.goto(live+'?inspection='+Date.now(),{waitUntil:'domcontentloaded'});
+ await livePage.goto(live+'?inspection='+Date.now(),{waitUntil:'domcontentloaded'});
  let liveFrame=null,liveFailure=null;
  fs.mkdirSync('inspection-output',{recursive:true});
  if(password){try{
-  await page.locator('#password').fill(password);await page.locator('#unlock button').click();
-  const iframe=page.locator('iframe[title="Home Twin"]');await iframe.waitFor({timeout:60000});
+  await livePage.locator('#password').fill(password);await livePage.locator('#unlock button').click();
+  const iframe=livePage.locator('iframe[title="Home Twin"]');await iframe.waitFor({timeout:60000});
   liveFrame=await (await iframe.elementHandle()).contentFrame();
   await liveFrame.waitForFunction(()=>typeof window.twinNavigate==='function',undefined,{timeout:120000});
   await liveFrame.evaluate(()=>window.twinNavigate('three'));
   await liveFrame.waitForFunction(()=>!!window.homeTwinInspection||!!window.homeTwinInspectionError,undefined,{timeout:120000});
   const initError=await liveFrame.evaluate(()=>window.homeTwinInspectionError||null);if(initError)throw Error(initError);
   const livePose=await liveFrame.evaluate(()=>{const r=window.twinGeometry.database.records,room=r.rooms.find(x=>x.id===2),p=r.floors.find(x=>x.id===room.geometry.floor_id).rings[0],a=p[0],b=p[1],L=Math.hypot(b[0]-a[0],b[1]-a[1]),nx=-(b[1]-a[1])/L,ny=(b[0]-a[0])/L,z=room.geometry.ceiling.world_z_mm-room.geometry.ceiling.height_mm;return {pos:[(a[0]+b[0])/2+nx*950,(a[1]+b[1])/2+ny*950,z+1500],yaw:Math.atan2(-ny,-nx),pitch:0,fov:57}});await liveFrame.evaluate(p=>window.homeTwinInspection.camera(p),livePose);fs.mkdirSync('inspection-output',{recursive:true});await liveFrame.locator('canvas.ht3-canvas').screenshot({path:'inspection-output/bath-wall-live.png'});console.log('LIVE_UI: unlocked actual published viewer and captured bathroom');
- }catch(e){liveFailure=String(e);console.error('LIVE_UI_FAILED '+liveFailure);await page.screenshot({path:'inspection-output/live-failure.png'}).catch(()=>{});}
+ }catch(e){liveFailure=String(e);console.error('LIVE_UI_FAILED '+liveFailure);await livePage.screenshot({path:'inspection-output/live-failure.png'}).catch(()=>{});}
  }else liveFailure='HOME_TWIN_PASSWORD secret not configured';
  // The fallback exercises the existing production camera and real canonical database,
  // not a hand-built synthetic tile sample or a second persistent model.
@@ -41,7 +42,22 @@ try {
   const z=room.geometry.ceiling.world_z_mm-room.geometry.ceiling.height_mm;
   const pose={pos:[(A[0]+B[0])/2+nx*950,(A[1]+B[1])/2+ny*950,z+1500],yaw:Math.atan2(-ny,-nx),pitch:0,fov:57};
   window.inspectCanonicalDoor=()=>{const s=room.geometry.openings.find(q=>q.kind==='door').swing,h=s.hinge_world_xy_mm,f=s.free_edge_closed_world_xy_mm;return camera.inspect({pos:[h[0]-1150,(h[1]+f[1])/2,z+1100],yaw:0,pitch:0,fov:65})};
-  window.inspectDoorPose=(id,open)=>{const d=HomeTwinWalk.doorsFromRecords(r).find(x=>x.id===id)||(id==='bathroom-door-63'?HomeTwinWalk.bathroomDoor(r):null);if(!d)throw Error('No canonical door '+id);const mid=d.hinge.map((x,i)=>(x+d.closed[i])/2),u=d.closed.map((x,i)=>(x-d.hinge[i])/d.length),n=[-u[1],u[0]],room=r.rooms.find(x=>x.id===({ 'living-entry':5,'office-detail-door':4,'bathroom-door-63':2})[id]),nav=HomeTwinWalk.navigation(r);const candidates=[1,-1].flatMap(sign=>[1150,950,800].map(dist=>[mid[0]+sign*n[0]*dist,mid[1]+sign*n[1]*dist]));const p=candidates.find(p=>nav.valid(...p));if(!p)throw Error('No accessible camera pose '+id);const z=room.geometry.ceiling?.world_z_mm-room.geometry.ceiling?.height_mm;const base=Number.isFinite(z)?z:(room.geometry.ceiling_plane_z_mm-room.geometry.archive_ceiling_height_mm);camera.inspect({pos:[...p,(Number.isFinite(base)?base:-25)+1100],yaw:Math.atan2(mid[1]-p[1],mid[0]-p[0]),pitch:0,fov:65});return camera.inspectDoor(id,open)};
+  const pixelSnapshot=()=>{const p=new Uint8Array(canvas.width*canvas.height*4);gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,p);return p};
+  const difference=(a,b)=>{let changed=0;for(let i=0;i<a.length;i+=4)if(Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]))>18)changed++;return changed/(a.length/4)};
+  const chosen=new Map();
+  window.inspectDoorPose=(id,open)=>{
+   const d=HomeTwinWalk.doorsFromRecords(r).find(x=>x.id===id)||(id==='bathroom-door-63'?HomeTwinWalk.bathroomDoor(r):null);if(!d)throw Error('No canonical door '+id);
+   const mid=d.hinge.map((x,i)=>(x+d.closed[i])/2),u=d.closed.map((x,i)=>(x-d.hinge[i])/d.length),n=[-u[1],u[0]],room=r.rooms.find(x=>x.id===({'living-entry':5,'office-detail-door':4,'bathroom-door-63':2})[id]),nav=HomeTwinWalk.navigation(r);
+   const z=room.geometry.ceiling?.world_z_mm-room.geometry.ceiling?.height_mm,base=Number.isFinite(z)?z:(room.geometry.ceiling_plane_z_mm-room.geometry.archive_ceiling_height_mm);
+   if(!chosen.has(id)){
+    const candidates=[1,-1].flatMap(sign=>[1000,1300,1600,800].flatMap(dist=>[0,-300,300].map(offset=>[mid[0]+sign*n[0]*dist+u[0]*offset,mid[1]+sign*n[1]*dist+u[1]*offset]))).filter(p=>nav.valid(...p));
+    let best=null;
+    for(const p of candidates){const pose={pos:[...p,(Number.isFinite(base)?base:-25)+1100],yaw:Math.atan2(mid[1]-p[1],mid[0]-p[0]),pitch:0,fov:72};camera.inspect(pose);camera.inspectDoor(id,false);const closed=pixelSnapshot();camera.inspectDoor(id,true);const score=difference(closed,pixelSnapshot());if(!best||score>best.score)best={pose,score};}
+    if(!best||best.score<.025)throw Error('Door not visibly moving in any accessible camera pose: '+id+' '+JSON.stringify(best));
+    chosen.set(id,best);
+   }
+   const best=chosen.get(id);camera.inspect(best.pose);return {...camera.inspectDoor(id,open),camera:best.pose,changed_pixel_fraction:best.score};
+  };
   const state=camera.inspect(pose),pixels=new Uint8Array(canvas.width*canvas.height*4);gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
   const runs=(axis,fixed)=>{let ranges=[],start=-1,N=axis==='x'?canvas.width:canvas.height;for(let i=0;i<N;i++){const x=axis==='x'?i:fixed,y=axis==='x'?fixed:i,j=4*(y*canvas.width+x),dark=Math.max(pixels[j],pixels[j+1],pixels[j+2])<110;if(dark&&start<0)start=i;if(!dark&&start>=0){ranges.push([start,i-1]);start=-1}}return ranges.filter(q=>q[1]-q[0]<10).map(q=>(q[0]+q[1])/2)};
   const hs=runs('x',Math.round(canvas.height*.52)),vs=runs('y',Math.round(canvas.width*.52));
@@ -65,7 +81,7 @@ try {
  await page.locator('canvas').screenshot({path:'inspection-output/bath-door-canonical.png'});
  console.log('BATH_DOOR_CANONICAL_CAMERA '+JSON.stringify(doorState));
 
- for(const id of ['bathroom-door-63','living-entry','office-detail-door'])for(const open of [false,true]){const state=await page.evaluate(({id,open})=>window.inspectDoorPose(id,open),{id,open});assert.equal(state.glError,0);assert.ok(state.batches>0,'Missing moving surfaces '+id);await page.locator('canvas').screenshot({path:`inspection-output/${id}-${open?'open':'closed'}.png`});console.log('DOOR '+JSON.stringify(state));}
+ for(const id of ['bathroom-door-63','living-entry','office-detail-door'])for(const open of [false,true]){const state=await page.evaluate(({id,open})=>window.inspectDoorPose(id,open),{id,open});assert.equal(state.glError,0);assert.ok(state.batches>0,'Missing moving surfaces '+id);assert.ok(state.changed_pixel_fraction>=.025,'Door not visible '+id);await page.locator('canvas').screenshot({path:`inspection-output/${id}-${open?'open':'closed'}.png`});console.log('DOOR '+JSON.stringify(state));if(liveFrame&&!liveFailure){const liveDoor=await liveFrame.evaluate(({id,open,pose})=>{window.homeTwinInspection.camera(pose);return window.homeTwinInspection.door(id,open)},{id,open,pose:state.camera});assert.equal(liveDoor.glError,0);assert.ok(liveDoor.batches>0);await liveFrame.locator('canvas.ht3-canvas').screenshot({path:`inspection-output/live-${id}-${open?'open':'closed'}.png`});}}
  assert.deepEqual(errors,[]);assert.equal(liveFailure,null,'Published viewer verification failed: '+JSON.stringify({liveFailure,diagnostics}));
  console.log('PASS production camera + actual canonical geometry pixel proportions');
 }finally{await browser.close()}
