@@ -1,0 +1,23 @@
+name: Build catalog entrance furniture
+on:
+  push:
+    branches: [design/entry-catalog-components]
+    paths: ['scripts/catalog-entry-furniture.mjs', '.github/workflows/entry-catalog-components.yml']
+permissions:
+  contents: write
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/catalog-entry-furniture.mjs
+      - name: Save canonical design revision
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apartment-db.json
+          git commit -m "Fit canonical furniture to catalog parts"
+          git push origin HEAD:refs/heads/design/entry-catalog-components
+      - run: node tests/canonical-apartment.mjs
+      - if: always()
+        run: node tests/database-consistency.mjs --strict
