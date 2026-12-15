@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {chromium} from 'playwright';
+import {checkReference,within} from './visual-reference.mjs';
+import {compareBathTileProfile} from './bath-tile-photo-profile.mjs';
+const root=path.resolve(fileURLToPath(new URL('../',import.meta.url)));
+const out=path.join(root,'live-inspection-output');
+fs.mkdirSync(out,{recursive:true});
+const db=JSON.parse(fs.readFileSync(path.join(root,'apartment-db.json'),'utf8'));
+const report={revision:db.revision,commit:process.env.GITHUB_SHA||null,liveChecked:false,checks:[],errors:[],photoMatch:'not-verified',referenceBaseline:'not-verified'};
+let browser,server,page,frame;
+let stage='startup';
+report.browserEvents=[];
+const note=(type,message)=>{report.browserEvents.push({stage,type,message:String(message).slice(0,800)});if(report.browserEvents.length>100)report.browserEvents.shift();};
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml'};
+function record(name,detail){report.checks.push({name,detail});}
+function medianPitch(a){const d=a.slice(1).map((v,i)=>v-a[i]).filter(v=>v>20).sort((a,b)=>a-b);return d.length?d[Math.floor(d.length/2)]:null;}
+try{
+ const password=process.env.HOME_TWIN_PASSWORD;
+ assert.ok(password,'BLOCKED: HOME_TWIN_PASSWORD is not configured; encrypted production interface cannot be opened. No fallback is accepted.');
+ server=http.createServer((req,res)=>{try{
+  const pathname=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
+  const rel=pathname==='/'?'index.html':pathname.slice(1),file=path.resolve(root,rel);
+  if(!file.startsWith(root+path.sep)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return;}
+  res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});fs.createReadStream(file).pipe(res);
+ }catch{res.writeHead(404);res.end();}});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const url=process.env.HOME_TWIN_INSPECTION_URL||('http://127.0.0.1:'+server.address().port+'/');
+ report.url=url;
+ browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ page=await browser.newPage({viewport:{width:1440,height:1000},deviceScaleFactor:1});
+ page.on('pageerror',e=>{report.errors.push(e.message);note('pageerror',e.message);});
+ page.on('console',m=>{if(['warning','error'].includes(m.type()))note(m.type(),m.text());});
+ page.on('requestfailed',q=>note('requestfailed',new URL(q.url()).pathname+' '+q.failure()?.errorText));
+ page.on('response',q=>{if(q.status()>=400)note('http',q.status()+' '+new URL(q.url()).pathname);});
+ stage='login page';
+ await page.goto(url,{waitUntil:'domcontentloaded'});
+ stage='unlock';
+ await page.locator('#password').fill(password);await page.locator('#unlock button').click();
+ const iframe=page.locator('iframe[title="Home Twin"]');await iframe.waitFor({timeout:60000});
+ frame=await (await iframe.elementHandle()).contentFrame();assert.ok(frame);
+ stage='iframe initialization';
+ await frame.waitForLoadState('domcontentloaded',{timeout:90000});
+ const state=()=>frame.evaluate(()=>({ready:document.readyState,nav:typeof window.twinNavigate,working:typeof window.HomeTwinWorking,geometry:!!window.twinGeometry,walk:typeof window.HomeTwinWalk,inspection:!!window.homeTwinInspection,controls:[...document.querySelectorAll('#nav button,#nav a')].map(e=>({label:e.textContent.trim().slice(0,70),title:e.title,aria:e.getAttribute('aria-label')})),canvases:document.querySelectorAll('canvas').length}));
+ report.initialState=await state();
+ stage='open 3D view';
+ const nav=frame.locator('#nav').getByText(/3D|3Д|Трёхмерная/i,{exact:false}).first();
+ if(await nav.isVisible())await nav.click();
+ else if(await frame.evaluate(()=>typeof window.twinNavigate==='function'))await frame.evaluate(()=>window.twinNavigate('three'));
+ else throw Error('3D navigation not found: '+JSON.stringify(await state()));
+ stage='wait for production inspector';
+ await frame.waitForFunction(()=>!!window.homeTwinInspection,undefined,{timeout:120000});
+ report.initializedState=await state();
+ stage='inspect production scene';
+ const api=await frame.evaluate(()=>({geometry:window.homeTwinInspection.geometry(),methods:Object.keys(window.homeTwinInspection)}));
+ assert.equal(api.geometry.revision,db.revision,'Viewer revision differs from checkout');
+ for(const method of ['camera','selectRoom','meshes','pixels','capture','pick','materials','overview','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
+ report.interfaceOpened=true;
+ const canvas=frame.locator('canvas').first();await canvas.waitFor({state:'visible'});
+ await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ function saveCapture(name,capture){assert.ok(capture.png.startsWith('data:image/png;base64,'),'Expected real GPU PNG');fs.writeFileSync(path.join(out,name),Buffer.from(capture.png.split(',')[1],'base64'));return {width:capture.width,height:capture.height,pose:capture.pose};}
+ const roomList=await frame.evaluate(()=>{
+  const g=window.twinGeometry,r=g.database.records;
+  const inside=(p,ring)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
+  return r.rooms.map(room=>{
+   const floor=r.floors.find(x=>String(x.id)===String(room.geometry?.floor_id)),ring=floor?.rings?.[0];
+   if(!ring||ring.length<3)throw Error('Missing floor contour for '+room.id);
+   const area=ring.reduce((sum,a,i)=>{const b=ring[(i+1)%ring.length];return sum+a[0]*b[1]-b[0]*a[1];},0),sign=Math.sign(area);
+   const edges=ring.map((a,i)=>{const b=ring[(i+1)%ring.length];return {a,b,L:Math.hypot(b[0]-a[0],b[1]-a[1]),i};}).filter(e=>e.L>100);
+   if(Number(room.id)!==2)edges.sort((a,b)=>b.L-a.L);
+   const c=room.geometry?.ceiling,eng=g.data?.engineering?.room_geometry?.[String(room.id)],zg=room.geometry;
+   const levels=[[c?.world_z_mm,c?.height_mm],[eng?.ceiling_plane_z_mm,eng?.archive_ceiling_height_mm],[zg?.ceiling_plane_z_mm,zg?.archive_ceiling_height_mm]];
+   const pair=levels.find(a=>a.every(Number.isFinite)),z=pair?pair[0]-pair[1]:-24.929967;
+   const bb=room.geometry.bounds,valid=p=>inside(p,ring)&&!floor.rings.slice(1).some(q=>inside(p,q));
+   const candidates=[];for(let i=1;i<12;i++)for(let j=1;j<12;j++){const p=[bb[0]+(bb[2]-bb[0])*i/12,bb[1]+(bb[3]-bb[1])*j/12];if(!valid(p))continue;const clearance=Math.min(...edges.map(({a,b,L})=>{const t=Math.max(0,Math.min(1,((p[0]-a[0])*(b[0]-a[0])+(p[1]-a[1])*(b[1]-a[1]))/(L*L)));return Math.hypot(p[0]-a[0]-t*(b[0]-a[0]),p[1]-a[1]-t*(b[1]-a[1]));}));candidates.push({p,clearance});}
+   candidates.sort((a,b)=>b.clearance-a.clearance);const center=candidates[0]?.p;
+   for(const {a,b,L,i} of edges){const nx=sign*-(b[1]-a[1])/L,ny=sign*(b[0]-a[0])/L;
+    for(const d of [950,700,450,250]){const p=[(a[0]+b[0])/2+nx*d,(a[1]+b[1])/2+ny*d];if(inside(p,ring)&&!floor.rings.slice(1).some(q=>inside(p,q)))return {id:room.id,name:room.name,edge:i,floorZSource:pair?'geometry':'archive walk default',pose:{pos:[...p,z+1500],yaw:Math.atan2(-ny,-nx),pitch:0,fov:57},views:[0,1,2,3].map(k=>({pos:[...(center||p),z+1450],yaw:Math.atan2(-ny,-nx)+Math.PI*k/2,pitch:-.12,fov:85}))};}
+   }
+   throw Error('No interior camera pose for room '+room.id);
+  });
+ });
+ assert.deepEqual(roomList.map(r=>String(r.id)).sort(),db.records.rooms.map(r=>String(r.id)).sort(),'Incomplete room coverage');
+ record('room-coverage',roomList.map(({id,name,edge,floorZSource})=>({id,name,edge,floorZSource})));
+ for(const room of roomList){
+  const result=await frame.evaluate(({id,pose})=>{const a=window.homeTwinInspection;a.selectRoom(id);return {state:a.camera(pose),selected:a.geometry().room,capture:a.capture()};},room);
+  assert.equal(String(result.selected),String(room.id));assert.equal(result.state.glError,0);assert.ok(result.state.batches>0);
+  const primary=saveCapture('room-'+room.id+'.png',result.capture),views=[];
+  for(const [i,pose] of room.views.entries()){const v=await frame.evaluate(p=>{const a=window.homeTwinInspection;const s=a.camera(p);if(s.glError)throw Error('WebGL camera error');return a.capture();},pose);views.push(saveCapture('room-'+room.id+'-view-'+i+'.png',v));}
+  await frame.evaluate(id=>window.homeTwinInspection.overview(id),room.id);
+  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  await canvas.screenshot({timeout:30000,path:path.join(out,'room-'+room.id+'-overview.png')});
+  record('room-'+room.id,{state:result.state,selected:result.selected,primary,views});
+ }
+ const bath=roomList.find(x=>Number(x.id)===2);assert.ok(bath);
+ const atlas=await frame.evaluate(id=>{const a=window.homeTwinInspection;a.overview(id);return a.materials();},bath.id);
+ await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ await canvas.screenshot({timeout:30000,path:path.join(out,'bath-overview-materials.png')});
+ fs.writeFileSync(path.join(out,'materials.json'),JSON.stringify(atlas,null,2));
+ record('material-inspector',{swatches:atlas.swatches.length,atlasPresent:atlas.atlasPresent,mode:atlas.mode});
+ const measured=await frame.evaluate(({id,pose})=>{const a=window.homeTwinInspection;a.selectRoom(id);const state=a.camera({...pose,orthoHeight:1500});return {state,pixels:a.pixels(),capture:a.capture()};},bath);
+ assert.equal(measured.state.glError,0);assert.equal(measured.state.pose.orthoHeight,1500);
+ saveCapture('bath-orthographic.png',measured.capture);
+ const horizontal=medianPitch(measured.pixels.lines.hs),vertical=medianPitch(measured.pixels.lines.vs),ratio=horizontal&&vertical?horizontal/vertical:null;
+ const stepMm=[horizontal*1500/measured.pixels.height,vertical*1500/measured.pixels.height];
+ record('bath-tile-pixels',{horizontal,vertical,ratio,stepMm,expectedStepMm:[183,118],expected:183/118,pose:measured.state.pose});
+ report.bathTilePhotoProfile=compareBathTileProfile(path.join(out,'bath-orthographic.png'),measured.state.pose);
+ record('bath-tile-photo-profile',report.bathTilePhotoProfile);
+ console.log('BATH_TILE_PHOTO_PROFILE '+JSON.stringify(report.bathTilePhotoProfile));
+ const meshes=await frame.evaluate(()=>window.homeTwinInspection.meshes());
+ assert.ok(meshes.length>0&&meshes.every(m=>m.dimensionsMm.every(Number.isFinite)));
+ fs.writeFileSync(path.join(out,'render-meshes.json'),JSON.stringify(meshes,null,2));
+ const visible=meshes.find(m=>m.visible&&Number(m.id)>=1000&&Number(m.id)<900000);
+ assert.ok(visible,'No addressable furniture/fixture mesh found');
+ const toggle=await frame.evaluate(id=>{const a=window.homeTwinInspection;try{return {hidden:a.hide(id,true),visibleAfterHide:a.meshes(id).some(x=>x.visible),restored:a.hide(id,false)===false};}finally{a.hide(id,false);}},visible.id);
+ assert.deepEqual(toggle,{hidden:true,visibleAfterHide:false,restored:true});record('mesh-hide-restore',{id:visible.id,...toggle});
+ assert.equal(await frame.evaluate(()=>window.homeTwinInspection.distance([0,0,0],[180,115,0])),Math.hypot(180,115));
+ record('distance-mm','3D point distance');
+ const hits=await frame.evaluate(()=>{const a=window.homeTwinInspection,v=a.viewport();return [a.pick(v.width*.45,v.height*.5),a.pick(v.width*.55,v.height*.5)];});
+ assert.ok(hits.every(x=>x&&x.pointMm.every(Number.isFinite)),'No actual surface under ruler points');
+ record('surface-ruler',{hits,distanceMm:Math.hypot(...hits[0].pointMm.map((x,i)=>x-hits[1].pointMm[i]))});
+ report.liveChecked=true;
+ assert.ok(horizontal&&vertical,'No measurable grout grid on production canvas');
+ assert.ok(Math.abs(ratio-183/118)<.08,'Production tile ratio differs from measured module');
+ assert.ok(stepMm.every((v,i)=>Math.abs(v-[183,118][i])<=2),'Absolute tile module differs by more than 2 mm');
+ assert.deepEqual(report.errors,[]);
+ report.geometryGate='passed';
+ // An automatic geometry pass is not approval of uncalibrated photo appearance.
+ const reference=path.join(root,'inspection-references','manifest.json');
+ if(!fs.existsSync(reference)){report.photoMatch='not-verified';report.referenceBaseline='not-verified';console.log('PHOTO_DIAGNOSTIC: no approved calibrated references; photo fidelity unverified');}else{
+ const manifest=JSON.parse(fs.readFileSync(reference,'utf8'));
+ assert.ok(Array.isArray(manifest.views)&&manifest.views.length,'No approved reference views');
+ const results=[];
+ for(const view of manifest.views){
+  assert.ok(['photo','baseline'].includes(view.kind),'Invalid reference kind');
+  assert.ok(roomList.some(r=>String(r.id)===String(view.roomId)),'Unknown room for reference');
+  assert.ok(/^[a-zA-Z0-9_-]+$/.test(view.id),'Invalid reference id');
+  assert.ok(view.pose&&view.pose.pos,'Explicit calibrated camera pose required');
+  assert.ok(!results.some(r=>r.id===view.id),'Duplicate reference id');
+  const captured=await frame.evaluate(({roomId,pose})=>{const a=window.homeTwinInspection;a.selectRoom(roomId);const s=a.camera(pose);if(s.glError)throw Error('WebGL error');return a.capture();},view);
+  const actualPath=path.join(out,'reference-'+view.id+'.png');
+  saveCapture('reference-'+view.id+'.png',captured);
+  const metrics=checkReference({actualPath,referencePath:within(path.dirname(reference),view.file),view});
+  results.push({id:view.id,kind:view.kind,roomId:view.roomId,source:view.source,...metrics});
+ }
+ report.referenceResults=results;
+ const complete=kind=>roomList.every(room=>results.some(x=>x.kind===kind&&String(x.roomId)===String(room.id)&&x.passed))&&results.filter(x=>x.kind===kind).every(x=>x.passed);
+ report.photoMatch=complete('photo')?'passed':'failed-or-incomplete';
+ report.referenceBaseline=complete('baseline')?'passed':'failed-or-incomplete';
+ if(report.photoMatch!=='passed'||report.referenceBaseline!=='passed')console.warn('PHOTO_DIAGNOSTIC: incomplete appearance comparison, not a geometry release blocker');
+ }
+}catch(e){
+ report.failure=e.message;report.failureStage=stage;console.error('INSPECTION_STAGE '+stage+' '+e.message);
+ if(frame)report.failureState=await frame.evaluate(()=>({ready:document.readyState,nav:typeof window.twinNavigate,working:typeof window.HomeTwinWorking,geometry:!!window.twinGeometry,walk:typeof window.HomeTwinWalk,inspection:!!window.homeTwinInspection,canvases:document.querySelectorAll('canvas').length,controls:[...document.querySelectorAll('#nav button,#nav a')].map(e=>e.textContent.trim().slice(0,70))})).catch(()=>null);
+ console.log('INSPECTION_DIAGNOSTICS '+JSON.stringify({stage,initial:report.initialState,failure:report.failureState,events:report.browserEvents}));
+ if(frame)await frame.locator('canvas').first().screenshot({path:path.join(out,'failure.png'),timeout:3000}).catch(()=>{});
+ if(page)await page.screenshot({path:path.join(out,'failure-interface.png'),timeout:5000}).catch(()=>{});
+ process.exitCode=1;
+}finally{
+ fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));
+ console.log('INSPECTION '+JSON.stringify({revision:report.revision,liveChecked:report.liveChecked,geometryGate:report.geometryGate||'not-passed',photoMatch:report.photoMatch,failure:report.failure||null}));
+ if(browser)await browser.close();if(server)await new Promise(resolve=>server.close(resolve));
+}

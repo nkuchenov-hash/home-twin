@@ -679,20 +679,42 @@ function completeBathroomDetails(db){
   const wallRects=el.details.filter(q=>q.kind==='wall').map(q=>{const us=q.ring.map(v=>v[0]),hs=q.ring.map(v=>v[1]);return [Math.min(...us),Math.max(...us),Math.min(...hs),Math.max(...hs)]});
   const profile=r.bathroom_tile_profile;
   assert(profile?.profile_field_verified===false&&profile?.measured_grout_mm===joint&&profile?.measured_tile_dimensions_mm?.[0]===tw&&profile?.measured_tile_dimensions_mm?.[1]===th,'canonical tile profile or measured module mismatch');
-  // One measured planar mosaic; disjoint ceramic and grout polygons.
-  const grout=[],tiles=[];
-  const faceOffset=profile.grout_surface_offset_working_mm+profile.face_raise_from_grout_working_mm;
+  // One continuous ceramic surface per tile: inset raised face and four
+  // bevel facets, with no overlapping second grid or additional outline mesh.
+  const grout=[],tiles=[],tileModules=[],triangleColors=[];
+  const groutOffset=profile.grout_surface_offset_working_mm,edgeOffset=groutOffset+profile.edge_raise_from_grout_working_mm,faceOffset=groutOffset+profile.face_raise_from_grout_working_mm;
+  const bevel=profile.bevel_inset_working_mm;
+  assert(bevel>0&&bevel<Math.min(tw,th)/4&&edgeOffset<faceOffset,'Invalid ceramic relief');
   const gridStart=Number.isFinite(finish.horizontal_grid_start_mm)?finish.horizontal_grid_start_mm:(finish.horizontal_grid_anchor==='outer_corner'?(len%(tw+joint)-(tw+joint)):0);
   const gridPitch=tw+joint,verticalPitch=th+joint,firstU=gridStart+Math.floor((0-gridStart)/gridPitch)*gridPitch;
   const emit=(out,u0,u1,h0,h1)=>{
    for(const [l,r,bot,top] of wallRects){
     const aa=Math.max(l,u0),bb=Math.min(r,u1),cc=Math.max(bot,h0),dd=Math.min(top,h1);
-    if(bb-aa>1e-4&&dd-cc>1e-4)out.push(...surf(aa,bb,cc,dd,faceOffset));
+    if(bb-aa>1e-4&&dd-cc>1e-4)out.push(...surf(aa,bb,cc,dd,groutOffset));
    }
   };
+  // Clip each sloped facet against structural wall rectangles, interpolating
+  // the depth at cuts (door, window, hatch, ceiling). Every projected point
+  // belongs to exactly one ceramic facet or one grout polygon.
+  function clipFacet(poly,axis,bound,sign){
+   const out=[];for(let i=0;i<poly.length;i++){const A=poly[i],B=poly[(i+1)%poly.length],da=sign*(A[axis]-bound),db=sign*(B[axis]-bound);
+    if(da>=-1e-9)out.push(A);if((da>0&&db<0)||(da<0&&db>0)){const f=da/(da-db);out.push(A.map((v,j)=>v+f*(B[j]-v)));}}
+   return out;
+  }
+  function emitFacet(poly,shade=1){
+   for(const [l,r,bot,top] of wallRects){
+    let clipped=poly;for(const [axis,bound,sign] of [[0,l,1],[0,r,-1],[1,bot,1],[1,top,-1]]){clipped=clipFacet(clipped,axis,bound,sign);if(clipped.length<3)break;}
+    if(clipped.length<3)continue;
+    const world=clipped.map(([u,h,depth])=>[a[0]+tx*u+nx*depth,a[1]+ty*u+ny*depth,z0+h]);
+    for(let i=1;i+1<clipped.length;i++){const A=clipped[0],B=clipped[i],C=clipped[i+1];if(Math.abs((B[0]-A[0])*(C[1]-A[1])-(B[1]-A[1])*(C[0]-A[0]))>1e-6){tiles.push([world[0],world[i+1],world[i]]);triangleColors.push(finish.tile_rgba.map((v,j)=>j===3?v:Math.min(255,Math.round(v*shade))));}}
+   }
+  }
   for(let u=firstU;u<len;u+=gridPitch)for(let h=0;h<H;h+=verticalPitch){
    const u0=u+joint/2,u1=u0+tw,h0=h+joint/2,h1=h0+th;
-   emit(tiles,u0,u1,h0,h1);
+   const rings=profile.relief_bands_working.map(b=>{const s=bevel*b.inset_fraction,depth=edgeOffset+(faceOffset-edgeOffset)*b.raise_fraction;return [[u0+s,h0+s,depth],[u1-s,h0+s,depth],[u1-s,h1-s,depth],[u0+s,h1-s,depth]]});
+   const start=tiles.length;emitFacet(rings[rings.length-1]);
+   for(let k=0;k<rings.length-1;k++)for(let i=0;i<4;i++){const j=(i+1)%4;emitFacet([rings[k][i],rings[k][j],rings[k+1][j],rings[k+1][i]],profile.relief_bands_working[k].face_shade[i]);}
+   if(tiles.length>start)tileModules.push({u_mm:u0,h_mm:h0,width_mm:tw,height_mm:th,first_triangle:start,triangle_count:tiles.length-start});
    emit(grout,u,u0,h,h+verticalPitch);
    emit(grout,u1,u+gridPitch,h,h+verticalPitch);
    emit(grout,u0,u1,h,h0);
@@ -703,7 +725,7 @@ function completeBathroomDetails(db){
   r.architecture.push({id:'bathroom-photo-finish-'+finish.side+'-grout',...shared,
    color:finish.grout_rgba,triangles:grout});
   r.architecture.push({id:'bathroom-photo-finish-'+finish.side+'-tile',...shared,
-   color:finish.tile_rgba,triangles:tiles});
+   color:finish.tile_rgba,triangles:tiles,triangle_colors:triangleColors,tile_modules:tileModules});
   // Avoid a second mesh perimeter: it does not exist on the owner's tile layout.
  }
 
@@ -1699,7 +1721,7 @@ function openDatabase(D,db){
  D.user_confirmations={...m.user,rooms:r.rooms.map(({geometry,measurement,working,...x})=>x),known_objects:r.engineering_observations};
  D.engineering={...m.engineering,walls:r.walls.map(w=>w.rings),inferred_walls:r.uncertain_walls,wallgroups:Object.fromEntries(r.elevations.map(e=>[e.id,e.geometry])),windows:r.windows,floors:r.floors,objects:r.objects,room_geometry};
  D.photo_layer={...m.photo,objects:r.photo_objects};D.room_measurements=room_measurements;
- D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map(pts=>({pts,color:a.color,kind:a.kind,status:a.source_status,entity_id:a.id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
+ D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
  D.working.surfaces=uniqueRenderTriangles(D.working.surfaces);
  D.source_records=m.source_records;D.canonical=db;D.root_faces_2018=[];
  const translations=new Map(r.objects.map(o=>[o.id,o.asset_translation_mm||[0,0,0]]));
