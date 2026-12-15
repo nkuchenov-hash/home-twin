@@ -492,3 +492,26 @@ console.log('Measured living depth drives physical wardrobe partition, floor and
  for(const id of [1,8])assert.ok(Math.abs(r.final_room_area_audit.find(q=>q.room_id===id).mesh_minus_plan_m2)<1e-8,'Structural floor area differs from contour '+id);
 }
 console.log('Bedroom and balcony exact source floor geometry passed');
+
+// Independent section occupancy and actual triangles at the plywood contact.
+{
+ const verify=(r,view)=>{
+  const p=view.working.architectural_plan,w=p.wall_sections.find(q=>q.id==='wardrobe-cupboard-adjacent-plywood'),pts=w.rings.flat();
+  const x=Math.max(...pts.map(q=>q[0])),y=Math.min(...pts.map(q=>q[1])),Y=Math.max(...pts.map(q=>q[1]));
+  assert.ok(Math.abs(Y-y-10)<.00001);
+  const faces=view.working.surfaces.filter(s=>['wardrobe-cupboard-adjacent-plywood','wall-living-right-near','wardrobe-existing-right-wall-upper-face'].includes(s.entity_id)&&s.pts.every(q=>Math.abs(q[0]-x)<.00001));
+  const has=(yy,z)=>faces.some(s=>{const a=s.pts.map(q=>[q[1],q[2]]),sign=(u,v)=> (v[0]-u[0])*(z-u[1])-(v[1]-u[1])*(yy-u[0]),v=a.map((u,i)=>sign(u,a[(i+1)%a.length]));return v.every(q=>q>=-.00001)||v.every(q=>q<=.00001);});
+  for(const z of [100,500,1000,1500,2200,2530,2550])for(const fraction of [.13,.37,.71,.89]){
+   assert.ok(!has(y+(Y-y)*fraction,z),'Exposed internal plywood/right-wall contact at '+z);
+   assert.ok(has(Y+1,z),'Missing exposed right wall beside plywood at '+z);
+  }
+  const pointIn=(q,ring)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>q[1])!==(b[1]>q[1])&&q[0]<(b[0]-a[0])*(q[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
+  for(const [id,dx] of [['wardrobe-cupboard-adjacent-plywood',-1],['wall-living-right-near',1]])assert.ok(p.wall_sections.find(q=>q.id===id).rings.some(ring=>pointIn([x+dx,(y+Y)/2],ring)),'Missing material at plywood/right-wall junction');
+  assert.equal(r.wardrobe_right_contact_audit.field_verified,false);
+ };
+ verify(r,view);
+ const fixture=JSON.parse(read('apartment-db.json')),v={};fixture.survey.living_main_zone_depth.value_mm+=20;
+ win.HomeTwinWorking.openDatabase(v,fixture);verify(fixture.records,v);
+ const again={};win.HomeTwinWorking.openDatabase(again,fixture);verify(fixture.records,again);
+}
+console.log('Wardrobe plywood/right-wall continuity checked at seven heights including repeated source rebuild');
