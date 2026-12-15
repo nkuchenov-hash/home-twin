@@ -969,8 +969,17 @@ if(entrySurvey?.lighting?.led_project){
  const floor=db.records.floors.find(q=>q.id===3439849),base=db.records.architecture.find(q=>q.id==='face-3439849');
  const left=db.records.architecture.find(q=>q.id==='face-3435854'),anchor=entrySurvey.design_candidate.anchor;
  assert.ok(left.triangles.flat().some(p=>Math.abs(p[1]-anchor.world_y_back-50)<.001),'Left reveal 50 mm not represented in mesh');
- assert.ok(floor.rings[0].some(p=>Math.abs(p[0]-(anchor.world_x_left-1610))<.001&&Math.abs(p[1]-anchor.world_y_back-40)<.001),'Right return absent from floor contour');
- assert.ok(base.triangles.flat().some(p=>Math.abs(p[0]-(anchor.world_x_left-1610))<.001&&Math.abs(p[1]-anchor.world_y_back-40)<.001),'Floor mesh does not follow canonical contour');
+ const x=anchor.world_x_left-entrySurvey.width_mm,back=anchor.world_y_back-entrySurvey.recess_depth_right_mm;
+ if(entrySurvey.upper_recess_geometry){
+  const upper=entrySurvey.upper_recess_geometry,ret=r.architecture.find(q=>q.id==='face-3435178');
+  assert.ok(ret.triangles.flat().some(p=>Math.abs(p[0]-x)<.001&&Math.abs(p[1]-back)<.001&&Math.abs(p[2]-upper.bottom_world_z_mm)<.001),'Upper right return missing');
+  assert.ok(ret.triangles.flat().every(p=>p[2]>=upper.bottom_world_z_mm-.001),'Upper return incorrectly extends to floor');
+  assert.ok(!floor.rings[0].some(p=>Math.abs(p[0]-x)<.001&&Math.abs(p[1]-back)<.001),'Upper recess must not be a floor-plan notch');
+  assert.ok(!base.triangles.flat().some(p=>Math.abs(p[0]-x)<.001&&Math.abs(p[1]-back)<.001),'Floor mesh incorrectly follows upper niche');
+ }else{
+  assert.ok(floor.rings[0].some(p=>Math.abs(p[0]-x)<.001&&Math.abs(p[1]-back)<.001),'Right return absent from floor contour');
+  assert.ok(base.triangles.flat().some(p=>Math.abs(p[0]-x)<.001&&Math.abs(p[1]-back)<.001),'Floor mesh does not follow canonical contour');
+ }
 }
 // Furniture selection uses canonical roles, never translated display names.
 for(const id of [13120,13101,13102,13103,1025,1026,1008,14015,15006]){
