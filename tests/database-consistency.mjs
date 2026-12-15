@@ -54,6 +54,21 @@ report('entry-survey-wall-width',e.floor.entry_clear_width_mm,expected,p.linear_
 report('entry-finish-wall-width',f.transition_wall_width_mm,expected,p.linear_tolerance_mm,'mm');
 report('entry-room-wall-width',room.measurement.entrance_zone.entry_width_mm,expected,p.linear_tolerance_mm,'mm');
 report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm');
+
+ // Owner-confirmed coplanarity of the actual closed door frame and the white pier.
+ // Handle protrusions are deliberately excluded; do not compare a stored nominal offset.
+ {
+  const spec=db.survey.photo_surveys.find(q=>q.feature_id==='entry-cupboard-right').observations.facade.adjacent_white_pier_alignment;
+  assert.equal(spec.source_status,'owner_confirmed');
+  const face=r.architecture.find(q=>q.id===spec.reference_face_id),obj=r.photo_objects.find(q=>q.id===spec.object_id);
+  const pts=face.triangles.flat(),frame=obj.parts.filter(q=>q[3]===35&&q[4]===26&&q[5]>400);
+  assert.ok(frame.length===12&&pts.length>0,'Missing canonical closed facade frame or pier geometry');
+  const wallY=pts[0][1];
+  assert.ok(pts.every(q=>Math.abs(q[1]-wallY)<.001),'White pier is not planar');
+  assert.ok(frame.every(q=>Math.abs(q[1]-frame[0][1])<.001),'Closed facade frame is not planar');
+  report('entry-cupboard-facade-flush',wallY-frame[0][1],spec.offset_mm,p.linear_tolerance_mm,'mm');
+ }
+
 const a=room.measurement.upper_entrance_recess;
 report('entry-recess-width',a.design_candidate.anchor.world_x_left-Math.min(...floor.rings[0].filter(q=>Math.abs(q[1]-a.design_candidate.anchor.world_y_back)<.01).map(q=>q[0])),a.width_mm,p.linear_tolerance_mm,'mm');
 // Both measured reveals are constraints on actual floor-contour junctions.
