@@ -236,3 +236,22 @@ console.log('Living entrance front is coplanar in plan and 3D');
   }
  }
  console.log('Structural aperture, frame and separate casing sections passed');
+
+ // Existing wall returns constrain the two unmeasured frame sections.
+ {
+  const fit=r.door_return_fit_audit,door=id=>r.plan_features.find(q=>q.kind==='door_opening_symbol'&&q.entity_id===id);
+  const a=door('living-entry'),b=door('bedroom-entry');
+  const near=(a,b)=>assert.ok(Math.abs(a-b)<.01,'Door section disagrees with structural return');
+  const lo=(p,j)=>Math.min(...p.map(v=>v[j])),hi=(p,j)=>Math.max(...p.map(v=>v[j]));
+  assert.deepEqual(a.rough_opening,fit.living.rough_opening);
+  assert.deepEqual(b.rough_opening,fit.bedroom.rough_opening);
+  assert.ok(fit.living.side_installation_gaps_mm.every(v=>v>=0&&v<5),'Uncovered living installation joint');
+  near(hi(a.casings[0].points,1),fit.living.hall_casing_plane_mm);
+  near(hi(a.casings[1].points,1),fit.living.hall_casing_plane_mm);
+  near(hi(b.jambs[1],0),fit.bedroom.right_wall_min_x_mm);
+  assert.ok(b.rough_opening[1][0]>b.rough_opening[2][0],'Skewed existing masonry was replaced by a rectangular cut');
+  for(const f of [a,b])assert.ok(f.closed_leaf.every(v=>v[0]>=lo(f.points,0)-.01&&v[0]<=hi(f.points,0)+.01),'Leaf crosses fitted jamb');
+  assert.equal(fit.living.field_verified,false);
+  assert.equal(fit.bedroom.field_verified,false);
+ }
+ console.log('Living and bedroom door return fit passed');

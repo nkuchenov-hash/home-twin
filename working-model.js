@@ -2626,7 +2626,43 @@ function reconcileJunctionCuts(db){
 // Plan section of the installed frame. The structural aperture includes the
 // jambs, not just the clear opening. Casing is a separate section of the
 // actual 3D mesh, never an arbitrary enlargement of the jamb rectangle.
+// Fit the two unmeasured door blocks to their existing wall returns.
+// Keep the leaf, hinge, clear width and casing width; do not extend masonry.
+function fitExistingDoorReturns(r){
+ const mesh=id=>r.architecture.find(q=>q.id===id);
+ const pts=id=>mesh(id).triangles.flat();
+ const range=(p,j)=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))];
+ const reshape=(a,fn)=>{a.triangles=a.triangles.map(tr=>tr.map(fn));a.source_status='calculated_from_existing_wall_returns_unmeasured_frame_section';a.field_verified=false;};
+ const pref='living-entry-shared-frame-',left=mesh(pref+'jamb-left-edges'),right=mesh(pref+'jamb-right-edges'),head=mesh(pref+'jamb-head-edges');
+ const L=range(left.triangles.flat(),0),R=range(right.triangles.flat(),0),Y=range(left.triangles.flat(),1),Z=range(head.triangles.flat(),2);
+ const x=range(pts('face-3438536'),0)[0],X=range(pts('face-3439785'),0)[0],y=range(pts('face-3439833'),1)[0],z=range(pts('face-3438159'),2)[0];
+ const detail=r.rooms.find(q=>q.id===5).geometry.openings.find(q=>q.id==='living-entry').working_detail;
+ const j=detail.working_frame_profile_mm;
+ const x0=Math.max(x,L[1]-j),x1=Math.min(X,R[0]+j),top=Math.min(z,Z[0]+j);
+ assert(x0<L[1]&&x1>R[0]&&top>Z[0]&&y>=Y[0]&&y<=Y[1],'Living frame fit to existing returns');
+ const lift=p=>[p[0],p[1],p[2]>=Z[0]-.001?mix(Z[0],top,(p[2]-Z[0])/(Z[1]-Z[0])):p[2]];
+ reshape(left,p=>lift([mix(x0,L[1],(p[0]-L[0])/(L[1]-L[0])),p[1],p[2]]));
+ reshape(right,p=>lift([mix(R[0],x1,(p[0]-R[0])/(R[1]-R[0])),p[1],p[2]]));
+ reshape(head,lift);
+ // The near casing meets the real wall face, not the protruding frame edge.
+ for(const a of r.architecture.filter(q=>q.id.startsWith(pref)&&q.id.includes('trim-'))){
+  const b=range(a.triangles.flat(),1);
+  if(b[1]<=Y[0]+.001)reshape(a,p=>[p[0],p[1]+y-Y[0],p[2]]);
+ }
+ const bpre='bedroom-entry-detail-',br=mesh(bpre+'jamb-right-edges'),B=range(br.triangles.flat(),0);
+ const face=pts('face-3434623'),limit=range(face,0)[0];
+ assert(limit>B[0]&&limit<=B[1]+.01,'Bedroom jamb intersects skew wall return');
+ reshape(br,p=>[mix(B[0],limit,(p[0]-B[0])/(B[1]-B[0])),p[1],p[2]]);
+ // Preserve the actual skewed masonry aperture rather than cutting a
+ // rectangular hole through the return to accommodate the frame.
+ const bedLeft=pts('face-3436129'),bedRight=face;
+ const at=(p,y,side)=>{const a=p.filter(q=>Math.abs(q[1]-y)<.02);assert(a.length,'Bedroom return endpoint');return side==='left'?Math.max(...a.map(q=>q[0])):Math.min(...a.map(q=>q[0]));};
+ const by=range(br.triangles.flat(),1),bedOpening=[[at(bedLeft,by[0],'left'),by[0]],[at(bedRight,by[0],'right'),by[0]],[at(bedRight,by[1],'right'),by[1]],[at(bedLeft,by[1],'left'),by[1]]];
+ r.door_return_fit_audit={living:{wall_span_mm:[x,X],frame_span_mm:[x0,x1],side_installation_gaps_mm:[x0-x,X-x1],head_installation_gap_mm:z-top,hall_casing_plane_mm:y,source_refs:['face-3438536','face-3439785','face-3439833','face-3438159'],rough_opening:[[x,Y[0]],[X,Y[0]],[X,Y[1]],[x,Y[1]]],field_verified:false},bedroom:{right_wall_min_x_mm:limit,right_frame_outer_x_mm:limit,source_refs:['face-3436129','face-3434623'],rough_opening:bedOpening,field_verified:false}};
+}
+
 function syncDoorConstructionSections(r){
+ fitExistingDoorReturns(r);
  const rect=(x,y,X,Y)=>[[x,y],[X,y],[X,Y],[x,Y]];
  const boundsOf=p=>[Math.min(...p.map(v=>v[0])),Math.min(...p.map(v=>v[1])),Math.max(...p.map(v=>v[0])),Math.max(...p.map(v=>v[1]))];
  const section=a=>{const p=a.triangles.flat();return rect(...boundsOf(p));};
@@ -2642,7 +2678,7 @@ function syncDoorConstructionSections(r){
    const parts=['left','right'].map(side=>r.architecture.find(a=>a.id===prefix+'jamb-'+side+'-edges'));
    assert(parts.every(Boolean),'Missing installed jamb '+f.entity_id);
    f.jambs=parts.map(section);
-   f.rough_opening=rect(...boundsOf(f.jambs.flat()));
+   f.rough_opening=(f.entity_id==='living-entry'?r.door_return_fit_audit.living.rough_opening:f.entity_id==='bedroom-entry'?r.door_return_fit_audit.bedroom.rough_opening:null)||rect(...boundsOf(f.jambs.flat()));
    const trims=['room','hall'].flatMap(face=>['left','right'].map(side=>r.architecture.find(a=>a.id===prefix+'trim-'+face+'-'+side+'-edges')));
    assert(trims.every(Boolean),'Missing installed casing '+f.entity_id);
    f.casings=trims.map(a=>({entity_id:a.id,points:section(a)}));
