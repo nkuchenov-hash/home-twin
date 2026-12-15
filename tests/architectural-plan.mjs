@@ -87,3 +87,28 @@ for(const [id,index] of [[58,0],[62,0]]){
 }
 assert.ok(p.room_dimensions.filter(d=>d.room_id===9&&d.axis===1).every(d=>d.overview_eligible===false)&&p.room_dimensions.some(d=>d.room_id===9&&d.axis===0&&d.overview_eligible===true),'Keep wardrobe dimensions in its detail view, not over the label');
 console.log('Living entrance front is coplanar in plan and 3D');
+
+ // Every calculated clear dimension must traverse actual clear floor, not the
+ // enclosing box or a recess. Test both rectangular and irregular rooms.
+ const insideFloorRing=(p,ring)=>{
+  let inside=false;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+   const a=ring[i],b=ring[j];
+   if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])inside=!inside;
+  }
+  return inside;
+ };
+ for(const id of [1,2,5,6,7,8]){
+  const room=r.rooms.find(q=>q.id===id),f=r.floors.find(q=>q.id===room.geometry.floor_id);
+  const dims=p.room_dimensions.filter(d=>d.room_id===id);
+  assert.equal(dims.length,2,'Each room needs two clear sections');
+  for(const d of dims){
+   assert.equal(d.dimension_kind,'actual_floor_cross_section');
+   assert.equal(d.display_offset_mm,0,'Interior dimension must not be offset into wall');
+   for(let i=1;i<100;i++){
+    const t=i/100,v=d.a.map((x,j)=>x+(d.b[j]-x)*t);
+    assert.ok(insideFloorRing(v,f.rings[0])&&!f.rings.slice(1).some(q=>insideFloorRing(v,q)),'Dimension leaves the clear floor: '+d.id);
+   }
+  }
+ }
+ console.log('Clear dimension lines in six rooms traverse physical floor sections');
