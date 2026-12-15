@@ -693,7 +693,17 @@ function signature() {
   const room=r.rooms.find(x=>x.id===id),fl=r.floors.find(x=>x.id===room.geometry.floor_id);
   const surfaces=r.architecture.filter(x=>x.id.startsWith('shared-wood-floor-'+id+'-'));
   assert.ok(surfaces.length>0&&surfaces.every(x=>x.render_only&&x.field_verified===false&&x.parent_floor_id===fl.id&&x.material_id===finish.id),'Shared finish missing or detached: '+id);
-  assert.ok(surfaces.every(x=>finish.colors.some(c=>c.every((v,i)=>v===x.color[i]))),'Room-specific floor palette: '+id);
+  assert.ok(surfaces.every(x=>(x.id.endsWith('-joints')?[finish.joint_color]:finish.colors).some(c=>c.every((v,i)=>v===x.color[i]))),'Room-specific floor palette: '+id);
+  if(id!==3){
+   const baseId=id===4?'working-face-0':(id===5||id===9?'floor-room-'+id:'face-'+fl.id);
+   const base=r.architecture.find(x=>x.id===baseId);
+   assert.equal(base.render_suppressed_by,finish.id,'Base floor must not overlap rendered finish');
+   assert.ok(!result.working.surfaces.some(x=>x.entity_id===baseId),'Structural floor must be excluded from rendered surfaces');
+   assert.ok(surfaces.some(x=>x.id.endsWith('-joints')),'Explicit planar floor joints missing');
+   const z=base.triangles[0][0][2];
+   assert.ok(surfaces.every(x=>x.triangles.every(t=>t.every(p=>Math.abs(p[2]-z)<1e-8))),'Floor finish and joints must lie in one plane');
+   assert.ok(Math.abs(surfaces.reduce((sum,x)=>sum+meshArea(x),0)-meshArea(base))<0.00005,'Flat finish must cover the entire structural floor');
+  }
   const area=tri(fl).reduce((sum,t)=>sum+parea(t),0)/1e6;
   const tiles=id===3?r.architecture.filter(x=>x.id.startsWith('entrance-tile-floor-tile-')):[];
   const covered=[...surfaces,...tiles].reduce((s,x)=>s+meshArea(x),0);
