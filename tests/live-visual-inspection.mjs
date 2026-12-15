@@ -93,6 +93,21 @@ try{
  const canvas=frame.locator('canvas').first();await canvas.waitFor({state:'visible'});
  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
  function saveCapture(name,capture){assert.ok(capture.png.startsWith('data:image/png;base64,'),'Expected real GPU PNG');fs.writeFileSync(path.join(out,name),Buffer.from(capture.png.split(',')[1],'base64'));return {width:capture.width,height:capture.height,pose:capture.pose};}
+ // Capture the office sofa before the exhaustive all-room inspection.
+ stage='office sofa pillow reference views';
+ const officeSofa=db.records.photo_objects.find(o=>o.id===1008&&Number(o.room)===4);
+ assert.ok(officeSofa,'Office sofa missing from canonical database');
+ const [lo,hi]=officeSofa.preview_bounds,cy=(lo[1]+hi[1])/2;
+ const sofaViews=[
+  {name:'front',pose:{pos:[lo[0]-1400,cy,lo[2]+1340],yaw:0,pitch:-.36,fov:78}},
+  {name:'side',pose:{pos:[lo[0]-850,lo[1]-550,lo[2]+1250],yaw:.65,pitch:-.31,fov:75}}
+ ];
+ for(const {name,pose} of sofaViews){
+  const shot=await frame.evaluate(p=>{const a=window.homeTwinInspection;a.selectRoom(4);const state=a.camera(p);return {state,capture:a.capture()};},pose);
+  assert.equal(shot.state.glError,0);
+  record('office-sofa-'+name,saveCapture('office-sofa-'+name+'.png',shot.capture));
+ }
+ stage='inspect all rooms';
  const roomList=await frame.evaluate(()=>{
   const g=window.twinGeometry,r=g.database.records;
   const inside=(p,ring)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
