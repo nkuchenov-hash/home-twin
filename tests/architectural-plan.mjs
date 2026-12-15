@@ -346,3 +346,21 @@ console.log('Living owner depth is independent of derived geometry; cupboard wal
  assert.ok(!r.wall_floor_intersection_audit.find(q=>q.room_id===3).section_overlaps.some(q=>q.wall_id==='wall-section-1'));
 }
 console.log('Living corner regressions: cupboard masonry, facade junction, straight room wall and floor agreement passed');
+
+
+// Corridor finished-face chains, including the non-collinear shaft vertex,
+// must be represented exactly in the floor and wall footprints.
+{
+ const c=r.corridor_face_chain_audit,f=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3).geometry.floor_id);
+ assert.ok(c&&c.shaft.length===3&&c.shower.length===3);
+ const contains=(ring,v)=>ring.some(p=>Math.hypot(p[0]-v[0],p[1]-v[1])<.00001);
+ for(const chain of [c.shower,c.south,c.shaft])for(const v of chain)assert.ok(contains(f.rings[0],v),'Lost corridor finished-face vertex');
+ for(const [id,chain] of [['wall-section-0',c.shower],['wall-section-11',c.south],['wall-bathroom-corridor-shaft',c.shaft]]){
+  const wall=p.wall_sections.find(q=>q.id===id);
+  for(const v of chain)assert.ok(wall.rings.some(ring=>contains(ring,v)),'Wall loses the physical face chain '+id);
+ }
+ assert.equal(r.wall_floor_intersection_audit.find(q=>q.room_id===3).section_overlaps.length,0,'Corridor masonry intersects clear floor');
+ assert.ok(Math.abs(r.rooms.find(q=>q.id===3).measurement.entrance_zone.working_width_residual_mm)<.001,'Entrance measured width changed');
+ assert.ok(Math.abs(r.final_room_area_audit.find(q=>q.room_id===3).mesh_minus_plan_m2)<.000001);
+}
+console.log('Complete corridor wall face chains, clear floor and measured entrance width passed');
