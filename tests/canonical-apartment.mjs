@@ -694,7 +694,7 @@ function signature() {
   const surfaces=r.architecture.filter(x=>x.id.startsWith('shared-wood-floor-'+id+'-'));
   assert.ok(surfaces.length>0&&surfaces.every(x=>x.render_only&&x.field_verified===false&&x.parent_floor_id===fl.id&&x.material_id===finish.id),'Shared finish missing or detached: '+id);
   assert.ok(surfaces.every(x=>(x.id.endsWith('-joints')?[finish.joint_color]:finish.colors).some(c=>c.every((v,i)=>v===x.color[i]))),'Room-specific floor palette: '+id);
-  if(id!==3){
+  {
    const baseId=id===4?'working-face-0':(id===5||id===9?'floor-room-'+id:'face-'+fl.id);
    const base=r.architecture.find(x=>x.id===baseId);
    assert.equal(base.render_suppressed_by,finish.id,'Base floor must not overlap rendered finish');
@@ -702,7 +702,8 @@ function signature() {
    assert.ok(surfaces.some(x=>x.id.endsWith('-joints')),'Explicit planar floor joints missing');
    const z=base.triangles[0][0][2];
    assert.ok(surfaces.every(x=>x.triangles.every(t=>t.every(p=>Math.abs(p[2]-z)<1e-8))),'Floor finish and joints must lie in one plane');
-   assert.ok(Math.abs(surfaces.reduce((sum,x)=>sum+meshArea(x),0)-meshArea(base))<0.00005,'Flat finish must cover the entire structural floor');
+   const tileUnderlay=id===3?r.architecture.filter(x=>x.id==='entrance-tile-floor-grout').reduce((n,x)=>n+meshArea(x),0):0;
+   assert.ok(Math.abs(surfaces.reduce((sum,x)=>sum+meshArea(x),0)+tileUnderlay-meshArea(base))<0.00005,'Flat finish and entrance tile region must cover the entire structural floor');
   }
   const area=tri(fl).reduce((sum,t)=>sum+parea(t),0)/1e6;
   const tiles=id===3?r.architecture.filter(x=>x.id.startsWith('entrance-tile-floor-tile-')):[];
@@ -836,6 +837,13 @@ assert.ok(loader.includes('html=this.stripLegacyBathroomGrid(html);'),'Overview 
 const floorShader=materialWindow.HomeOffice.patchBathroomFloorShader("else if(bath)base=vec3(.22,.23,.22);out vec4 outColor;void main(){vec3 base=color.rgb;}");
 assert.ok(!floorShader.includes("else if(bath)base=vec3(.22,.23,.22);")&&floorShader.includes('canonicalBathFloor')&&floorShader.includes('bathGrain(world.xy)'),'Bathroom floor must retain canonical plank colour and wood grain');
 assert.ok(loader.includes("bathroomFloor:walkGroup==='bathroom-floor'")&&read('walk-camera.js').includes("b.walkGroup==='bathroom-floor'?1:0"),'Both renderers must identify the same bathroom floor batch');
+const woodPixels=new Uint8ClampedArray(48*24*4);
+for(let y=0;y<24;y++)for(let x=0;x<48;x++)woodPixels.set(x<24?[100+x*2,60+y*2,30,255]:[7,8,9,255],4*(y*48+x));
+const wood=materialWindow.HomeOffice.extractSharedWoodPixels(woodPixels,48,24,[{material:'oak_floor',index:0},{material:'sofa_fabric',index:1}]);
+assert.equal(wood.material,'oak_floor');
+assert.ok(wood.width>1&&wood.height>1&&wood.data.length===wood.width*wood.height*4&&new Set(wood.data).size>8,'Original photographic pixel variation must survive extraction');
+for(let i=0;i<wood.data.length;i+=4){assert.ok(wood.data[i]>=100&&wood.data[i+1]>=60&&wood.data[i+2]===30,'Other material leaked into wood texture');}
+assert.ok(loader.includes("sharedFloor:walkGroup.startsWith('shared-floor')")&&read('walk-camera.js').includes('htWoodFloor?.bind'),'Both renderers must use the same wood material');
 const atlasPixels=new Uint8ClampedArray([10,20,30,10,50,60,70,200,7,8,9,255,1,2,3,255]);
 assert.equal(materialWindow.HomeOffice.flattenSofaAtlasPixels(atlasPixels,4,1,[{material:'sofa_fabric',index:0},{material:'oak_floor',index:1}]),true);
 assert.deepEqual([...atlasPixels],[30,40,50,255,30,40,50,255,7,8,9,255,1,2,3,255],'Sofa fabric must be uniformly opaque without modifying floor atlas');
