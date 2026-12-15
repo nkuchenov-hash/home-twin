@@ -477,6 +477,67 @@ function completeEntryBaseboards(db){
 
 // One apartment-wide material and a fixed world-coordinate plank grid.
 // The geometry remains the canonical floor contour, including holes.
+// One measured projection and one photographed finish for every dry room.
+function completeCommonBaseboards(db){
+ const r=db.records,p=r.baseboard_standard;if(!p)return;
+ const room=id=>r.rooms.find(q=>q.id===id),floor=id=>r.floors.find(q=>q.id===room(id)?.geometry?.floor_id);
+ const z=r.architecture.find(q=>q.id==='working-face-0')?.triangles?.[0]?.[0]?.[2];
+ if(!Number.isFinite(z))return;
+ const h=p.working_height_mm,t=p.projection_mm,margin=r.interior_door_standard?.frame_profile?.visible_casing_width_mm??65;
+ r.architecture=r.architecture.filter(a=>!a.id.startsWith('common-baseboard-')&&a.id!=='office-photo-finish-baseboard');
+ const entry=r.architecture.find(a=>a.id==='entrance-photo-baseboards');
+ if(entry){const old=Math.min(...entry.triangles.flat().map(q=>q[2]));entry.triangles=entry.triangles.map(tr=>tr.map(q=>[q[0],q[1],q[2]+z-old]));entry.color=p.color;entry.material_id=p.id;entry.working_height_mm=h;}
+ const masks=[];
+ const push=(b,pad=margin)=>{if(b?.length===6&&b.every(Number.isFinite))masks.push([b[0]-pad,b[1]-pad,b[3]+pad,b[4]+pad]);};
+ for(const a of r.rooms)for(const o of a.geometry?.openings||[])if(o.kind==='door')push(o.working_opening_bounds_mm??o.working_detail?.working_opening_bounds_mm);
+ const office=room(4)?.working;
+ if(office?.door?.outer&&office.anchor)push([office.door.outer[0],office.anchor[1]-180,z,office.door.outer[1],office.anchor[1],z+2100],0);
+ const bath=room(2)?.geometry?.openings?.find(q=>q.kind==='door')?.swing;
+ if(bath){const [x,y]=bath.hinge_world_xy_mm,yy=bath.free_edge_closed_world_xy_mm[1];push([x,Math.min(y,yy),z,x+140,Math.max(y,yy),z+2100]);}
+ for(const id of [13125,81,86]){
+  const o=r.photo_objects.find(q=>q.id===id),a=r.objects.find(q=>q.id===id),b=o?.preview_bounds??(a?[a.min,a.max]:null);
+  if(b?.length===2)push([...b[0],...b[1]],0);
+ }
+ const clip=(ranges,a,b)=>ranges.flatMap(([l,k])=>b<=l||a>=k?[[l,k]]:[[l,Math.min(k,a)],[Math.max(l,b),k]].filter(([x,y])=>y-x>.1));
+ const interval=(a,u,L,box)=>{
+  let lo=0,hi=L;for(let i=0;i<2;i++){if(Math.abs(u[i])<1e-8){if(a[i]<box[i]||a[i]>box[i+2])return null;continue;}
+   const q=(box[i]-a[i])/u[i],w=(box[i+2]-a[i])/u[i];lo=Math.max(lo,Math.min(q,w));hi=Math.min(hi,Math.max(q,w));}
+  return hi>lo?[lo,hi]:null;
+ };
+ for(const id of p.room_ids){
+  const f=floor(id),ring=f?.rings?.[0];if(!ring?.length)continue;
+  const closed=ring.length>1&&Math.hypot(ring[0][0]-ring.at(-1)[0],ring[0][1]-ring.at(-1)[1])<.001?ring.slice(0,-1):ring;
+  const sign=Math.sign(closed.reduce((v,a,i)=>{const b=closed[(i+1)%closed.length];return v+a[0]*b[1]-a[1]*b[0]},0));
+  const triangles=[],runs=[],quad=(a,b,c,d)=>triangles.push([a,b,c],[a,c,d]);
+  for(let i=0;i<closed.length;i++){
+   const a=closed[i],b=closed[(i+1)%closed.length],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<2)continue;
+   const u=[(b[0]-a[0])/L,(b[1]-a[1])/L],n=[-u[1]*sign,u[0]*sign];
+   let ranges=[[0,L]];
+   for(const mask of masks){const q=interval(a,u,L,mask);if(q)ranges=clip(ranges,...q);}
+   // The wardrobe opening is an unobstructed passage, not a wall to cover.
+   if((id===5||id===9)&&Math.abs(a[0]-5166.475316)<2&&Math.abs(b[0]-5166.475316)<2){
+    const wr=room(9)?.measurement,opening=wr?.opening_width_mm;
+    const ring9=floor(9)?.rings?.[0]??[],ys=ring9.filter(v=>Math.abs(v[0]-a[0])<2).map(v=>v[1]);
+    if(Number.isFinite(opening)&&ys.length>=2){const q=interval(a,u,L,[a[0]-2,Math.min(...ys),a[0]+2,Math.max(...ys)]);if(q)ranges=clip(ranges,...q);}
+   }
+   if(id===3)for(const e of entry?.runs??[]){
+    const dist=v=>(v[0]-a[0])*n[0]+(v[1]-a[1])*n[1];
+    if(Math.abs(dist(e.a))>80||Math.abs(dist(e.b))>80)continue;
+    const along=v=>(v[0]-a[0])*u[0]+(v[1]-a[1])*u[1];
+    ranges=clip(ranges,Math.min(along(e.a),along(e.b)),Math.max(along(e.a),along(e.b)));
+   }
+   for(const [lo,hi] of ranges){if(hi-lo<2)continue;
+    const A=[a[0]+u[0]*lo,a[1]+u[1]*lo],B=[a[0]+u[0]*hi,a[1]+u[1]*hi],C=[B[0]+n[0]*t,B[1]+n[1]*t],D=[A[0]+n[0]*t,A[1]+n[1]*t];
+    const l=[A,B,C,D].map(q=>[...q,z]),k=[A,B,C,D].map(q=>[...q,z+h]);
+    quad(l[3],l[2],k[2],k[3]);quad(k[0],k[1],k[2],k[3]);quad(l[0],l[3],k[3],k[0]);quad(l[2],l[1],k[1],k[2]);
+    runs.push({a:A,b:B,normal:n,length_mm:hi-lo,projection_mm:t});
+   }
+  }
+  if(triangles.length)r.architecture.push({id:'common-baseboard-'+id,room_id:id,kind:'finish',material_id:p.id,source_status:'owner_scope_photo_profile_working_wall_contour',source_refs:p.source_refs,field_verified:false,render_only:true,color:p.color,triangles,runs,working_height_mm:h});
+ }
+ p.geometry_audit={room_ids:r.architecture.filter(a=>a.id.startsWith('common-baseboard-')).map(a=>a.room_id),excluded_room_ids:p.absent_room_ids,kitchen_status:'separate_photo_missing',coverage_status:'working_floor_contour_openings_clipped_not_field_verified'};
+}
+
 function completeSharedWoodFloor(db){
  const r=db.records,prefix='shared-wood-floor-',f=(r.floor_finishes||[]).find(q=>q.id==='apartment-shared-wood-floor');
  if(!f)return;
@@ -2137,6 +2198,7 @@ function openDatabase(D,db){
  completeDoorwayFloorTransitions(db);
  completeEntryBaseboards(db);
  syncSharedExteriorWalls(db);
+ completeCommonBaseboards(db);
  inventoryApartment(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
