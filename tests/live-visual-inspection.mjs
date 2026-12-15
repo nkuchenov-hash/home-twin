@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
+import {checkReference,within} from './visual-reference.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const out=path.join(root,'live-inspection-output');
 fs.mkdirSync(out,{recursive:true});
@@ -37,7 +38,7 @@ try{
  await frame.waitForFunction(()=>!!window.homeTwinInspection,{timeout:60000});
  const api=await frame.evaluate(()=>({geometry:window.homeTwinInspection.geometry(),methods:Object.keys(window.homeTwinInspection)}));
  assert.equal(api.geometry.revision,db.revision,'Viewer revision differs from checkout');
- for(const method of ['camera','selectRoom','meshes','pixels','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
+ for(const method of ['camera','selectRoom','meshes','pixels','pick','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
  const canvas=frame.locator('canvas.ht3-canvas');await canvas.waitFor({state:'visible'});
  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
  const roomList=await frame.evaluate(()=>{const r=window.twinGeometry.database.records;return r.rooms.flatMap(room=>{const p=r.floors.find(x=>x.id===room.geometry?.floor_id)?.rings?.[0],c=room.geometry?.ceiling;if(!p||!c)return[];const a=p[0],b=p[1],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!L)return[];const nx=-(b[1]-a[1])/L,ny=(b[0]-a[0])/L,z=c.world_z_mm-c.height_mm;return [{id:room.id,name:room.name,pose:{pos:[(a[0]+b[0])/2+nx*950,(a[1]+b[1])/2+ny*950,z+1500],yaw:Math.atan2(-ny,-nx),pitch:0,fov:57}}];});});
@@ -63,6 +64,9 @@ try{
  assert.deepEqual(toggle,{hidden:true,visibleAfterHide:false,restored:true});record('mesh-hide-restore',{id:visible.id,...toggle});
  assert.equal(await frame.evaluate(()=>window.homeTwinInspection.distance([0,0,0],[180,115,0])),Math.hypot(180,115));
  record('distance-mm','3D point distance');
+ const hits=await frame.evaluate(()=>{const a=window.homeTwinInspection,v=a.viewport();return [a.pick(v.width*.45,v.height*.5),a.pick(v.width*.55,v.height*.5)];});
+ assert.ok(hits.every(x=>x&&x.pointMm.every(Number.isFinite)),'No actual surface under ruler points');
+ record('surface-ruler',{hits,distanceMm:Math.hypot(...hits[0].pointMm.map((x,i)=>x-hits[1].pointMm[i]))});
  report.liveChecked=true;
  assert.ok(horizontal&&vertical,'No measurable grout grid on production canvas');
  assert.ok(Math.abs(ratio-183/118)<.08,'Production tile ratio differs from measured module');
@@ -73,8 +77,25 @@ try{
  if(!fs.existsSync(reference))throw Error('BLOCKED: no approved photographic reference manifest; cannot certify appearance or publish');
  const manifest=JSON.parse(fs.readFileSync(reference,'utf8'));
  assert.ok(Array.isArray(manifest.views)&&manifest.views.length,'No approved reference views');
- // A registered reference must be explicitly processed; a manifest alone is not approval.
- throw Error('BLOCKED: reference comparison engine and calibrated reference views still required');
+ const results=[];
+ for(const view of manifest.views){
+  assert.ok(['photo','baseline'].includes(view.kind),'Invalid reference kind');
+  assert.ok(roomList.some(r=>String(r.id)===String(view.roomId)),'Unknown room for reference');
+  assert.ok(/^[a-zA-Z0-9_-]+$/.test(view.id),'Invalid reference id');
+  assert.ok(view.pose&&view.pose.pos,'Explicit calibrated camera pose required');
+  assert.ok(!results.some(r=>r.id===view.id),'Duplicate reference id');
+  await frame.evaluate(({roomId,pose})=>{const a=window.homeTwinInspection;a.selectRoom(roomId);const s=a.camera(pose);if(s.glError)throw Error('WebGL error');},view);
+  const actualPath=path.join(out,'reference-'+view.id+'.png');
+  await canvas.screenshot({path:actualPath});
+  const metrics=checkReference({actualPath,referencePath:within(path.dirname(reference),view.file),view});
+  results.push({id:view.id,kind:view.kind,roomId:view.roomId,source:view.source,...metrics});
+ }
+ report.referenceResults=results;
+ const complete=kind=>roomList.every(room=>results.some(x=>x.kind===kind&&String(x.roomId)===String(room.id)&&x.passed))&&results.filter(x=>x.kind===kind).every(x=>x.passed);
+ report.photoMatch=complete('photo')?'passed':'failed-or-incomplete';
+ report.referenceBaseline=complete('baseline')?'passed':'failed-or-incomplete';
+ assert.equal(report.photoMatch,'passed','Photographic comparisons failed or are missing');
+ assert.equal(report.referenceBaseline,'passed','Version regression comparisons failed or are missing');
 }catch(e){
  report.failure=e.message;console.error(e.message);
  if(frame)await frame.locator('canvas.ht3-canvas').screenshot({path:path.join(out,'failure.png'),timeout:3000}).catch(()=>{});

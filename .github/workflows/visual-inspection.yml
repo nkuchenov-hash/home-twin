@@ -16,8 +16,9 @@ jobs:
         with:
           node-version: '22'
       - run: node --check walk-camera.js && node --check office-update-loader.js && node --check tests/live-visual-inspection.mjs
-      - run: npm install --no-save playwright@1.51.1
+      - run: npm install --no-save playwright@1.51.1 pngjs@7.0.0
       - run: npx playwright install --with-deps chromium
+      - run: node tests/visual-reference.test.mjs
       - name: Diagnostic only (not release acceptance)
         run: node tests/visual-inspection.mjs
       - uses: actions/upload-artifact@v4
@@ -34,7 +35,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save playwright@1.51.1
+      - run: npm install --no-save playwright@1.51.1 pngjs@7.0.0
       - run: npx playwright install --with-deps chromium
       - name: Open real Home Twin and inspect checked-out release
         env:
