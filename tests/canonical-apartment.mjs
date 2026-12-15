@@ -664,13 +664,17 @@ function signature() {
  const wardrobe=r.rooms.find(x=>x.id===9), m=wardrobe.measurement, w=wardrobe.working;
  const reference=r.living_wardrobe_geometry_audit.wardrobe_length_reference;
  const corner=r.architecture.find(q=>q.id==='face-3439785');
- const y=Math.max(...corner.triangles.flat().map(p=>p[1])), [x,y0,z]=w.anchor;
+ const sideYs=corner.triangles.flat().map(p=>p[1]),y=reference.corner_world_xy_mm[1], [x,y0,z]=w.anchor;
+ assert.ok(y>=Math.min(...sideYs)-.01&&y<=Math.max(...sideYs)+.01,'Solved datum is outside existing side return');
+ assert.equal(reference.physical_corner_verified,false);
+ assert.equal(reference.source_status,'solved_from_two_owner_lengths_not_archive_cupboard_back');
  assert.equal(reference.source_ref,corner.id);
  assert.equal(wardrobe.measurement.length_reference.kind,'living_room_interior_corner_left_of_door');
  const jambs=r.segments.filter(x=>x.id===-9101).sort((a,b)=>a.a[1]-b.a[1]);
  const near=(a,b,label)=>assert.ok(Math.abs(a-b)<.01,label+': '+a+' vs '+b);
  assert.equal(jambs.length,2,'Wardrobe must have two opening-side piers');
- near(y0,y,'Wardrobe envelope anchored to the living-room inside corner');
+ near(y0,y,'Wardrobe envelope anchored to solved longitudinal datum');
+ near(reference.cupboard_back_y_mm,Math.max(...sideYs),'Separate physical cupboard back');
  near(jambs[0].b[1]-y,m.door_wall_to_opening_mm,'Living-room corner to passage');
  near(m.door_wall_to_opening_mm,1240,'Owner corrected door-wall reference');
  near(jambs[1].a[1]-jambs[0].b[1],780,'Clear passage width');
@@ -781,6 +785,7 @@ function signature() {
  near(fy,office.exterior.outer_end_y_mm-office.exterior.end_thickness_mm,'Living wall plane from common facade');
  near(fy-cornerY,chain.overall_depth_mm,'Living reference depth');
  near(fy-wy,chain.main_zone_depth_mm,'Clear main zone depth');
+ near(fy-wy,db.survey.living_main_zone_depth.value_mm,'Measured main zone depth must agree with physical partition');
  near(chain.depth_residual_mm,0,'Living and wardrobe chain closure');
  near(r.living_wardrobe_geometry_audit.outer_chain_mm.overall_depth_mm,6330,'Archive depth retained separately');
  near(r.living_wardrobe_geometry_audit.outer_chain_mm.main_zone_depth_mm,3695,'Archive main depth retained separately');
