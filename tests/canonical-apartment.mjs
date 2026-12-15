@@ -837,7 +837,19 @@ assert.ok(loader.includes("!['furniture','fixed_equipment'].includes(o.plan_role
 assert.ok(loader.includes("(wg.object_details||[]).filter(d=>P.objects.some"),'Wall elevations do not filter decorative objects');
 assert.ok(loader.includes("o.status==='planned_not_delivered'"),'Planned sofa lacks explicit source status on shared 2D plan');
 assert.ok(loader.includes("d.width+' × '+d.depth"),'Sofa nominal dimensions missing from common object properties');
-assert.ok(loader.includes("for(const o of ph.objects){const verts=o.parts"),'3D objects are unexpectedly filtered');
+const fixtureSource="for(const o of ph.objects){if(o.render_suppressed_by)continue;const verts=o.parts.flatMap(q=>partVertices(q,o))";
+const fixturePatched=materialWindow.HomeOffice.patchFixtureMeshes(fixtureSource);
+assert.ok(fixturePatched.includes('function meshFixture(q,o,i)'),'Fixture mesh generator not installed');
+assert.ok(fixturePatched.includes("for(const o of ph.objects){if(o.render_suppressed_by)continue;const verts=o.parts.flatMap((q,i)=>meshFixture(q,o,i))"),'Photo shapes are ignored or suppressed parts are restored');
+assert.throws(()=>materialWindow.HomeOffice.patchFixtureMeshes('incompatible renderer'),/fixture geometry source/);
+const fixtureBody=fixturePatched.slice(0,fixturePatched.indexOf('for(const o of ph.objects)'));
+const fixtureMesh=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(()=>[255,255,255,255],()=>[]);
+for(const [id,index,shape] of [[1015,5,'basin'],[1016,0,'ellipse_y'],[1018,2,'seat']]){
+ const object=r.photo_objects.find(o=>o.id===id);assert.equal(object.part_shapes[index],shape);
+ const q=object.parts[index],v=fixtureMesh(q,object,index);assert.ok(v.length>100,'Fixture shape not tessellated: '+id);
+ const axis=shape==='ellipse_y'?2:1,center=[q[0]+q[3]/2,q[axis]+q[axis+3]/2];
+ assert.ok(v.every(p=>Math.hypot((p[0]-center[0])/(q[3]/2),(p[axis]-center[1])/(q[axis+3]/2))<=1.00001),'Fixture mesh has rectangular corner: '+id);
+}
 assert.ok(loader.includes("new URL('apartment-db.json'"),'Site not using current canonical apartment database');
 assert.ok(loader.includes('type="checkbox" checked> Размеры</label><select id="dimlevel"'),'Engineering dimensions are hidden on first open');
 assert.ok(!loader.includes('Обстановка по фото ≈\',\'<input id="photoobjects" type="checkbox">'),'Office furniture is forced off on first open');

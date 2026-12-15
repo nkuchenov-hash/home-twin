@@ -28,3 +28,8 @@
 - Entrance plan segment lengths and wall elevations must be derived from canonical world-coordinate architectural faces, not the archived SketchUp outline. The threshold is calculated from the owner-observed corner distance and clear span by `entryConstraints`; its measured target and actual wall intersections must remain distinguishable until placement is resolved.
 
 - For the entrance zone, edit the owner survey measurements and tile module only. `syncEntryMeasurements` regenerates the room metadata, finish geometry, threshold and baseboards on every load. Never edit derived copies to make a test pass. The mutation test must prove that revised measurements change the actual rendered geometry while keeping unresolved structural placement visible.
+
+## Continuous publication (owner instruction, 2026-12-15)
+- Publish every usable working revision independently of inspection outcomes; never hold GitHub Pages deployment until geometry, photo matching or visual quality is approved. Diagnostic failures remain visible and actionable and must be fixed in subsequent revisions; do not mark a failing revision verified.
+- A deliberately requested design variation (including a different tile color) is not a reconstruction discrepancy. Compare the active design to its requested specifications; distinguish it from the photographed existing condition. Do not equate exact RGB with material identity under different lighting.
+- Inspect actual WebGL output and object shapes, not just database dimensions or bounding boxes. Continue object-by-object bathroom reconstruction using the existing archived photo references; preserve confirmed owner measurements.

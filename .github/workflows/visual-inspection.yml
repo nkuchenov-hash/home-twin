@@ -31,7 +31,8 @@ jobs:
           name: canonical-diagnostic
           path: inspection-output/
           retention-days: 7
-  live-release-gate:
+  # Diagnostics report defects independently; Pages deployment is not dependent on this job.
+  live-visual-diagnostic:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
