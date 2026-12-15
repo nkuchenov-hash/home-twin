@@ -1891,7 +1891,7 @@ function instantiateSharedInteriorDoors(db){
  }
  if(bo?.swing&&bp&&br){
   const h=bo.swing.hinge_world_xy_mm,w=br.leaf_width_mm,zz=bath.geometry.ceiling.world_z_mm-bath.geometry.ceiling.height_mm,t=bp.working_estimates_mm;
-  frameSpecs.push({id:'bathroom-door-63',room:2,prefix:'bath-door-shared-frame-',axis:1,inner:[h[1]-w+5,h[1]-5],outer:[h[1]-w+5-casing,h[1]-5+casing],wall:[h[0],Math.max(...archPts('face-3436814').map(p=>p[0]))],floor:zz,head:zz+bo.top_mm-2,top:zz+bo.top_mm-2+casing,match:a=>/^bath-door-photo-(frame|trim)-|^bath-door-shared-frame-/.test(a.id)});
+  frameSpecs.push({id:'bathroom-door-63',room:2,prefix:'bath-door-shared-frame-',axis:1,inner:[h[1]-w+5,h[1]-5],outer:[h[1]-w+5-casing,h[1]-5+casing],wall:[h[0],Math.max(...archPts('face-3436814').map(p=>p[0]),...archPts('face-3436594').map(p=>p[0]))],floor:zz,head:zz+bo.top_mm-2,top:zz+bo.top_mm-2+casing,match:a=>/^bath-door-photo-(frame|trim)-|^bath-door-shared-frame-/.test(a.id)});
  }
  if(office?.working?.door?.outer&&office.working.anchor){
   const w=office.working,od=w.door,[a,b]=od.outer,y=w.anchor[1],z=w.anchor[2];
@@ -1900,7 +1900,7 @@ function instantiateSharedInteriorDoors(db){
   const far=candidates.length?Math.max(...candidates):y-od.leaf.thickness_mm;
   // The old closed archive leaf was classified as architecture on both sides of the measured opening.
   // Retain its source records but never draw these two solid infill faces over the new door.
-  for(const a0 of r.architecture)if(['face-3438897','face-3438929','face-3438851','face-3438905','face-3438913','face-3438863','face-3438935'].includes(a0.id))a0.render_suppressed_by='office-detail-door';
+  for(const a0 of r.architecture)if(['face-3438897','face-3438929','face-3438851','face-3438905','face-3438913','face-3438863','face-3438935','face-3438885','face-3438839','face-3438869','face-3438877'].includes(a0.id))a0.render_suppressed_by='office-detail-door';
   // Preserve the measured planar trim records for drawings, suppress them only in the 3D scene.
   for(const a0 of r.architecture)if(a0.kind==='trim'&&a0.id.startsWith('working-face-')&&a0.triangles.flat().every(p=>Math.abs(p[1]-y)<.01&&p[0]>=a-.01&&p[0]<=b+.01))a0.render_suppressed_by='office-entry-shared-frame';
   frameSpecs.push({id:'office-detail-door',room:4,prefix:'office-entry-shared-frame-',axis:0,inner:od.inner,outer:od.outer,wall:[far,y],floor:z,head:z+od.height_mm,top:z+od.outer_trim_height_mm,match:a=>a.id.startsWith('office-entry-shared-frame-')});
@@ -1921,6 +1921,20 @@ function instantiateSharedInteriorDoors(db){
   const parts=frameSource.map(a=>({...a,id:f.prefix+a.id.slice(framePrefix.length),room_id:f.room,parent_opening_id:f.id,material_id:profile.id,source_status:profile.source_status,triangles:a.triangles.map(tri=>tri.map(map))}));
   r.architecture=[...r.architecture.filter(a=>!removed.has(a.id)),...parts];
   if(f.detail)f.detail.element_ids=[...f.detail.element_ids.filter(id=>!removed.has(id)),...parts.map(a=>a.id)];
+ }
+ // Office only: measured leaf is 1956 mm high, but the measured external casing
+ // and archived inner opening leave a 45 mm upper recess. Preserve both measurements.
+ // Model the timber rebate on the corridor side of the closed leaf, not in its swing path.
+ r.architecture=r.architecture.filter(a=>a.id!=='office-entry-rebate-header-edges');
+ if(office?.working?.door?.leaf?.plan_ring?.length===4){
+  const od=office.working.door,leaf=od.leaf,[x0,x1]=od.inner;
+  const z1=office.working.anchor[2]+od.height_mm,z0=leaf.bottom_z_mm+leaf.height_mm-5;
+  const y1=Math.min(...leaf.plan_ring.map(p=>p[1]))-.5,y0=y1-12;
+  if(z1>z0&&x1>x0){
+   const q=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]];
+   const ts=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]].flatMap(([a,b,c,d])=>[[q[a],q[b],q[c]],[q[a],q[c],q[d]]]);
+   r.architecture.push({id:'office-entry-rebate-header-edges',room_id:4,parent_opening_id:'office-detail-door',kind:'door_stop',material_id:profile.id,color:[...profile.samples.stile.rgb,255],triangles:ts,source_status:'office_measured_leaf_and_casing_rebate_depth_working_estimate',field_verified:false,render_only:true});
+  }
  }
  for(const a of r.architecture)if(a.id.startsWith('bedroom-entry-detail-'))a.material_id=profile.id;
  r.interior_door_template={...profile,instances:[{id:'bedroom-entry',room:1},...targets.map(d=>({id:d.id,room:d.room}))],pending_rooms:[6,7].filter(id=>!targets.some(d=>d.room===id)),scope:'interior room doors only; entrance excluded'};
