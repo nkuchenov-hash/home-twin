@@ -75,16 +75,19 @@ try {
  const wardrobe=await frame.evaluate(()=>{
   const {data,database}=window.twinGeometry,r=database.records;
   const room=r.rooms.find(q=>q.id===9),corner=r.architecture.find(q=>q.id==='face-3439785');
-  const start=Math.max(...corner.triangles.flat().map(p=>p[1]));
+  const reference=r.living_wardrobe_geometry_audit.wardrobe_length_reference,start=reference.corner_world_xy_mm[1],sideYs=corner.triangles.flat().map(p=>p[1]);
+  const living=r.rooms.find(q=>q.id===5),floor=r.floors.find(q=>q.id===living.geometry.floor_id),north=Math.max(...floor.rings.flat().map(p=>p[1]));
   const plan=data.working.architectural_plan;
   const far=plan.wall_sections.find(w=>w.id==='unverified-section-3');
   const farY=Math.max(...far.rings.flat().map(p=>p[1]));
   const dimension=plan.room_dimensions.find(d=>d.id===-9201);
   const ceiling=data.working.surfaces.filter(s=>s.entity_id==='ceiling-room-9').flatMap(s=>s.pts);
-  return {length:farY-start,dimension:dimension.length_mm,clearLength:room.geometry.cabinet_reconstruction.internal_length_model_mm,
+  return {length:farY-start,mainDepth:north-farY,referenceOnSide:start>=Math.min(...sideYs)-.01&&start<=Math.max(...sideYs)+.01,referenceVerified:reference.physical_corner_verified,dimension:dimension.length_mm,clearLength:room.geometry.cabinet_reconstruction.internal_length_model_mm,
    ceilingMatchesFarInside:Math.abs(Math.max(...ceiling.map(p=>p[1]))-Math.min(...far.rings.flat().map(p=>p[1])))<.001};
  });
  assert.ok(Math.abs(wardrobe.length-2635)<.001);
+ assert.ok(Math.abs(wardrobe.mainDepth-3657)<.001,'Published physical living depth must be 3657');
+ assert.ok(wardrobe.referenceOnSide&&wardrobe.referenceVerified===false,'Provisional datum must remain explicitly unverified');
  assert.equal(wardrobe.dimension,2635);
  assert.ok(wardrobe.clearLength>1950&&wardrobe.ceilingMatchesFarInside);
  result.wardrobe=wardrobe;
