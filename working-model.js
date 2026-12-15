@@ -1936,6 +1936,40 @@ function instantiateSharedInteriorDoors(db){
    r.architecture.push({id:'office-entry-rebate-header-edges',room_id:4,parent_opening_id:'office-detail-door',kind:'door_stop',material_id:profile.id,color:[...profile.samples.stile.rgb,255],triangles:ts,source_status:'office_measured_leaf_and_casing_rebate_depth_working_estimate',field_verified:false,render_only:true});
   }
  }
+ // Each opening gets its own fitted stop/rebate, from the actual closed leaf
+ // and local jamb bounds, not from a standard door width or frame depth.
+ // The office has a separate owner-measurement-based header above.
+ const stopSpecs=[
+  {id:'bedroom-entry',room:1,prefix:'bedroom-entry-detail-',axis:0,back:1,depth:8},
+  {id:'bathroom-door-63',room:2,prefix:'bath-door-shared-frame-',axis:1,back:-1,depth:8},
+  {id:'living-entry',room:5,prefix:'living-entry-shared-frame-',axis:0,back:-1,depth:8},
+  {id:'shower-entry',room:6,prefix:'shower-entry-shared-frame-',axis:1,back:1,depth:8},
+  {id:'kitchen-entry',room:7,prefix:'kitchen-entry-shared-frame-',axis:0,back:1,depth:8,provisionalSwing:true}
+ ];
+ r.architecture=r.architecture.filter(a=>!a.id.startsWith('local-door-rebate-'));
+ const bounds=parts=>{const p=parts.flatMap(a=>a.triangles.flat());return [0,1,2].map(j=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))]);};
+ const fitAudit=[];
+ for(const q of stopSpecs){
+  const axis=q.axis,dep=1-axis,part=name=>r.architecture.filter(a=>a.id.startsWith(q.prefix+'jamb-'+name+'-'));
+  const left=part('left'),right=part('right'),head=part('head');
+  if(!left.length||!right.length||!head.length)continue;
+  const L=bounds(left),R=bounds(right),U=bounds(head),il=L[axis][1],ir=R[axis][0],top=U[2][0],floor=L[2][0];
+  let leaf;
+  if(q.room===5&&living){const x=living.working_leaf_closed_bounds_mm;leaf=[[x[0],x[3]],[x[1],x[4]],[x[2],x[5]]];}
+  else {const pre=q.room===1?'bedroom-entry-detail-leaf-':targets.find(t=>t.id===q.id)?.prefix;const p=r.architecture.filter(a=>pre&&a.id.startsWith(pre)&&/^(hinge-stile|handle-stile)-/.test(a.id.slice(pre.length)));if(!p.length)continue;leaf=bounds(p);}
+  const [lo,hi]=leaf[axis],zt=leaf[2][1],p=q.back>0?leaf[dep][1]+.5:leaf[dep][0]-.5;
+  const d0=q.back>0?p:p-q.depth,d1=q.back>0?p+q.depth:p;
+  const leftEnd=lo+4,rightStart=hi-4,headBottom=zt-4;
+  if(!(il<leftEnd&&rightStart<ir&&leftEnd<rightStart&&headBottom<top&&headBottom>floor))continue;
+  const color=[...profile.samples.stile.rgb,255],P=(u,v,z)=>axis===0?[u,v,z]:[v,u,z];
+  const push=(name,a,b,l,h)=>{const v=[P(a,d0,l),P(b,d0,l),P(b,d1,l),P(a,d1,l),P(a,d0,h),P(b,d0,h),P(b,d1,h),P(a,d1,h)];
+   // Only the visible boundary faces: adjacent stop sections meet without duplicate end caps.
+   const faces=name==='head'?[[0,1,2,3],[0,4,5,1],[2,6,7,3],[4,7,6,5]]:[[0,1,2,3],[0,4,5,1],[2,6,7,3],[1,5,6,2],[3,7,4,0]];
+   r.architecture.push({id:'local-door-rebate-'+q.id+'-jamb-'+name+'-edges',room_id:q.room,parent_opening_id:q.id,kind:'door_stop',material_id:profile.id,color,triangles:faces.flatMap(([i,j,k,l])=>[[v[i],v[j],v[k]],[v[i],v[k],v[l]]]),source_status:q.provisionalSwing?'local_opening_fitted_stop_working_swing_unconfirmed':'local_opening_fitted_stop_depth_unmeasured',field_verified:false,render_only:true});};
+  push('left',il,leftEnd,floor,top);push('right',rightStart,ir,floor,top);push('head',leftEnd,rightStart,headBottom,top);
+  fitAudit.push({id:q.id,opening_width_mm:ir-il,leaf_width_mm:hi-lo,head_gap_mm:top-zt,side_gaps_mm:[lo-il,ir-hi],stop_depth_mm:q.depth,stop_depth_status:'working_estimate',swing_status:q.provisionalSwing?'unconfirmed':'existing_direction_preserved'});
+ }
+ r.local_door_rebate_audit=fitAudit;
  for(const a of r.architecture)if(a.id.startsWith('bedroom-entry-detail-'))a.material_id=profile.id;
  r.interior_door_template={...profile,instances:[{id:'bedroom-entry',room:1},...targets.map(d=>({id:d.id,room:d.room}))],pending_rooms:[6,7].filter(id=>!targets.some(d=>d.room===id)),scope:'interior room doors only; entrance excluded'};
 }
