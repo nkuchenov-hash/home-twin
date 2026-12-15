@@ -44,7 +44,7 @@ const r = db.records;
   assert.deepEqual(symbols.map(f=>f.entity_id).sort(),['bathroom-door-63','bedroom-entry','entrance-main-door','kitchen-entry','living-entry','office-detail-door','shower-entry']);
   for(const f of symbols){assert.equal(f.points.length,4);assert.equal(f.closed_leaf.length,4);assert.ok(f.width_mm>0);}
   for(const id of [63,81,86]){assert.ok(geometry.skipObjects.has(id),'Legacy door still rendered: '+id);assert.equal(r.objects.find(o=>o.id===id).current_model,false,'Legacy door outline still on plan: '+id);}
-  assert.equal(symbols.find(f=>f.entity_id==='kitchen-entry').swing,null,'Kitchen hinge/swing remains unconfirmed');
+  const kitchenSymbol=symbols.find(f=>f.entity_id==='kitchen-entry');assert.equal(kitchenSymbol.swing.status,'owner_confirmed_inward_right_schematic_angle');assert.ok(kitchenSymbol.swing.points[2][1]>kitchenSymbol.swing.points[0][1]&&kitchenSymbol.swing.points[1][0]<kitchenSymbol.swing.points[0][0],'Kitchen swing must open into kitchen on right hinge');
   const entrySymbol=symbols.find(f=>f.entity_id==='entrance-main-door');
   assert.equal(entrySymbol.width_mm,840);assert.equal(entrySymbol.swing.status,'owner_confirmed_outward_right_schematic_angle');
   assert.equal(entrySymbol.swing.radius_mm,840);assert.ok(entrySymbol.swing.points[2][0]>entrySymbol.swing.points[0][0]);
