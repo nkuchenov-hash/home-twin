@@ -383,7 +383,7 @@ assert.equal(photographedSpeaker.plan_role,'visual_only','Speaker must not clutt
 assert.ok(photographedSpeaker.parts.some(q=>q[7]?.shape==='cylinder'),'Speaker lacks cylindrical 3D geometry');
 assert.equal(r.wall_finishes.filter(x=>x.room_id===2).length,8,'Eight photographed wall finishes must be present');
 const tileProfile=r.bathroom_tile_profile;
-assert.equal(tileProfile.render_mode,'single_canonical_tile_grid_without_secondary_bevel_mesh');
+assert.equal(tileProfile.render_mode,'single_canonical_tile_grid_with_integrated_relief');
 assert.equal(tileProfile.secondary_bevel_mesh_enabled,false);
 assert.ok(tileProfile&&tileProfile.kind==='glazed_ceramic_pillowed_surface','Bathroom glazing lacks a canonical source record');
 assert.deepEqual(tileProfile.measured_tile_dimensions_mm,[180,115]);
@@ -412,11 +412,16 @@ for(const finish of r.wall_finishes){
  assert.ok(!r.architecture.some(q=>q.id==='bathroom-photo-finish-'+finish.side+'-bevel'),'Duplicate tile outline resurfaced: '+finish.side);
  const front=r.architecture.find(q=>q.id==='bathroom-photo-finish-'+finish.side+'-tile');
  const grout=r.architecture.find(q=>q.id==='bathroom-photo-finish-'+finish.side+'-grout');
- assert.equal(front.triangles.length%2,0,'Each tile rectangle must render exactly two triangles');
+ assert.ok(front.tile_modules?.length>0,'Missing canonical module ranges');
+ assert.equal(front.triangle_colors.length,front.triangles.length,'Ceramic facet colors must follow the actual geometry');
+ assert.ok(new Set(front.triangle_colors.map(c=>c.join(','))).size>=3,'Rounded ceramic shading missing');
+ assert.equal(front.tile_modules.reduce((n,m)=>n+m.triangle_count,0),front.triangles.length,'Untracked or overlapping ceramic facet ranges');
  assert.ok(grout.triangles.length>0&&front.triangles.length>0,'Missing canonical tile layers');
  // Tile and grout must partition the wall, not overlap in projection.
  const wallGeometry=r.elevations.find(e=>e.geometry?.side===finish.side&&e.geometry.room_id===2).geometry;
- const area2=t=>{const a=t[0],b=t[1],c=t[2],u=b.map((v,j)=>v-a[j]),v=c.map((n,j)=>n-a[j]);return Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])/2;};
+ const [s0,s1]=({bath:[0,1],entrance:[1,3],step:[3,4],vanity_right:[4,5],vanity_back:[5,6],window:[8,0],shaft_long:[6,7],shaft_return:[7,8]})[finish.side];
+ const pa=floorRing[s0],pb=floorRing[s1],L=Math.hypot(pb[0]-pa[0],pb[1]-pa[1]),tx=(pb[0]-pa[0])/L,ty=(pb[1]-pa[1])/L;
+ const area2=t=>{const a=t[0],b=t[1],c=t[2],u=b.map((v,j)=>v-a[j]),v=c.map((n,j)=>n-a[j]);return Math.abs((u[0]*tx+u[1]*ty)*v[2]-u[2]*(v[0]*tx+v[1]*ty))/2;};
  const expectedArea=wallGeometry.details.filter(d=>d.kind==='wall').reduce((n,d)=>{const u=d.ring.map(v=>v[0]),h=d.ring.map(v=>v[1]);return n+(Math.max(...u)-Math.min(...u))*(Math.max(...h)-Math.min(...h));},0);
  const renderedArea=[...front.triangles,...grout.triangles].reduce((n,tri)=>n+area2(tri),0);
  assert.ok(Math.abs(renderedArea-expectedArea)<1,'Tile and grout areas do not partition wall '+finish.side);
@@ -433,12 +438,13 @@ for(const finish of r.wall_finishes){
 // Validate the *rendered* geometry, not only the recorded tile dimensions.
 const bathTileFace=r.architecture.find(q=>q.id==='bathroom-photo-finish-bath-tile');
 const bathTileQuads=[];
-for(let i=0;i<bathTileFace.triangles.length;i+=2){
- const pts=bathTileFace.triangles.slice(i,i+2).flat(),xs=pts.map(q=>q[0]),zs=pts.map(q=>q[2]-ceilingZero);
- bathTileQuads.push({u:Math.min(...xs)-floorRing[0][0],h:Math.min(...zs),w:Math.max(...xs)-Math.min(...xs),height:Math.max(...zs)-Math.min(...zs)});
+for(const m of bathTileFace.tile_modules){
+ const pts=bathTileFace.triangles.slice(m.first_triangle,m.first_triangle+m.triangle_count).flat(),xs=pts.map(q=>q[0]),zs=pts.map(q=>q[2]-ceilingZero),ys=pts.map(q=>q[1]);
+ bathTileQuads.push({u:Math.min(...xs)-floorRing[0][0],h:Math.min(...zs),w:Math.max(...xs)-Math.min(...xs),height:Math.max(...zs)-Math.min(...zs),relief:Math.max(...ys)-Math.min(...ys)});
 }
 const fullTileFaces=bathTileQuads.filter(q=>Math.abs(q.w-180)<.01&&Math.abs(q.height-115)<.01);
 assert.ok(fullTileFaces.length>30,'Bathroom tiles have too few full 180×115-mm nominal faces');
+assert.ok(fullTileFaces.every(m=>Math.abs(m.relief-(tileProfile.face_raise_from_grout_working_mm-tileProfile.edge_raise_from_grout_working_mm))<.01),'Integrated tile bevel relief missing or incorrect');
 const uniqueOrigins=(vals)=>[...new Set(vals.map(v=>Math.round(v*1000)/1000))].sort((a,b)=>a-b);
 const tileColumns=uniqueOrigins(fullTileFaces.map(q=>q.u)),tileRows=uniqueOrigins(fullTileFaces.map(q=>q.h));
 assert.ok(tileColumns.length>3&&tileRows.length>10,'Bathroom tile modules not spread across the wall');
