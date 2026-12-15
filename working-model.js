@@ -1317,6 +1317,16 @@ function uniqueRenderTriangles(surfaces){
  }
  return out;
 }
+// Derive the entrance floor from the same corrected ring used by the plan.
+function reconcileEntryFloor(db){
+ const r=db.records,room=r.rooms.find(q=>q.id===3),survey=room?.measurement?.upper_entrance_recess;
+ if(!survey||!String(survey.geometry_status).startsWith('local_wall_and_floor_contours_reconciled'))return;
+ const f=r.floors.find(q=>q.id===room.geometry?.floor_id),face=r.architecture.find(q=>q.id==='face-'+f?.id);
+ if(!f?.rings?.length||!face?.triangles?.length)return;
+ const z=face.triangles[0][0][2],triangles=triangulateFace(f.rings.map(ring=>ring.map(p=>[p[0],p[1],z])),[0,0,1]);
+ assert(triangles.length>0,'entrance floor triangulation');
+ face.triangles=triangles;face.source_status=f.source_status;face.field_verified=false;
+}
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
@@ -1326,6 +1336,7 @@ function openDatabase(D,db){
  completeOfficeDetails(db);
  removeUnsupportedWardrobeLining(db);
  ensureCanonicalRoomFloors(db);
+ reconcileEntryFloor(db);
  completeBathroomDetails(db);
  completeSharedWoodFloor(db);
  inventoryApartment(db);
