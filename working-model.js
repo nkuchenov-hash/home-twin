@@ -2902,8 +2902,10 @@ function sewnBackCushionVertices(q,color){
   // The lower sewn edge sits forward, while the top edge leans back against the folding support.
   const center=.055+.70*v+.012*Math.sin(Math.PI*U)*Math.sin(Math.PI*v);
   const fullness=Math.pow(Math.max(0,(1-Math.pow(au,4.2))*(1-Math.pow(av,3.8))),.56);
-  const folds=(.019*Math.sin(U*29+V*3)*Math.exp(-Math.pow((au-.87)/.15,2))+
-    .027*Math.sin(U*23+V*5)*Math.exp(-Math.pow((v-.09)/.14,2)))*fullness;
+  // The sewn sides gather locally near the bottom corners.
+  const tuck=(edge,level,spread)=>Math.exp(-Math.pow((U-edge+Math.sign(edge)*.23*v)/.19,2)-Math.pow((v-level)/spread,2));
+  const folds=(.043*tuck(-.78,.18,.19)-.048*tuck(-.53,.10,.12)
+             +.044*tuck(.72,.12,.17)-.037*tuck(.52,.08,.105))*fullness;
   const thickness=side<0?.93*Math.max(0,center-.012):.72*Math.max(0,.985-center);
   const xx=x+w*clamp01(center+side*(.006+thickness*fullness+folds));
   return [xx,yy,zz];
