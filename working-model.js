@@ -1862,6 +1862,7 @@ function openDatabase(D,db){
  syncEntryMeasurements(db);
  syncEntryProjections(db);
  completeBathroomDetails(db);
+ reconstructBathroomTub(db);
  reconstructBathroomDoor(db);
  reconstructLivingDoor(db);
  reconstructBedroomDoor(db);
