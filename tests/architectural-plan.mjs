@@ -38,3 +38,16 @@ assert.ok(Math.abs(minX(old)-minX(changed)-10)<.01,'Changing canonical section m
 const mesh=fview.working.surfaces.filter(a=>a.entity_id==='office-envelope-left-pier-0').flatMap(a=>a.pts);
 assert.ok(Math.abs(Math.min(...mesh.map(v=>v[0]))-minX(changed))<.01,'Changing canonical section must move 3D by the same amount');
 console.log('Closed wall outlines and measured-section mutation verified in plan and 3D');
+
+// Regression: the north facade junction is part of the same cut and 3D geometry.
+const north=r.north_facade_junction_audit;
+assert.ok(north&&north.width_mm>0);
+const joint=p.wall_sections.find(w=>w.id===north.id);
+assert.ok(joint&&view.working.surfaces.some(s=>s.entity_id===north.id));
+for(const [a,b] of [[joint.rings[0][0],joint.rings[0][3]],[joint.rings[0][1],joint.rings[0][2]]]){
+ assert.ok(!p.wall_boundary.some(e=>Math.abs(e.a[0]-a[0])<.001&&Math.abs(e.b[0]-a[0])<.001&&Math.min(e.a[1],e.b[1])>=Math.min(a[1],b[1])-.001&&Math.max(e.a[1],e.b[1])<=Math.max(a[1],b[1])+.001),'False seam inside facade junction');
+}
+assert.ok(p.room_dimensions.filter(d=>d.room_id===3).every(d=>d.overview_eligible===false&&d.dimension_kind==='bounding_envelope'));
+assert.ok(p.room_dimensions.filter(d=>d.room_id===7).every(d=>d.overview_eligible===true));
+assert.ok(loader.includes('if(d.overview_eligible===false)continue'));
+console.log('North facade gap and misleading corridor envelope regression passed');
