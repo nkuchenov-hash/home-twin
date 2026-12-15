@@ -805,6 +805,22 @@ assert.ok(loader.includes("for(const o of ph.objects){const verts=o.parts"),'3D 
 assert.ok(loader.includes("new URL('apartment-db.json'"),'Site not using current canonical apartment database');
 assert.ok(loader.includes('type="checkbox" checked> Размеры</label><select id="dimlevel"'),'Engineering dimensions are hidden on first open');
 assert.ok(!loader.includes('Обстановка по фото ≈\',\'<input id="photoobjects" type="checkbox">'),'Office furniture is forced off on first open');
+const entrySurvey=db.records.rooms.find(q=>q.id===3).measurement?.upper_entrance_recess;
+if(entrySurvey?.lighting?.led_project){
+ const {entryLightingProject,directLux:entryLux}=await import('../lighting-preview.mjs');
+ const project=entryLightingProject(entrySurvey),fixtures=project.designs.strip.fixtures;
+ assert.equal(fixtures.length,8);
+ assert.ok(Math.abs(fixtures.reduce((s,f)=>s+f.flux_lm,0)-508.5)<.001,'Entry strip flux distribution');
+ assert.ok(entryLux(fixtures[0],[fixtures[0].x,fixtures[0].y,fixtures[0].z-500])>0,'LED must emit light below cabinet');
+ assert.ok(loader.includes("roomsel.value==='3'?3:5"),'Existing light control must open entry lighting');
+ assert.ok(loader.includes("if(htHidden.has(String(b.id)))continue"),'Hidden furniture must be skipped in render and picking');
+ assert.ok(loader.includes("htFurnitureShowAll.onclick"),'Restore furniture visibility control missing');
+ const floor=db.records.floors.find(q=>q.id===3439849),base=db.records.architecture.find(q=>q.id==='face-3439849');
+ const left=db.records.architecture.find(q=>q.id==='face-3435854'),anchor=entrySurvey.design_candidate.anchor;
+ assert.ok(left.triangles.flat().some(p=>Math.abs(p[1]-anchor.world_y_back-50)<.001),'Left reveal 50 mm not represented in mesh');
+ assert.ok(floor.rings[0].some(p=>Math.abs(p[0]-(anchor.world_x_left-1610))<.001&&Math.abs(p[1]-anchor.world_y_back-40)<.001),'Right return absent from floor contour');
+ assert.ok(base.triangles.flat().some(p=>Math.abs(p[0]-(anchor.world_x_left-1610))<.001&&Math.abs(p[1]-anchor.world_y_back-40)<.001),'Floor mesh does not follow canonical contour');
+}
 const shell=read('index.html');
 assert.match(shell,/<script src="office-update-loader\.js\?v=[^"]+"><\/script>/,'Published shell must load the versioned shared-drawing module');
 assert.ok(!shell.includes('office-sheet.js')&&!shell.includes('office-workspace.js'),'Published shell embeds an alternate office drawing');
