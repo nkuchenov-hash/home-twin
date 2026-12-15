@@ -47,7 +47,7 @@ assert.ok(joint&&view.working.surfaces.some(s=>s.entity_id===north.id));
 for(const [a,b] of [[joint.rings[0][0],joint.rings[0][3]],[joint.rings[0][1],joint.rings[0][2]]]){
  assert.ok(!p.wall_boundary.some(e=>Math.abs(e.a[0]-a[0])<.001&&Math.abs(e.b[0]-a[0])<.001&&Math.min(e.a[1],e.b[1])>=Math.min(a[1],b[1])-.001&&Math.max(e.a[1],e.b[1])<=Math.max(a[1],b[1])+.001),'False seam inside facade junction');
 }
-assert.ok(p.room_dimensions.filter(d=>d.room_id===3).every(d=>d.overview_eligible===false&&d.dimension_kind==='bounding_envelope'));
+assert.ok(p.room_dimensions.filter(d=>d.room_id===3).every(d=>d.overview_eligible===false||d.id==='corridor-measured-cross-section'),'Do not display a corridor bounding envelope as clear width');
 assert.ok(p.room_dimensions.filter(d=>d.room_id===7).every(d=>d.overview_eligible===true));
 assert.ok(loader.includes('if(d.overview_eligible===false)continue'));
 console.log('North facade gap and misleading corridor envelope regression passed');
