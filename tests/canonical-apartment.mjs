@@ -974,7 +974,10 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
  assert.ok(r.architecture.filter(a=>a.render_suppressed_by==='office-entry-shared-frame').every(a=>!view.working.surfaces.some(s=>s.entity_id===a.id)));
  const trim=r.architecture.filter(a=>a.id.startsWith('office-entry-shared-frame-')&&a.kind==='trim'),ow=r.rooms.find(x=>x.id===4).working;
  assert.ok(Math.abs(Math.max(...trim.flatMap(a=>a.triangles.flat().map(p=>p[2])))-ow.anchor[2]-ow.door.outer_trim_height_mm)<.001,'Measured office outer trim height changed');
- console.log('PASS: all six complete door frames, shared colour signature, no legacy office trim in scene');
+ const range=(prefix,part,axis)=>{const a=r.architecture.filter(q=>q.id.startsWith(prefix)&&q.id.includes(part)).flatMap(q=>q.triangles.flat().map(p=>p[axis]));assert.ok(a.length);return [Math.min(...a),Math.max(...a)];};
+ const bathLeft=range('bath-door-shared-frame-','jamb-left',1),bathRight=range('bath-door-shared-frame-','jamb-right',1),bathLeaf=range('bath-door-photo-leaf-','handle-stile',1),bathHinge=range('bath-door-photo-leaf-','hinge-stile',1);assert.ok(Math.abs(bathLeaf[0]-bathLeft[1]-3)<.01&&Math.abs(bathRight[0]-bathHinge[1]-3)<.01,'Bathroom leaf side clearance');
+ assert.ok(template.wood_texture.source_file==='IMG_20261130_141429_889.jpg');
+ console.log('PASS: all six complete door frames, shared colour signature, no legacy office trim in scene; bath 3mm leaf clearances');
 }
 
 {

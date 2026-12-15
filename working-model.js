@@ -1758,8 +1758,8 @@ function sharedInteriorDoorProfile(db){
  const span=r.rooms.find(q=>q.id===4)?.measurement?.entrance?.trim_width_mm??(bed.working_dimensions_mm.trim_width+bed.working_dimensions_mm.jamb_width);
  const trim=bed.working_dimensions_mm.trim_width,jamb=span-trim;
  assert(jamb>0,'Shared door casing width exceeds archive-side projection');
- const frame_profile={visible_casing_width_mm:span,trim_width:trim,jamb_width:jamb,source_status:'office_measured_visible_width_shared_owner_confirmed; jamb_depth_split_provisional'};
- return {id:'interior-door-common-v1',source_status:'owner_confirmed_same_construction_photo_reference_colour_provisional',reference_room_id:5,frame_profile,grid_size:cp(ref.grid_size),samples,proportions:cp(ref.proportions),upper_panel_count:ref.proportions.upper_panels,lower_panel_count:ref.proportions.lower_panels};
+ const frame_profile={visible_casing_width_mm:span,trim_width:trim,jamb_width:jamb,bathroom_reveal_inset_mm:5,source_status:'office_measured_visible_width_shared_owner_confirmed; jamb_depth_split_provisional'};
+ return {id:'interior-door-common-v1',source_status:'owner_confirmed_same_construction_photo_reference_colour_provisional',reference_room_id:5,frame_profile,wood_texture:{source_file:'IMG_20261130_141429_889.jpg',source:'rectified and lighting-normalized crop of real bedroom door panel',texture_id:'door-photo-grain-v1',grain_orientation:'horizontal panels and head; vertical stiles and jambs',status:'photo_sample_approximate_physical_scale'},grid_size:cp(ref.grid_size),samples,proportions:cp(ref.proportions),upper_panel_count:ref.proportions.upper_panels,lower_panel_count:ref.proportions.lower_panels};
 }
 function reconstructBedroomDoor(db){
  const r=db.records,room=r.rooms.find(x=>x.id===1),raw=db.survey.photo_surveys.find(x=>x.room_id===1)?.door_photo_profile,shared=sharedInteriorDoorProfile(db);
@@ -1779,13 +1779,15 @@ function reconstructBedroomDoor(db){
   const color=Array.isArray(material)?material:[...p.samples[material].rgb,255],edges=[[0,4,5,1],[3,2,6,7],[0,3,7,4],[1,5,6,2]].flatMap(v=>quad(...v.map(i=>q[i])));
   if(Array.isArray(material)){put(id,kind,color,[...edges,...quad(q[0],q[1],q[2],q[3]),...quad(q[4],q[7],q[6],q[5])]);return;}
   put(id+'-edges',kind,color,edges);const sample=p.samples[material],[nx,ny]=p.grid_size,buckets=new Map();
+  // The jamb ends are entirely covered by the casings; do not emit coincident hidden end faces.
+  if(kind==='frame')return;
   assert(sample.grid.length===nx*ny,'Bedroom texture sample length');
   for(const y of [y0,y1])for(let i=0;i<nx;i++)for(let v=0;v<ny;v++){
    const a=x0+(x1-x0)*i/nx,b=x0+(x1-x0)*(i+1)/nx,c=z0+(z1-z0)*v/ny,d=z0+(z1-z0)*(v+1)/ny;
    const shade=(parseInt(sample.grid[(ny-1-v)*nx+i],16)-7)*1.3;
    if(!buckets.has(shade))buckets.set(shade,[]);buckets.get(shade).push(...quad(xyz(a,y,c),xyz(b,y,c),xyz(b,y,d),xyz(a,y,d)));
   }
-  let n=0;for(const [shade,ts] of buckets)put(id+'-texture-'+n++,kind,[...sample.rgb.map(v=>Math.max(0,Math.min(255,Math.round(v+shade)))),255],ts);
+  let n=0;for(const [shade,ts] of buckets)put(id+'-texture-'+n++,kind,[...sample.rgb,255],ts);
  }
  const A=k.hinge_stile*W,B=(1-k.handle_stile)*W,G=B-k.glazing_width*W,C=G-k.glazing_stile*W,lo=k.bottom_rail*H,hi=(1-k.top_rail)*H,M=k.middle_bottom*H,N=k.middle_top*H;
  const leaf=(id,x0,x1,z0,z1,material='panel',y0=0,y1=t,kind='door')=>box('leaf-'+id,x0,x1,y0,y1,z0,z1,material,kind,true);
@@ -1806,8 +1808,8 @@ function reconstructBedroomDoor(db){
  for(const zz of [H*.16,H*.84])leaf('hinge-'+Math.round(zz),0,7,zz-30,zz+30,metal,-4,4);
  box('jamb-left',left,left+j,near,far,floor,top,'stile','frame');box('jamb-right',right-j,right,near,far,floor,top,'stile','frame');box('jamb-head',left+j,right-j,near,far,top-j,top,'stile','frame');
  for(const [side,y0,y1] of [['room',near-m.trim_projection,near],['hall',far,far+m.trim_projection]]){
-  // Embed each architrave back by 1 mm into the jamb rather than drawing coplanar contact faces.
-  const a=side==='hall'?y0-1:y0,b=side==='room'?y1+1:y1;
+  // Exact butt joints: no coplanar strip of overlapping visible faces at the lining/casing seam.
+  const a=y0,b=y1;
   box('trim-'+side+'-left',left-trim,left+j,a,b,floor,top+trim,'trim','trim');box('trim-'+side+'-right',right-j,right+trim,a,b,floor,top+trim,'trim','trim');box('trim-'+side+'-head',left+j,right-j,a,b,top-j,top+trim,'trim','trim');
  }
  const detail={id:'bedroom-entry',kind:'door',source_status:'photo_reviewed_archive_opening',working_opening_bounds_mm:[left,near,floor,right,far,top],working_leaf_dimensions_mm:[W,t,H],actual_leaf_dimensions_mm:null,hinge_side_from_bedroom:'right',actual_opening_direction:null,working_opening_direction:'inward_photo_inferred',working_glazing_count:2,working_rendered_state:'closed',element_ids:ids,field_verified:false};
@@ -1830,7 +1832,7 @@ function instantiateSharedInteriorDoors(db){
  const living=r.rooms.find(q=>q.id===5)?.geometry?.openings?.find(q=>q.id==='living-entry')?.working_detail,ls=r.plan_features.find(f=>f.entity_id==='living-entry'&&f.kind==='door_swing');
  if(living&&ls){const b=living.working_leaf_closed_bounds_mm,u=unit(ls.points[0],ls.points[2]),n=[u[1],-u[0]],t=b[4]-b[1];targets.push({id:'living-entry',room:5,prefix:'living-entry-detail-leaf-',origin:ls.points[0].map((v,i)=>v-n[i]*t/2),u,n,w:ls.radius_mm,t,h:b[5]-b[2],z:b[2],projection:living.photo_surface_profile.estimated_hardware_mm.projection,match:a=>/^living-entry-detail-(leaf-|glazing)/.test(a.id),detail:living});}
  const bath=r.rooms.find(q=>q.id===2),bo=bath?.geometry?.openings?.find(q=>q.kind==='door'&&q.side==='entrance'),obj=r.objects.find(q=>q.id===63),bp=obj?.photo_review?.surface_profile,br=obj?.photo_review?.reconstruction;
- if(bo?.swing&&bp&&br){const h=bo.swing.hinge_world_xy_mm,u=unit(h,bo.swing.free_edge_closed_world_xy_mm),m=bp.working_estimates_mm;targets.push({id:'bathroom-door-63',room:2,prefix:'bath-door-photo-leaf-',origin:h,u,n:[1,0],w:br.leaf_width_mm,t:m.leaf_thickness,h:br.leaf_height_mm,z:bath.geometry.ceiling.world_z_mm-bath.geometry.ceiling.height_mm+m.clearance_bottom,projection:m.handle_projection,match:a=>a.id.startsWith('bath-door-photo-leaf-')});}
+ if(bo?.swing&&bp&&br){const h=bo.swing.hinge_world_xy_mm,u=unit(h,bo.swing.free_edge_closed_world_xy_mm),m=bp.working_estimates_mm;targets.push({id:'bathroom-door-63',room:2,prefix:'bath-door-photo-leaf-',origin:h.map((v,i)=>v+u[i]*8),u,n:[1,0],w:br.leaf_width_mm-16,t:m.leaf_thickness,h:br.leaf_height_mm-3,z:bath.geometry.ceiling.world_z_mm-bath.geometry.ceiling.height_mm+m.clearance_bottom,projection:m.handle_projection,match:a=>a.id.startsWith('bath-door-photo-leaf-')});}
  const office=r.rooms.find(q=>q.id===4),ol=office?.working?.door?.leaf,os=r.plan_features.find(f=>f.entity_id==='office-detail-door'&&f.kind==='door_swing');
  if(ol?.mesh_plan_ring?.length===4&&os){const ring=ol.mesh_plan_ring,opened=ol.position==='open_calculated_reference',a=opened?mid(ring[0],ring[1]):os.points[0],b=opened?mid(ring[2],ring[3]):os.points[1],u=unit(a,b),n=[u[1],-u[0]],t=ol.thickness_mm;
  const off=Math.min(...ring.map(p=>(p[0]-a[0])*n[0]+(p[1]-a[1])*n[1]));
@@ -1889,7 +1891,7 @@ function instantiateSharedInteriorDoors(db){
  }
  if(bo?.swing&&bp&&br){
   const h=bo.swing.hinge_world_xy_mm,w=br.leaf_width_mm,zz=bath.geometry.ceiling.world_z_mm-bath.geometry.ceiling.height_mm,t=bp.working_estimates_mm;
-  frameSpecs.push({id:'bathroom-door-63',room:2,prefix:'bath-door-shared-frame-',axis:1,inner:[h[1]-w,h[1]],outer:[h[1]-w-casing,h[1]+casing],wall:[h[0],Math.max(...archPts('face-3436814').map(p=>p[0]))],floor:zz,head:zz+bo.top_mm,top:zz+bo.top_mm+casing,match:a=>/^bath-door-photo-(frame|trim)-|^bath-door-shared-frame-/.test(a.id)});
+  frameSpecs.push({id:'bathroom-door-63',room:2,prefix:'bath-door-shared-frame-',axis:1,inner:[h[1]-w+5,h[1]-5],outer:[h[1]-w+5-casing,h[1]-5+casing],wall:[h[0],Math.max(...archPts('face-3436814').map(p=>p[0]))],floor:zz,head:zz+bo.top_mm-2,top:zz+bo.top_mm-2+casing,match:a=>/^bath-door-photo-(frame|trim)-|^bath-door-shared-frame-/.test(a.id)});
  }
  if(office?.working?.door?.outer&&office.working.anchor){
   const w=office.working,od=w.door,[a,b]=od.outer,y=w.anchor[1],z=w.anchor[2];
