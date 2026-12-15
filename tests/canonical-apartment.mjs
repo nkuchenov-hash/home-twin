@@ -824,6 +824,14 @@ if(entrySurvey?.lighting?.led_project){
  assert.ok(floor.rings[0].some(p=>Math.abs(p[0]-(anchor.world_x_left-1610))<.001&&Math.abs(p[1]-anchor.world_y_back-40)<.001),'Right return absent from floor contour');
  assert.ok(base.triangles.flat().some(p=>Math.abs(p[0]-(anchor.world_x_left-1610))<.001&&Math.abs(p[1]-anchor.world_y_back-40)<.001),'Floor mesh does not follow canonical contour');
 }
+// Furniture selection uses canonical roles, never translated display names.
+for(const id of [13120,13101,13102,13103,1025,1026,1008,14015,15006]){
+ assert.ok(engine.isHideableFurniture(r.photo_objects.find(q=>q.id===id)),'Furniture cannot be hidden: '+id);
+}
+for(const id of [1009,1012,14024,15005,13121,13122,13123,13124,13125,13126,13127]){
+ assert.ok(!engine.isHideableFurniture(r.photo_objects.find(q=>q.id===id)),'Non-furniture would disappear: '+id);
+}
+assert.ok(loader.includes('window.HomeTwinWorking.isHideableFurniture(o)'),'3D furniture controls must use canonical visibility');
 const shell=read('index.html');
 assert.match(shell,/<script src="office-update-loader\.js\?v=[^"]+"><\/script>/,'Published shell must load the versioned shared-drawing module');
 assert.ok(!shell.includes('office-sheet.js')&&!shell.includes('office-workspace.js'),'Published shell embeds an alternate office drawing');

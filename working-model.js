@@ -1566,5 +1566,11 @@ function smoothUpholsteryVertices(q,color){
  }
  return out;
 }
-window.HomeTwinWorking={smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
+// Visibility is independent of drawing roles: engineering equipment must never
+// be hidden just because its display name contains the name of a furniture item.
+function isHideableFurniture(o){
+ if(o.visibility_role!=null)return o.visibility_role==='furniture';
+ return o.category==='furniture'||o.plan_role==='furniture';
+}
+window.HomeTwinWorking={isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
 })();
