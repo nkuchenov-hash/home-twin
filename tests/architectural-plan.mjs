@@ -39,6 +39,20 @@ const kitchen=r.kitchen_east_wall_audit;assert.ok(kitchen&&kitchen.section_thick
   assert.ok(!r.wall_floor_intersection_audit.find(q=>q.room_id===7).section_overlaps.some(q=>q.wall_id===section.id),'Rounded inferred wall penetrates kitchen floor');
  }
 
+// The kitchen-facing edges of both southern wall sections must coincide
+// with the source finished surface, not its rounded archive transcription.
+{
+ const floor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===7).geometry.floor_id);
+ const y=Math.min(...floor.rings.flat().map(v=>v[1]));
+ for(const id of ['face-3440198','face-3440192','face-3440259']){
+  assert.ok(r.architecture.find(q=>q.id===id).triangles.flat().every(v=>v[1]===y),'Kitchen south 3D face diverges '+id);
+ }
+ for(const id of ['wall-section-2','wall-section-15']){
+  const section=p.wall_sections.find(q=>q.id===id),edge=section.rings.flat().filter(v=>Math.abs(v[1]-y)<.01);
+  assert.ok(edge.length>=2&&edge.every(v=>v[1]===y),'Rounded kitchen south section '+id);
+  assert.ok(!r.wall_floor_intersection_audit.find(q=>q.room_id===7).section_overlaps.some(q=>q.wall_id===id),'Kitchen south wall penetrates floor '+id);
+ }
+}
 const east=r.walls.find(w=>w.id==='wall-section-2').rings.flat();assert.ok(east.some(v=>Math.abs(v[1]-kitchen.junction_y_mm)<.01&&Math.abs(v[0]-kitchen.inside_plane_mm)<.01));
 for(const d of p.room_dimensions)assert.ok(Math.abs(Math.hypot(d.a[0]-d.b[0],d.a[1]-d.b[1])-d.length_mm)<.02);
 assert.ok(p.wall_boundary.length>0&&p.wall_boundary.every(e=>[...e.a,...e.b].every(Number.isFinite)));

@@ -2769,6 +2769,23 @@ function reconcileKitchenEastWall(db){
   inferred.source_status='cap_supported_section_inference_exact_source_planes';
   inferred.field_verified=false;
  }
+ // Both lower kitchen-side masonry sections use the same exact finished
+ // plane as the floor and the existing south wall faces. Do not shift the
+ // opposite (corridor) face until its own physical chain is reconciled.
+ const southFaces=['face-3440198','face-3440192','face-3440259'].map(face),southPier=r.walls.find(q=>q.id==='wall-section-15'),pierJamb=face('face-3439614');
+ if(southFaces.every(Boolean)&&southPier&&pierJamb){
+  const Y=min(pts(southFaces[0]),1),jamb=pts(pierJamb);
+  assert(Y===start&&southFaces.every(q=>min(pts(q),1)===Y&&max(pts(q),1)===Y)&&max(jamb,1)===Y,'kitchen south finished plane sources');
+  const align=(q,refs)=>{
+   let count=0;
+   q.rings=q.rings.map(ring=>ring.map(p=>{if(Math.abs(p[1]-Y)<.01){count++;return [p[0],Y];}return p;}));
+   assert(count>=2,'missing kitchen south section vertices '+q.id);
+   q.source_refs=[...new Set([...(q.source_refs||[]),...refs])];q.field_verified=false;
+  };
+  align(wall,['face-3439640','face-3439221','face-3440198','face-3440192','face-3440259']);
+  align(southPier,['face-3439614','face-3437189']);
+  southPier.source_status='calculated_from_existing_kitchen_south_finished_plane';
+ }
  const skinId='kitchen-east-outer-skin';
  r.architecture=r.architecture.filter(q=>q.id!==skinId);
  const upper=max(floor.rings.flat(),1);
