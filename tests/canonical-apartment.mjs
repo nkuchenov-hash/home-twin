@@ -402,6 +402,13 @@ for(const finish of r.wall_finishes){
  const grout=r.architecture.find(q=>q.id==='bathroom-photo-finish-'+finish.side+'-grout');
  assert.equal(front.triangles.length%2,0,'Each tile rectangle must render exactly two triangles');
  assert.ok(grout.triangles.length>0&&front.triangles.length>0,'Missing canonical tile layers');
+ // Tile and grout must partition the wall, not overlap in projection.
+ const wallGeometry=r.elevations.find(e=>e.geometry?.side===finish.side&&e.geometry.room_id===2).geometry;
+ const area2=t=>{const a=t[0],b=t[1],c=t[2],u=b.map((v,j)=>v-a[j]),v=c.map((n,j)=>n-a[j]);return Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])/2;};
+ const expectedArea=wallGeometry.details.filter(d=>d.kind==='wall').reduce((n,d)=>{const u=d.ring.map(v=>v[0]),h=d.ring.map(v=>v[1]);return n+(Math.max(...u)-Math.min(...u))*(Math.max(...h)-Math.min(...h));},0);
+ const renderedArea=[...front.triangles,...grout.triangles].reduce((n,tri)=>n+area2(tri),0);
+ assert.ok(Math.abs(renderedArea-expectedArea)<1,'Tile and grout areas do not partition wall '+finish.side);
+
  assert.ok(front.triangles.every(t=>{
   const a=t[0],b=t[1],c=t[2];
   const n=[(b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1]),(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2])];
