@@ -710,8 +710,14 @@ function signature() {
  const parea=p=>Math.abs(p.reduce((s,v,i)=>{const q=p[(i+1)%p.length];return s+v[0]*q[1]-q[0]*v[1]},0))/2;
  const mesh=id=>r.architecture.find(x=>x.id===id);
  const meshArea=a=>a.triangles.reduce((s,p)=>s+parea(p),0)/1e6;
- near(fy-doorY,6330,'Living reference depth');
- near(fy-wy,3695,'Clear main zone depth');
+ const a=r.living_north_partition_audit,chain=r.living_wardrobe_geometry_audit.working_outer_chain_mm,office=r.rooms.find(q=>q.id===4).working;
+ assert.ok(a&&chain&&!a.field_verified);
+ near(fy,office.exterior.outer_end_y_mm-office.exterior.end_thickness_mm,'Living wall plane from common facade');
+ near(fy-doorY,chain.overall_depth_mm,'Living reference depth');
+ near(fy-wy,chain.main_zone_depth_mm,'Clear main zone depth');
+ near(chain.depth_residual_mm,0,'Living and wardrobe chain closure');
+ near(r.living_wardrobe_geometry_audit.outer_chain_mm.overall_depth_mm,6330,'Archive depth retained separately');
+ near(r.living_wardrobe_geometry_audit.outer_chain_mm.main_zone_depth_mm,3695,'Archive main depth retained separately');
  near(meshArea(mesh('floor-room-5')),f.area,'Living plan / floor mesh area',1e-6);
  near(meshArea(mesh('ceiling-room-5')),f.area,'Living plan / ceiling mesh area',1e-6);
  const opening=living.geometry.openings.find(x=>x.kind==='window');
