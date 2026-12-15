@@ -167,7 +167,7 @@ window.HomeOffice={
   // Keep reconstructed door materials and complete geometry in the legacy overview.
   // Override only the uniforms of the canonical door draw, then restore them.
   // First-person renderer is an external script and does not go through this patch.
-  const overviewDrawSource = String.raw`<script>
+  const overviewDrawSource = `<script>
 window.htOverviewDraw=function(gl,b,...args){
  if(!b?.canonical||!b.overviewDoor)return gl.drawArrays(...args);
  const program=gl.getParameter(gl.CURRENT_PROGRAM);
@@ -184,8 +184,8 @@ window.htOverviewDraw=function(gl,b,...args){
   return gl.drawArrays(...args);
  }finally{for(let i=changes.length-1;i>=0;i--)gl.uniform1i(changes[i][0],changes[i][1]);}
 };
-<\/script>`;
-  html=html.replace(/\\bgl\\.drawArrays\\s*\\(/g,"window.htOverviewDraw(gl,typeof b==='undefined'?null:b,");
+</script>`;
+  html=html.replace(/\bgl\.drawArrays\s*\(/g,"window.htOverviewDraw(gl,typeof b==='undefined'?null:b,");
   replace('</head>',overviewDrawSource+'</head>');
     return html;
  }
