@@ -18,3 +18,9 @@
 - If a specific missing fact still cannot be determined, ask the owner for that exact dimension or view while continuing independent fixes. Never use an invented size, fake wall, unrelated product model or fabricated photo match to claim completeness.
 - Completion claims require dimensional, topological, photographic and live-browser checks. Distinguish proven structural correctness from unverified appearance. Do not equate passing CI with a physically identical room.
 - The apartment always has one canonical database, one shared interactive drawing and one shared 3D view. No independent room-specific drawing buttons, duplicate data stores or new working models.
+
+## Apartment-wide consistency gate
+- Owner measurements override archives and estimates. The canonical database is the only source of truth; never change measured values merely to make tests pass.
+- Run `node tests/database-consistency.mjs` for every change. It checks every room, floor, canonical measured dimension and the measured entrance width against the actual polygon, not copied audit metadata. Any new or worsened contradiction fails CI. Known conflicts must retain a stable ID and explicit numerical baseline; do not add exceptions just to pass tests.
+- Run `node tests/database-consistency.mjs --strict` before declaring the entire apartment consistent. Strict mode must fail while ANY known conflict remains. Resolved exceptions must be removed, not silently retained. Unknown measurements are not proof of consistency.
+- Check the current main SHA before every write; commit database and dependent code/tests together, use compare-and-swap updates and reconcile concurrent changes instead of overwriting them.
