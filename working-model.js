@@ -1960,7 +1960,11 @@ function reconcileLivingCornerJunctions(db){
  a.rings=[rect(x,front,X,Y)];
  a.source_refs=['face-3437072','face-3438536','face-3437215','face-3437056'];
  a.source_status='calculated_from_existing_left_cupboard_and_door_returns';
- const pier=wall('shared-exterior-3437783-pier-1'),ret=wall('wall-section-17'),end=B('face-3439408'),inner=B('face-3437175'),bal=B('face-3434656');
+ const pier=wall('shared-exterior-3437783-pier-1');
+ // The archive comparison fixture intentionally removes the shared exterior template.
+ // In that mode retain the archive exterior return without manufacturing a pier.
+ if(!pier){r.living_corner_junction_audit={left_cupboard:{x_mm:[x,X],y_mm:[y,Y],restored_section_mm2:(X-x)*(Y-y),source_refs:a.source_refs},north:{status:'shared_exterior_template_not_applied'},field_verified:false};return;}
+ const ret=wall('wall-section-17'),end=B('face-3439408'),inner=B('face-3437175'),bal=B('face-3434656');
  const x0=inner[0],x1=end[2],y0=inner[1],endY=end[1];
  const far=r.uncertain_walls.find(q=>q.id==='wall-living-right-far'),farEnd=bounds(far.rings[0])[3];
  const pEnd=bounds(pier.rings[0])[3],pX=bounds(pier.rings[0])[2];
