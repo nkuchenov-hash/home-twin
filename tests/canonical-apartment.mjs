@@ -832,6 +832,13 @@ for(const id of [1009,1012,14024,15005,13121,13122,13123,13124,13125,13126,13127
  assert.ok(!engine.isHideableFurniture(r.photo_objects.find(q=>q.id===id)),'Non-furniture would disappear: '+id);
 }
 assert.ok(loader.includes('window.HomeTwinWorking.isHideableFurniture(o)'),'3D furniture controls must use canonical visibility');
+const entryFinish=r.floor_finishes.find(q=>q.id==='entrance-wood-look-tile');
+assert.equal(entryFinish.transition_clear_width_mm,1315);
+assert.equal(entryFinish.transition_wall_width_mm,1315+2*15);
+const threshold=r.architecture.find(q=>q.id==='entrance-tile-floor-threshold');
+assert.ok(threshold?.triangles.length,'Measured entrance threshold not generated');
+const thresholdY=threshold.triangles.flat().map(p=>p[1]);
+assert.ok(Math.abs(Math.max(...thresholdY)-Math.min(...thresholdY)-1315)<.01,'Threshold must use owner clear span, not archive wall width');
 const shell=read('index.html');
 assert.match(shell,/<script src="office-update-loader\.js\?v=[^"]+"><\/script>/,'Published shell must load the versioned shared-drawing module');
 assert.ok(!shell.includes('office-sheet.js')&&!shell.includes('office-workspace.js'),'Published shell embeds an alternate office drawing');

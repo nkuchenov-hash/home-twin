@@ -381,7 +381,12 @@ function completeSharedWoodFloor(db){
      for(const tri of tileTs){let p=tri.map(v=>v.slice(0,2));p=clip(p,0,x+g/2,1);p=clip(p,0,x+tw-g/2,-1);p=clip(p,1,y+g/2,1);p=clip(p,1,y+tl-g/2,-1);emit(p,groups[mod(i*7+j*11,groups.length)],z0+.8);}
     }
    }
-   for(const tri of tileTs){let p=tri.map(v=>v.slice(0,2));p=clip(p,0,cut+entry.working_transition_strip_width_mm,-1);emit(p,strip,z0+2);}
+   // The physical threshold spans the measured clear distance between skirting boards.
+   // Do not silently stretch it to the old SketchUp floor contour.
+   const hits=floor.rings[0].slice(0,-1).flatMap((a,i)=>{const b=floor.rings[0][i+1];return (a[0]<=cut&&b[0]>cut||b[0]<=cut&&a[0]>cut)?[a[1]+(b[1]-a[1])*(cut-a[0])/(b[0]-a[0])]:[];}).sort((a,b)=>a-b);
+   const clear=entry.transition_clear_width_mm,baseboard=entry.transition_baseboard_projection_mm;
+   const near=hits[0]+baseboard,far=near+clear;
+   for(const tri of tileTs){let p=tri.map(v=>v.slice(0,2));p=clip(p,0,cut+entry.working_transition_strip_width_mm,-1);if(Number.isFinite(near)&&Number.isFinite(far)&&clear>0){p=clip(p,1,near,1);p=clip(p,1,far,-1);}emit(p,strip,z0+2);}
    const layer=(id,color,triangles)=>({id:'entrance-tile-floor-'+id,room_id:3,kind:'finish',parent_floor_id:floor.id,material_id:entry.id,source_status:entry.source_status,field_verified:false,render_only:true,color,triangles});
    if(grout.length)r.architecture.push(layer('grout',entry.joint_color,grout));
    groups.forEach((g,i)=>{if(g.length)r.architecture.push(layer('tile-'+i,entry.colors[i],g));});
