@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
 const out='published-door-output';fs.mkdirSync(out,{recursive:true});
 const base='https://nkuchenov-hash.github.io/home-twin/';
@@ -8,6 +9,26 @@ assert.ok(process.env.HOME_TWIN_PASSWORD,'Missing existing viewer password secre
 const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
 try {
+ // Verify the exact deployed inputs, not merely a working page from an
+ // earlier revision. A bounded retry accommodates GitHub Pages propagation.
+ const assets=['working-model.js','office-update-loader.js','apartment-db.json'];
+ const hash=b=>createHash('sha256').update(b).digest('hex');
+ const expectedHashes=Object.fromEntries(assets.map(n=>[n,hash(fs.readFileSync(n))]));
+ let deployed={};
+ for(let attempt=0;attempt<12;attempt++){
+  deployed=Object.fromEntries(await Promise.all(assets.map(async n=>{
+   const response=await page.request.get(base+n+'?release-check='+Date.now(),{headers:{'Cache-Control':'no-cache'},timeout:20000});
+   return [n,response.ok()?hash(await response.body()):'HTTP '+response.status()];
+  })));
+  if(assets.every(n=>deployed[n]===expectedHashes[n]))break;
+  if(attempt<11)await new Promise(r=>setTimeout(r,10000));
+ }
+ assert.deepEqual(deployed,expectedHashes,'Published assets do not match checkout');
+ const loaded={};
+ page.on('response',response=>{
+  const n=new URL(response.url()).pathname.split('/').pop();
+  if(assets.includes(n)&&response.ok())loaded[n]=response.body().then(hash);
+ });
  await page.goto(base+'?door-check='+Date.now(),{waitUntil:'domcontentloaded'});
  await page.locator('#password').fill(process.env.HOME_TWIN_PASSWORD);
  await page.locator('#unlock button').click();
@@ -22,6 +43,21 @@ try {
    return {id:e.getAttribute('data-door-id'),visible:b.width>0&&b.height>0&&s.visibility!=='hidden'&&s.display!=='none',arcs:e.querySelectorAll('path[d*=" A"]').length};
   }), kitchen:features.find(f=>f.entity_id==='kitchen-entry'&&f.kind==='door_opening_symbol')?.swing?.status, entrance:features.find(f=>f.entity_id==='entrance-main-door'&&f.kind==='door_opening_symbol')?.swing?.status};
  });
+ const browserHashes=Object.fromEntries(await Promise.all(assets.map(async n=>[n,loaded[n]?await loaded[n]:'not loaded'])));
+ assert.deepEqual(browserHashes,expectedHashes,'Browser actually loaded a different revision');
+ result.assetSha256=browserHashes;
+ result.commit=process.env.GITHUB_SHA||null;
+ result.clearDimensions=await frame.evaluate(()=>window.twinGeometry.data.working.architectural_plan.room_dimensions.filter(d=>[1,2,5,6,7,8].includes(d.room_id)).map(d=>({room_id:d.room_id,kind:d.dimension_kind,offset:d.display_offset_mm})));
+ assert.equal(result.clearDimensions.length,12);
+ assert.ok(result.clearDimensions.every(d=>d.kind==='actual_floor_cross_section'&&d.offset===0),'Published clear room sections do not match the corrected model');
+ const skirting=await frame.evaluate(()=>{
+  const r=window.twinGeometry.database.records,c=r.living_wardrobe_geometry_audit.entry_cupboard;
+  const pts=r.photo_objects.find(q=>q.id===13101).plan_rings.flat(),x=Math.min(...pts.map(p=>p[0])),X=Math.max(...pts.map(p=>p[0])),y=c.working_closed_frame_plane_y_mm;
+  const runs=r.architecture.filter(q=>['entrance-photo-baseboards','common-baseboard-3'].includes(q.id)).flatMap(q=>q.runs);
+  return runs.filter(q=>Math.abs(q.a[1]-y)<.1&&Math.abs(q.b[1]-y)<.1).map(q=>Math.min(Math.max(q.a[0],q.b[0]),X)-Math.max(Math.min(q.a[0],q.b[0]),x));
+ });
+ assert.ok(skirting.length&&skirting.every(v=>v<.1),'Published skirting crosses cupboard doors');
+ result.cupboardSkirtingOverlap=skirting;
  fs.writeFileSync(out+'/report.json',JSON.stringify(result,null,2));console.log('PUBLISHED_DOORS',JSON.stringify(result));
  await page.screenshot({path:out+'/plan.png',animations:'disabled',timeout:30000});
  assert.deepEqual(result.doors.map(d=>d.id).sort(),expected);
