@@ -1,0 +1,23 @@
+name: Refine entrance furniture
+on:
+  push:
+    branches: [design/entry-furniture-backs]
+    paths: ['scripts/refine-entry-furniture.mjs', '.github/workflows/entry-furniture-backs.yml']
+permissions:
+  contents: write
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/refine-entry-furniture.mjs
+      - name: Save canonical design revision
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apartment-db.json
+          git commit -m "Close shoe bays and add protective cabinet backs"
+          git push origin HEAD:refs/heads/design/entry-furniture-backs
+      - run: node tests/canonical-apartment.mjs
+      - if: always()
+        run: node tests/database-consistency.mjs --strict
