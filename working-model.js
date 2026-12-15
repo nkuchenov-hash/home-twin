@@ -2386,13 +2386,19 @@ function reconcileLivingNorthPartition(db){
  floor.rings=floor.rings.map(q=>q.map(move));floor.area=area(floor.rings[0])/1e6;
  room.geometry={...room.geometry,bounds:bounds(floor.rings.flat()),area_m2:floor.area,source_status:'calculated_from_common_north_facade'};
  for(const q of [...r.walls,...r.uncertain_walls])q.rings=q.rings.map(ring=>ring.map(move));
- for(const q of r.architecture.filter(q=>['architecture','floor'].includes(q.kind)&&q.triangles?.length)){
+ for(const q of r.architecture.filter(q=>['architecture','floor','ceiling'].includes(q.kind)&&q.triangles?.length)){
   const ts=q.triangles;if(ts.some(tr=>tr.some(p=>move(p)!==p))){q.triangles=ts.map(tr=>tr.map(move));q.source_status='calculated_from_common_north_facade';q.field_verified=false;}
  }
  for(const q of r.segments){const A=move(q.a),B=move(q.b);if(A!==q.a||B!==q.b){q.a=A;q.b=B;q.length=Math.hypot(B[0]-A[0],B[1]-A[1]);q.source_status='working';}}
  for(const q of r.measurements.filter(q=>q.source_status==='archive'&&q.a&&q.b)){const A=move(q.a),B=move(q.b);if(A!==q.a||B!==q.b){q.a=A;q.b=B;q.length_mm=Math.hypot(...A.map((v,j)=>B[j]-v));q.source_status='calculated_working';}}
  if(spec)spec.inside=target;
  r.living_north_partition_audit={archive_inside_plane_mm:old,inside_plane_mm:target,reference_room_id:4,field_verified:false};
+ const audit=r.living_wardrobe_geometry_audit,door=r.segments.find(q=>q.id===3438536),ward=r.rooms.find(q=>q.id===9);
+ if(audit&&door&&ward?.working?.anchor){
+  const doorY=Math.min(door.a[1],door.b[1]),wy=ward.working.anchor[1]+ward.measurement.length_mm;
+  audit.working_outer_chain_mm={overall_depth_mm:target-doorY,main_zone_depth_mm:target-wy,wardrobe_length_mm:ward.measurement.length_mm,depth_residual_mm:target-doorY-(target-wy)-ward.measurement.length_mm,source_status:'calculated_from_common_facade_not_measured'};
+  audit.area_checks={...audit.area_checks,living_plan_m2:floor.area,living_floor_3d_m2:floor.area,living_ceiling_3d_m2:floor.area};
+ }
 }
 
 function reconcileBedroomEastPartition(db){
@@ -2527,7 +2533,29 @@ function architecturalPlan(r){
    const q=ring[(i+1)%ring.length],dx=Math.abs(q[0]-p[0]),dy=Math.abs(q[1]-p[1]);
    return Math.min(dx,dy)<=5&&((Math.abs(p[0]-x)<=5||Math.abs(p[0]-X)<=5)||(Math.abs(p[1]-y)<=5||Math.abs(p[1]-Y)<=5));
   })&&Math.abs(area(ring)-(X-x)*(Y-y))<=5*2*((X-x)+(Y-y));
-  return [{id:'overall-room-width-'+room.id,room_id:room.id,a:[a,d],b:[c,d],length_mm:c-a,source_status:'calculated_working',axis:0,overview_eligible:rect,dimension_kind:rect?'clear_room_extent':'bounding_envelope'},{id:'overall-room-length-'+room.id,room_id:room.id,a:[a,b],b:[a,d],length_mm:d-b,source_status:'calculated_working',axis:1,overview_eligible:rect,dimension_kind:rect?'clear_room_extent':'bounding_envelope'}];
+  if(rect)return [{id:'overall-room-width-'+room.id,room_id:room.id,a:[a,d],b:[c,d],length_mm:c-a,source_status:'calculated_working',axis:0,overview_eligible:true,dimension_kind:'clear_room_extent'},{id:'overall-room-length-'+room.id,room_id:room.id,a:[a,b],b:[a,d],length_mm:d-b,source_status:'calculated_working',axis:1,overview_eligible:true,dimension_kind:'clear_room_extent'}];
+  // For irregular rooms, intersect an actual interior section with the floor
+  // polygon. Do not dimension across recesses, other rooms or wall material.
+  const span=(axis,at)=>{
+   const j=1-axis,hits=[];
+   for(const ring of f.rings)for(let k=0;k<ring.length;k++){
+    const p=ring[k],q=ring[(k+1)%ring.length];
+    if((p[j]>at)===(q[j]>at))continue;
+    hits.push(p[axis]+(q[axis]-p[axis])*(at-p[j])/(q[j]-p[j]));
+   }
+   hits.sort((a,b)=>a-b);const ranges=[];
+   for(let k=0;k+1<hits.length;k+=2)if(hits[k+1]-hits[k]>100)ranges.push([hits[k],hits[k+1]]);
+   return ranges.sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0];
+  };
+  return [0,1].flatMap(axis=>{
+   const j=1-axis,lo=j===0?x:y,hi=j===0?X:Y,margin=Math.min(300,(hi-lo)/4);
+   const prefer=axis===0||room.id===5?hi-margin:lo+margin;
+   let at=prefer,ab=span(axis,at);
+   if(!ab){at=(lo+hi)/2;ab=span(axis,at);}
+   if(!ab)return [];
+   const A=axis===0?[ab[0],at]:[at,ab[0]],B=axis===0?[ab[1],at]:[at,ab[1]];
+   return [{id:'room-clear-section-'+room.id+'-'+axis,room_id:room.id,a:A,b:B,length_mm:ab[1]-ab[0],source_status:'calculated_working',axis,overview_eligible:true,dimension_kind:'actual_floor_cross_section',display_offset_mm:0}];
+  });
  });
  return {cut_height_mm:1000,balcony_doors:balconyDoors,wall_sections:records.map(q=>({id:q.id,rings:q.rings,source_status:q.source_status})),openings,wall_boundary:result,room_dimensions:dims,source:'canonical_runtime_geometry'};
 }
