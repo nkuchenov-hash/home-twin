@@ -19,9 +19,29 @@ try {
   const iframe=livePage.locator('iframe[title="Home Twin"]');await iframe.waitFor({timeout:60000});
   liveFrame=await (await iframe.elementHandle()).contentFrame();
   await liveFrame.waitForFunction(()=>typeof window.twinNavigate==='function',undefined,{timeout:120000});
+  // Observe the actual overview renderer before the first-person renderer takes over.
+  await liveFrame.evaluate(()=>{
+   const seen=new Set(),sources=[];
+   Object.defineProperty(window,'__overviewShaderSources',{value:sources});
+   for(const C of [window.WebGLRenderingContext,window.WebGL2RenderingContext]){
+    if(!C||!Object.hasOwn(C.prototype,'shaderSource'))continue;
+    const original=C.prototype.shaderSource;
+    C.prototype.shaderSource=function(shader,source){if(!seen.has(source)){seen.add(source);sources.push(source)}return original.call(this,shader,source)};
+   }
+  });
   await liveFrame.evaluate(()=>window.twinNavigate('three'));
   await liveFrame.waitForFunction(()=>!!window.homeTwinInspection||!!window.homeTwinInspectionError,undefined,{timeout:120000});
   const initError=await liveFrame.evaluate(()=>window.homeTwinInspectionError||null);if(initError)throw Error(initError);
+  // Capture the real default and room overview BEFORE invoking the walk camera.
+  await liveFrame.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await liveFrame.locator('canvas.ht3-canvas').screenshot({path:'inspection-output/live-overview-default.png'});
+  const shaderSources=await liveFrame.evaluate(()=>window.__overviewShaderSources||[]);
+  fs.writeFileSync('inspection-output/overview-shaders.json',JSON.stringify(shaderSources,null,2));
+  console.log('OVERVIEW_SHADER_DIAGNOSTICS '+JSON.stringify(shaderSources.map(source=>source.split(';').filter(line=>/discard|clip|cut|height|uniform/i.test(line)).map(line=>line.slice(0,350)))));
+  for(const id of [1,2,4,5]){
+   await liveFrame.evaluate(id=>{window.homeTwinInspection.selectRoom(id);return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))},id);
+   await liveFrame.locator('canvas.ht3-canvas').screenshot({path:'inspection-output/live-overview-room-'+id+'.png'});
+  }
   const livePose=await liveFrame.evaluate(()=>{const r=window.twinGeometry.database.records,room=r.rooms.find(x=>x.id===2),p=r.floors.find(x=>x.id===room.geometry.floor_id).rings[0],a=p[0],b=p[1],L=Math.hypot(b[0]-a[0],b[1]-a[1]),nx=-(b[1]-a[1])/L,ny=(b[0]-a[0])/L,z=room.geometry.ceiling.world_z_mm-room.geometry.ceiling.height_mm;return {pos:[(a[0]+b[0])/2+nx*950,(a[1]+b[1])/2+ny*950,z+1500],yaw:Math.atan2(-ny,-nx),pitch:0,fov:57}});await liveFrame.evaluate(p=>window.homeTwinInspection.camera(p),livePose);fs.mkdirSync('inspection-output',{recursive:true});await liveFrame.locator('canvas.ht3-canvas').screenshot({path:'inspection-output/bath-wall-live.png'});console.log('LIVE_UI: unlocked actual published viewer and captured bathroom');
  }catch(e){liveFailure=String(e);console.error('LIVE_UI_FAILED '+liveFailure);await livePage.screenshot({path:'inspection-output/live-failure.png'}).catch(()=>{});}
  }else liveFailure='HOME_TWIN_PASSWORD secret not configured';
@@ -82,6 +102,15 @@ try {
  console.log('BATH_DOOR_CANONICAL_CAMERA '+JSON.stringify(doorState));
 
  for(const id of ['bathroom-door-63','living-entry','office-detail-door','bedroom-entry'])for(const open of [false,true]){const state=await page.evaluate(({id,open})=>window.inspectDoorPose(id,open),{id,open});assert.equal(state.glError,0);assert.ok(state.batches>0,'Missing moving surfaces '+id);assert.ok(state.changed_pixel_fraction>=.025,'Door not visible '+id);await page.locator('canvas').screenshot({path:`inspection-output/${id}-${open?'open':'closed'}.png`});console.log('DOOR '+JSON.stringify(state));if(liveFrame&&!liveFailure){const liveDoor=await liveFrame.evaluate(({id,open,pose})=>{window.homeTwinInspection.camera(pose);return window.homeTwinInspection.door(id,open)},{id,open,pose:state.camera});assert.equal(liveDoor.glError,0);assert.ok(liveDoor.batches>0);await liveFrame.locator('canvas.ht3-canvas').screenshot({path:`inspection-output/live-${id}-${open?'open':'closed'}.png`});}}
+ // Return through the same actual UI button the owner uses; do not render a substitute scene.
+ if(liveFrame&&!liveFailure){
+  await liveFrame.getByRole('button',{name:'Обзор',exact:true}).click();
+  for(const id of [1,2,4,5]){
+   await liveFrame.evaluate(id=>{window.homeTwinInspection.selectRoom(id);return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))},id);
+   await liveFrame.locator('canvas.ht3-canvas').screenshot({path:'inspection-output/live-overview-return-room-'+id+'.png'});
+  }
+  console.log('LIVE_OVERVIEW: captured overview before and after walk mode');
+ }
  assert.deepEqual(errors,[]);assert.equal(liveFailure,null,'Published viewer verification failed: '+JSON.stringify({liveFailure,diagnostics}));
  console.log('PASS production camera + actual canonical geometry pixel proportions');
 }finally{await browser.close()}
