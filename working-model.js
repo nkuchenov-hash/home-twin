@@ -2279,7 +2279,7 @@ function compile(D,g){
 function smoothUpholsteryVertices(q,color){
  const h=q.slice(3,6).map(v=>v/2),c=q.slice(0,3).map((v,i)=>v+h[i]),meta=q[7]||{};
  const r=Math.max(.1,Math.min(meta.radius_mm||25,...h.map(v=>v*.96))),core=h.map(v=>v-r);
- const samples=h.map(v=>[-v,-v+r*.2,-v+r*.4,-v+r*.6,-v+r*.8,-v+r,...((meta.pillow_softness||meta.backrest_front_profile)?Array.from({length:15},(_,i)=>-v+r+(2*v-2*r)*(i+1)/16):[]),v-r,v-r*.8,v-r*.6,v-r*.4,v-r*.2,v]);
+ const samples=h.map(v=>[-v,-v+r*.2,-v+r*.4,-v+r*.6,-v+r*.8,-v+r,...((meta.pillow_softness||meta.backrest_front_profile||meta.arm_panel_side||meta.seat_wrinkle_mm||meta.decorative_softness||meta.cloth_fold)?Array.from({length:meta.seat_wrinkle_mm?39:19},(_,i)=>-v+r+(2*v-2*r)*(i+1)/(meta.seat_wrinkle_mm?40:20)):[]),v-r,v-r*.8,v-r*.6,v-r*.4,v-r*.2,v]);
  const a=meta.bottom_inset_start||0,b=meta.bottom_inset_end||0,out=[];
  const make=(axis,sign,u,v)=>{const p=[0,0,0];p[axis]=sign*h[axis];p[(axis+1)%3]=u;p[(axis+2)%3]=v;
   const inner=p.map((t,i)=>clamp(t,-core[i],core[i])),delta=p.map((t,i)=>t-inner[i]),len=Math.hypot(...delta),n=delta.map(t=>t/len);
@@ -2305,7 +2305,38 @@ function smoothUpholsteryVertices(q,color){
    pos[0]=q[0]+offset+fraction*(q[3]-offset);n[0]/=k;n[2]-=(1-fraction)*dz*n[0];
   }
   if(a||b){const t=clamp((pos[2]-q[2])/q[5],0,1),f=(pos[0]-q[0])/q[3],k=1-(a+b)*(1-t);pos[0]=q[0]+q[3]*(a*(1-t)+f*k);n[0]/=k;n[2]-=n[0]*q[3]*((a+b)*f-a)/q[5];}
-  const nl=Math.hypot(...n);return [...pos,...n.map(t=>t/nl),color];
+  // Canonical photo-derived upholstery deformation. Each operation stays inside
+  // its declared part envelope and transforms normals with the local Jacobian.
+  let tint=color;
+  if(meta.arm_panel_side||meta.pillow_lean||meta.seat_wrinkle_mm||meta.decorative_softness||meta.cloth_fold){
+   const warp=p=>{
+    const f=p.map((t,i)=>(t-q[i])/q[i+3]),[u,v,z]=f;
+    if(meta.arm_panel_side){
+     const t=1-z,side=meta.arm_panel_side,shift=(meta.arm_taper_mm||0)*t/q[4];
+     f[1]=side>0?shift+(1-shift)*v:(1-shift)*v;
+     const a=(meta.arm_front_inset_mm||0)*t/q[3],b=(meta.arm_rear_inset_mm||0)*t/q[3];
+     f[0]=a+(1-a-b)*u;f[2]=z-(meta.arm_front_drop_mm||0)/q[5]*(1-u)*z*z;
+    }
+    if(meta.pillow_lean){const k=meta.pillow_lean;f[0]=k*z+(1-k)*u;}
+    if(meta.seat_wrinkle_mm){
+     const phase=meta.seat_wrinkle_phase||0;
+     const env=Math.exp(-Math.pow((u-.35)/.28,2))*Math.exp(-Math.pow((v-.52)/.31,2));
+     const w=Math.pow(.5+.5*Math.sin(40*u+3*Math.sin(v*8+phase)+phase),5);
+     const d=meta.seat_wrinkle_mm*env*w*Math.pow(Math.max(0,z),3);
+     f[2]-=d/q[5];
+    }
+    if(meta.decorative_softness){const bulge=.07*Math.sin(Math.PI*u)*Math.sin(Math.PI*v);f[2]=z*(1-bulge*(.5+.5*Math.sin(9*u+4*v)));}
+    if(meta.cloth_fold){f[2]=z*(1-.12*Math.pow(Math.sin(v*8+u*3),2));}
+    return f.map((t,i)=>q[i]+q[i+3]*t);
+   };
+   const p=warp(pos),step=.2,J=[0,1,2].map(j=>{const lo=pos.slice(),hi=pos.slice();lo[j]-=step;hi[j]+=step;const L=warp(lo),H=warp(hi);return H.map((v,k)=>(v-L[k])/(2*step));});
+   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+   const cof=[cross(J[1],J[2]),cross(J[2],J[0]),cross(J[0],J[1])];
+   const nn=[0,1,2].map(j=>cof.reduce((sum,v,i)=>sum+v[j]*n[i],0));
+   for(let j=0;j<3;j++){pos[j]=clamp(p[j],q[j],q[j]+q[j+3]);n[j]=nn[j];}
+  }
+  if(meta.piped_seam){const u=Math.abs((pos[1]-c[1])/h[1]),v=Math.abs((pos[2]-c[2])/h[2]);const edge=Math.max(u,v);const tone=1-.18*Math.exp(-Math.pow((edge-.975)/.024,2));tint=color.map((v,i)=>i===3?v:Math.round(v*tone));}
+  const nl=Math.hypot(...n)||1;return [...pos,...n.map(t=>t/nl),tint];
  };
  for(let axis=0;axis<3;axis++)for(const sign of [-1,1]){
   const U=samples[(axis+1)%3],V=samples[(axis+2)%3];
