@@ -2948,6 +2948,36 @@ function reconcileNorthFacadeJunction(db){
  r.north_facade_junction_audit={id,width_mm:X-x,adjacent_outer_plane_delta_mm:Hi-hi,source_refs:meta.source_refs,field_verified:false};
 }
 // Reconcile cuts to already existing vertical faces and confirmed door bounds.
+// Recover bathroom-facing section edges from the existing vertical faces.
+// Restrict the precision repair to edges supported by those faces; preserve
+// the opposite side and all independently observed dimensions.
+function reconcileBathroomFinishedPlanes(db){
+ const r=db.records,room=r.rooms.find(q=>q.id===2),floor=r.floors.find(q=>q.id===room?.geometry?.floor_id);
+ if(!floor)return;
+ const audit=[];
+ for(const [id,ref,side] of [['wall-section-5','face-3436929','min'],['wall-section-6','face-3436869','max']]){
+  const wall=r.walls.find(q=>q.id===id),face=r.architecture.find(q=>q.id===ref);
+  if(!wall||!face?.triangles?.length)continue;
+  const pts=face.triangles.flat(),Y=pts[0][1],lo=Math.min(...pts.map(p=>p[0])),hi=Math.max(...pts.map(p=>p[0]));
+  const fy=Math[side](...floor.rings.flat().map(p=>p[1]));
+  assert(pts.every(p=>p[1]===Y)&&Y===fy,'bathroom source finished plane '+id);
+  let count=0;
+  wall.rings=wall.rings.map(ring=>ring.map((p,i)=>{
+   const a=ring[(i+ring.length-1)%ring.length],b=ring[(i+1)%ring.length];
+   const edge=q=>Math.abs(q[1]-Y)<.01&&Math.min(p[0],q[0])<hi+.01&&Math.max(p[0],q[0])>lo-.01&&Math.abs(q[0]-p[0])>.01;
+   if(Math.abs(p[1]-Y)<.01&&p[0]>=lo-.01&&p[0]<=hi+.01&&(edge(a)||edge(b))){
+    count++;return [p[0],Y];
+   }
+   return p;
+  }));
+  assert(count>=2,'bathroom finished edge absent '+id);
+  wall.source_refs=[...new Set([...(wall.source_refs||[]),ref])];
+  wall.source_status='calculated_from_existing_bathroom_finished_plane';wall.field_verified=false;
+  audit.push({id,source_ref:ref,plane_y_mm:Y,aligned_vertices:count});
+ }
+ r.bathroom_finished_plane_audit=audit;
+}
+
 function reconcileJunctionCuts(db){
  const r=db.records,office=r.plan_features.find(q=>q.entity_id==='office-detail-door'&&q.kind==='door_opening_symbol'),w=r.walls.find(q=>q.id==='wall-section-12');
  if(office&&w){
@@ -3548,6 +3578,7 @@ function openDatabase(D,db){
  reconcileKitchenEastWall(db);
  reconcileMeasuredWallCuts(db);
  reconcileNorthFacadeJunction(db);
+ reconcileBathroomFinishedPlanes(db);
  reconcileJunctionCuts(db);
  reconcileLivingRightWallSection(db);
  normalizeWallComponentSections(db);

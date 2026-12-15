@@ -463,3 +463,20 @@ console.log('Wardrobe far junction exterior shell agrees with both plan sections
  const again={};win.HomeTwinWorking.openDatabase(again,changed);verify(changed,again,3677);
 }
 console.log('Measured living depth drives physical wardrobe partition, floor and mesh while preserving corridor and cupboard');
+
+ // The bathroom-side masonry edges follow exact source faces. The derived
+ // corridor junction must inherit the same south-plane endpoint.
+ {
+  const floor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===2).geometry.floor_id);
+  const a=r.bathroom_finished_plane_audit;
+  assert.equal(a.length,2);
+  for(const [id,ref,side] of [['wall-section-5','face-3436929','min'],['wall-section-6','face-3436869','max']]){
+   const pts=r.architecture.find(q=>q.id===ref).triangles.flat(),y=Math[side](...floor.rings.flat().map(q=>q[1]));
+   assert.ok(pts.every(q=>q[1]===y),'Bathroom source plane differs from floor '+id);
+   const w=p.wall_sections.find(q=>q.id===id),lo=Math.min(...pts.map(q=>q[0])),hi=Math.max(...pts.map(q=>q[0]));
+   const near=w.rings.flat().filter(q=>q[0]>=lo-.01&&q[0]<=hi+.01&&Math.abs(q[1]-y)<.01);
+   assert.ok(near.length>=2&&near.every(q=>Math.abs(q[1]-y)<1e-7),'Rounded bathroom section '+id);
+  }
+  assert.ok(!r.wall_floor_intersection_audit.find(q=>q.room_id===2).section_overlaps.some(q=>['wall-section-5','wall-section-6','wall-section-11'].includes(q.wall_id)),'Bathroom masonry penetrates clear floor');
+ }
+ console.log('Bathroom exact finished planes and dependent corridor junction passed');
