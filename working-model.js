@@ -498,6 +498,19 @@ function completeCommonBaseboards(db){
   const o=r.photo_objects.find(q=>q.id===id),a=r.objects.find(q=>q.id===id),b=o?.preview_bounds??(a?[a.min,a.max]:null);
   if(b?.length===2)push([...b[0],...b[1]],0);
  }
+ // Full-height built-in doors must remain operable. Their closed frontage
+ // is not a wall surface, even where the corridor floor ring follows it.
+ const cupboard=r.living_wardrobe_geometry_audit?.entry_cupboard;
+ const facade=r.photo_objects.find(q=>q.id===cupboard?.photo_review?.model_photo_object_ids?.[0]);
+ const front=cupboard?.working_closed_frame_plane_y_mm;
+ const fp=facade?.plan_rings?.flat();
+ if(fp?.length&&Number.isFinite(front)){
+  const xs=fp.map(q=>q[0]);masks.push([Math.min(...xs),front-t-.1,Math.max(...xs),front+t+.1]);
+ }
+ const leftCupboard=r.objects.find(q=>q.id===58);
+ if(leftCupboard?.min?.length===3&&leftCupboard.max?.length===3&&leftCupboard.min[2]<z+h){
+  push([...leftCupboard.min,...leftCupboard.max],0);
+ }
  const clip=(ranges,a,b)=>ranges.flatMap(([l,k])=>b<=l||a>=k?[[l,k]]:[[l,Math.min(k,a)],[Math.max(l,b),k]].filter(([x,y])=>y-x>.1));
  const interval=(a,u,L,box)=>{
   let lo=0,hi=L;for(let i=0;i<2;i++){if(Math.abs(u[i])<1e-8){if(a[i]<box[i]||a[i]>box[i+2])return null;continue;}
