@@ -82,11 +82,11 @@ function wallFloorUnionArea(floor, walls, openings){
   if(x>lo&&x<hi)addX(x);
  }
  xs.sort((a,b)=>a-b);const X=xs.filter((x,i)=>i===0||x-xs[i-1]>eps);
- const detail=ws.map(w=>({wall_id:w.id,raw_overlap_mm2:0,net_overlap_mm2:0}));
+ const detail=ws.map(w=>({wall_id:w.id,raw_overlap_mm2:0,net_overlap_mm2:0,raw_overlap_bounds_mm:null,net_overlap_witness_mm:null,largest_net_slab_mm2:0}));
  let floorArea=0,raw=0,net=0,duplicate=0;
  for(let i=1;i<X.length;i++){
   const dx=X[i]-X[i-1],m=(X[i]+X[i-1])/2;
-  const events=edges.filter(e=>e.lo<m&&m<e.hi).map(e=>({k:e.k,y:at(e,m)})).sort((a,b)=>a.y-b.y||a.k-b.k);
+  const events=edges.filter(e=>e.lo<m&&m<e.hi).map(e=>({k:e.k,y:at(e,m),edge:e})).sort((a,b)=>a.y-b.y||a.k-b.k);
   const on=new Set();
   for(let j=0;j<events.length;j++){
    const e=events[j];if(on.has(e.k))on.delete(e.k);else on.add(e.k);
@@ -98,7 +98,12 @@ function wallFloorUnionArea(floor, walls, openings){
    const opening=[...on].some(k=>k>ws.length);
    raw+=area;if(!opening)net+=area;
    if(ids.length>1)duplicate+=area;
-   for(const k of ids){detail[k-1].raw_overlap_mm2+=area;if(!opening)detail[k-1].net_overlap_mm2+=area;}
+   const ys=[at(e.edge,X[i-1]),at(e.edge,X[i]),at(events[j+1].edge,X[i-1]),at(events[j+1].edge,X[i])],bb=[X[i-1],Math.min(...ys),X[i],Math.max(...ys)];
+   for(const k of ids){
+    const q=detail[k-1];q.raw_overlap_mm2+=area;
+    const b=q.raw_overlap_bounds_mm;q.raw_overlap_bounds_mm=b?[Math.min(b[0],bb[0]),Math.min(b[1],bb[1]),Math.max(b[2],bb[2]),Math.max(b[3],bb[3])]:bb;
+    if(!opening){q.net_overlap_mm2+=area;if(area>q.largest_net_slab_mm2){q.largest_net_slab_mm2=area;q.net_overlap_witness_mm=[m,(e.y+events[j+1].y)/2];}}
+   }
   }
   if(on.size)throw Error('Odd polygon event count in floor/wall union '+floor.id);
  }
@@ -111,6 +116,8 @@ function verifyWallFloorUnionFixtures(){
  const a=wallFloorUnionArea(floor,[rect('a',0,0,6,10),rect('b',4,0,6,10)],[rect('door',4,0,2,10)]);
  eq(a.raw_union_overlap_mm2,100);eq(a.net_union_overlap_mm2,80);eq(a.multiple_wall_coverage_mm2,20);
  eq(a.by_wall.reduce((n,w)=>n+w.raw_overlap_mm2,0),120);
+ assert.deepEqual(a.by_wall.find(w=>w.wall_id==='a').raw_overlap_bounds_mm,[0,0,6,10]);
+ assert.deepEqual(a.by_wall.find(w=>w.wall_id==='a').net_overlap_witness_mm,[2,5]);
  const hole={...floor,rings:[floor.rings[0],rect('hole',2,2,6,6).rings[0]]};
  const b=wallFloorUnionArea(hole,[rect('wall',0,0,10,10)],[]);eq(b.floor_area_mm2,64);eq(b.raw_union_overlap_mm2,64);
  const c=wallFloorUnionArea(floor,[{id:'tri',rings:[[[0,0],[10,0],[0,10]]]}],[{id:'cut',rings:[[[10,0],[10,10],[0,0]]]}]);
@@ -299,4 +306,5 @@ assert.ok(report.plan.plan_length_mm>0&&report.plan.matched_mm>0&&report.mesh.so
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
+console.error('SECTION_LARGEST_GAPS '+JSON.stringify(report.plan_edges.flatMap(e=>e.unmatched.map(g=>({...g,plan_candidate_ids:e.plan_candidate_ids,near_room_ids:e.near_room_ids,mesh_source_ids:e.mesh_source_ids}))).sort((a,b)=>b.length_mm-a.length_mm).slice(0,20)));
 console.log(JSON.stringify(report,null,2));
