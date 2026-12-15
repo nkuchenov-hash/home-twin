@@ -1287,15 +1287,54 @@ function verticalPrismSection(body,z){
  const [lo,hi]=body.vertical_range_mm;
  return z>=lo&&z<hi?[[...body.footprint.map(p=>p.slice()),body.footprint[0].slice()]]:[];
 }
+// Triangulate a simple polygon using only its original vertices. A scanline
+// triangulation adds vertices on cap edges and can leave T-junctions where
+// the cap meets the side faces. This triangulation is conforming.
+function prismCapIndices(p,id){
+ const eps=1e-8,linear=1e-7;
+ const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+ const signed=p.slice(1,-1).reduce((n,b,i)=>n+cross(p[0],b,p[i+2]),0);
+ assert(p.length>=3&&Math.abs(signed)>eps,'empty prism footprint '+id);
+ const on=(a,b,c)=>Math.abs(cross(a,b,c))<=eps&&c[0]>=Math.min(a[0],b[0])-linear&&c[0]<=Math.max(a[0],b[0])+linear&&c[1]>=Math.min(a[1],b[1])-linear&&c[1]<=Math.max(a[1],b[1])+linear;
+ const intersects=(a,b,c,d)=>{
+  const u=cross(a,b,c),v=cross(a,b,d),w=cross(c,d,a),x=cross(c,d,b);
+  return ((u>eps&&v< -eps||u< -eps&&v>eps)&&(w>eps&&x< -eps||w< -eps&&x>eps))||on(a,b,c)||on(a,b,d)||on(c,d,a)||on(c,d,b);
+ };
+ for(let i=0;i<p.length;i++){
+  const a=p[i],b=p[(i+1)%p.length],c=p[(i+p.length-1)%p.length];
+  assert(Math.hypot(a[0]-b[0],a[1]-b[1])>linear,'duplicate prism vertex '+id);
+  assert(Math.abs(cross(c,a,b))>eps||(b[0]-a[0])*(c[0]-a[0])+(b[1]-a[1])*(c[1]-a[1])<0,'backtracking prism boundary '+id);
+  for(let j=i+1;j<p.length;j++){
+   if(j===i+1||i===0&&j===p.length-1)continue;
+   assert(!intersects(a,b,p[j],p[(j+1)%p.length]),'self-intersecting prism footprint '+id);
+  }
+ }
+ const remaining=p.map((_,i)=>i);if(signed<0)remaining.reverse();
+ const tris=[];
+ while(remaining.length>3){
+  let found=false;
+  for(let i=0;i<remaining.length;i++){
+   const ia=remaining[(i+remaining.length-1)%remaining.length],ib=remaining[i],ic=remaining[(i+1)%remaining.length],a=p[ia],b=p[ib],c=p[ic];
+   if(cross(a,b,c)<=eps)continue;
+   // Inclusive test prevents a diagonal crossing another boundary vertex.
+   if(remaining.some(j=>j!==ia&&j!==ib&&j!==ic&&cross(a,b,p[j])>=-eps&&cross(b,c,p[j])>=-eps&&cross(c,a,p[j])>=-eps))continue;
+   tris.push([ia,ib,ic]);remaining.splice(i,1);found=true;break;
+  }
+  assert(found,'cannot triangulate simple prism footprint '+id);
+ }
+ assert(cross(...remaining.map(i=>p[i]))>eps,'degenerate prism cap '+id);
+ tris.push(remaining.slice());
+ assert(Math.abs(tris.reduce((n,t)=>n+cross(...t.map(i=>p[i])),0)-Math.abs(signed))<Math.max(eps,Math.abs(signed)*1e-12),'prism cap area mismatch '+id);
+ return {tris,signed};
+}
 function verticalPrismTriangles(body){
  const p=body.footprint,[lo,hi]=body.vertical_range_mm;
- const signed=p.reduce((n,a,i)=>{const b=p[(i+1)%p.length];return n+a[0]*b[1]-b[0]*a[1]},0);
- assert(p.length>=3&&p.every(q=>q.length===2&&q.every(Number.isFinite))&&Number.isFinite(lo)&&Number.isFinite(hi)&&hi>lo&&Math.abs(signed)>1e-6,'invalid vertical prism '+body.id);
- const orient=(t,up)=>{const [a,b,c]=t,k=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);return (k>0)===up?t:[a,c,b];};
- const triangles=[...triangulateFace([p.map(q=>[...q,lo])],[0,0,1]).map(t=>orient(t,false)),...triangulateFace([p.map(q=>[...q,hi])],[0,0,1]).map(t=>orient(t,true))];
+ assert(p.length>=3&&p.every(q=>q.length===2&&q.every(Number.isFinite))&&Number.isFinite(lo)&&Number.isFinite(hi)&&hi>lo,'invalid vertical prism '+body.id);
+ const {tris,signed}=prismCapIndices(p,body.id);
+ const at=(i,z)=>[...p[i],z];
+ const triangles=tris.flatMap(([a,b,c])=>[[at(a,lo),at(c,lo),at(b,lo)],[at(a,hi),at(b,hi),at(c,hi)]]);
  for(let i=0;i<p.length;i++){
-  const a=p[i],b=p[(i+1)%p.length];if(Math.hypot(b[0]-a[0],b[1]-a[1])<1e-8)continue;
-  const A=[...a,lo],B=[...b,lo],C=[...b,hi],D=[...a,hi];
+  const j=(i+1)%p.length,A=at(i,lo),B=at(j,lo),C=at(j,hi),D=at(i,hi);
   triangles.push(...(signed>0?[[A,B,C],[A,C,D]]:[[A,C,B],[A,D,C]]));
  }
  return triangles;
