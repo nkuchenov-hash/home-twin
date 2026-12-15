@@ -643,6 +643,16 @@ function signature() {
  assert.ok(ret.triangles.flat().every(p=>Math.abs(p[1]-front)<.01),'Cupboard front return is not flush');
  assert.ok(result.working.surfaces.some(s=>s.entity_id===ret.id),'Cupboard front return missing from 3D');
  near(cupboard.working_rear_finished_plane_y_mm-cupboard.working_inner_door_plane_y_mm,595,'Owner cupboard internal depth');
+ const rightPier=r.walls.find(q=>q.id==='wall-section-13');
+ near(Math.min(...rightPier.rings[0].map(p=>p[1])),front,'Right pier and closed facade must be coplanar');
+ near(Math.min(...facade.plan_rings[0].map(p=>p[1])),front,'Plan footprint must not include handle projection');
+ const innerBack=r.architecture.find(q=>q.id==='entry-cupboard-lining-rear').triangles[0][0][1];
+ near(Math.max(...facade.plan_rings[0].map(p=>p[1])),innerBack,'Cupboard plan ends at internal rear wall, not inside partition');
+ const unitSpans=[15002,15003].map(id=>r.photo_objects.find(q=>q.id===id).plan_rings[0].map(p=>p[1])).map(v=>[Math.min(...v),Math.max(...v)]).sort((a,b)=>a[0]-b[0]);
+ assert.ok(wardrobe.label_xy_mm[1]<unitSpans[1][0]&&wardrobe.label_xy_mm[1]-230>unitSpans[0][1],'Wardrobe label and area must remain in aisle');
+ const hallDims=result.working.architectural_plan.room_dimensions.filter(d=>d.room_id===3);
+ assert.equal(hallDims.length,1,'No misleading corridor bounding-box dimension across adjacent rooms');
+ near(hallDims[0].length_mm,1345,'Confirmed corridor cross-section');
  const clearFloor=r.floors.find(q=>q.id===wardrobe.geometry.floor_id),checks=r.living_wardrobe_geometry_audit.area_checks;
  near(wardrobe.geometry.area_m2,1610*2635/1e6,'External envelope area');
  near(wardrobe.geometry.clear_floor_area_m2,clearFloor.area,'Clear area matches plan');
