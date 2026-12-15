@@ -339,6 +339,7 @@ function makeDatabase(geom,survey){
  alignBathroomFixtures(db);
  ensureCanonicalRoomFloors(db);
  completeBathroomDetails(db);
+ reconstructBathroomDoor(db);
  completeSharedWoodFloor(db);
  inventoryApartment(db);
  return cp(db);
@@ -1380,6 +1381,63 @@ function reconcileEntryFloor(db){
  const z=face.triangles[0][0][2],triangles=triangulateFace(f.rings.map(ring=>ring.map(p=>[p[0],p[1],z])),[0,0,1]);
  assert(triangles.length>0,'entrance floor triangulation');
  face.triangles=triangles;face.source_status=f.source_status;face.field_verified=false;
+}
+// Detailed bathroom door from the existing canonical opening and a photo-sampled material profile.
+// Every moving face uses the same hinge group. Source image stays private.
+function reconstructBathroomDoor(db){
+ const r=db.records,o=r.objects.find(q=>q.id===63),p=o?.photo_review?.surface_profile;
+ const room=r.rooms.find(q=>q.id===2),opening=room?.geometry?.openings?.find(q=>q.kind==='door'&&q.side==='entrance'),s=opening?.swing;
+ if(!p||!s)return;
+ const prefix='bath-door-photo-',hinge=s.hinge_world_xy_mm,free=s.free_edge_closed_world_xy_mm,W=Math.hypot(hinge[0]-free[0],hinge[1]-free[1]),m=p.working_estimates_mm,k=p.proportions;
+ const z0=room.geometry.ceiling.world_z_mm-room.geometry.ceiling.height_mm,Z=z0+m.clearance_bottom,H=opening.top_mm-m.clearance_bottom-m.head_clearance,t=m.leaf_thickness;
+ if(!(W>600&&H>1800&&Math.abs(hinge[0]-free[0])<.1&&hinge[1]>free[1]))throw Error('Bathroom photo door geometry');
+ r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix));
+ const put=(id,kind,color,triangles)=>r.architecture.push({id:prefix+id,room_id:2,parent_opening_id:'bathroom-door-63',kind,color,triangles,source_status:'photo_proportions_archive_opening_not_measured',source_refs:[p.source],field_verified:false,render_only:true});
+ const xyz=(x,u,z)=>[hinge[0]+x,hinge[1]-u,Z+z];
+ function quad(a,b,c,d){return [[a,b,c],[a,c,d]]}
+ function box(id,x0,x1,u0,u1,z1,z2,mat,kind='door'){
+  const pts=[[x0,u0,z1],[x0,u1,z1],[x0,u1,z2],[x0,u0,z2],[x1,u0,z1],[x1,u1,z1],[x1,u1,z2],[x1,u0,z2]].map(a=>xyz(...a));
+  const color=Array.isArray(mat)?mat:[...p.samples[mat].rgb,255];
+  const sides=[[0,4,5,1],[3,2,6,7],[0,3,7,4],[1,5,6,2]];
+  let ts=sides.flatMap(a=>quad(...a.map(i=>pts[i])));
+  if(Array.isArray(mat)){ts.push(...quad(pts[0],pts[1],pts[2],pts[3]),...quad(pts[4],pts[7],pts[6],pts[5]));put(id,kind,color,ts);return}
+  put(id+'-edges',kind,color,ts);
+  const sample=p.samples[mat],nx=8,ny=16,buckets=new Map();
+  for(const x of [x0,x1])for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){
+   const u=u0+(u1-u0)*i/nx,v=u0+(u1-u0)*(i+1)/nx,a=z1+(z2-z1)*j/ny,b=z1+(z2-z1)*(j+1)/ny;
+   const shift=(parseInt(sample.grid[(ny-1-j)*nx+i],16)-7)*1.3,key=String(shift);
+   if(!buckets.has(key))buckets.set(key,[]);
+   buckets.get(key).push(...quad(xyz(x,u,a),xyz(x,v,a),xyz(x,v,b),xyz(x,u,b)));
+  }
+  let n=0;for(const [shift,tris] of buckets)put(id+'-texture-'+n++,kind,[...sample.rgb.map(v=>Math.max(0,Math.min(255,Math.round(v+Number(shift))))),255],tris);
+ }
+ const A=k.hinge_stile*W,B=(1-k.handle_stile)*W,G=B-k.glass_width*W,C=G-k.glass_stile*W,L=k.bottom_rail*H,U=(1-k.top_rail)*H,M=k.middle_rail_bottom*H,N=k.middle_rail_top*H;
+ const leaf=(id,u0,u1,a,b,material='panel',x0=0,x1=t)=>box('leaf-'+id,x0,x1,u0,u1,a,b,material);
+ leaf('hinge-stile',0,A,0,H,'stile');leaf('handle-stile',B,W,0,H,'stile');
+ leaf('bottom-rail',A,B,0,L);leaf('middle-rail',A,B,M,N);leaf('top-rail',A,B,U,H);
+ for(const [name,lo,hi,count] of [['lower',L,M,3],['upper',N,U,4]]){
+  leaf(name+'-glass-stile',C,G,lo,hi,'stile');
+  for(let i=0;i<count;i++){const a=lo+(hi-lo)*i/count,b=lo+(hi-lo)*(i+1)/count;leaf(name+'-panel-'+i,A,C,a+(i?1:0),b-(i<count-1?1:0),'panel',2,t-2);}
+  box('leaf-'+name+'-glazing',t/2-2,t/2+2,G,B,lo,hi,[198,196,186,180],'glass');
+ }
+ const zHandle=Math.min(H-80,m.handle_height),uHandle=W-42,metal=[151,149,140,255];
+ for(const [side,x] of [['bath',-1],['hall',t+1]]){
+  const sign=side==='bath'?-1:1,span=(a,b)=>[Math.min(a,b),Math.max(a,b)];
+  box('leaf-'+side+'-handle-plate',...span(x,x+sign*5),uHandle-22,uHandle+22,zHandle-22,zHandle+22,metal);
+  box('leaf-'+side+'-handle-post',...span(x,x+sign*m.handle_projection),uHandle-7,uHandle+7,zHandle-7,zHandle+7,metal);
+  box('leaf-'+side+'-handle-lever',...span(x+sign*(m.handle_projection-10),x+sign*m.handle_projection),uHandle-105,uHandle+7,zHandle-7,zHandle+7,metal);
+  box('leaf-'+side+'-lock',...span(x,x+sign*5),uHandle-19,uHandle+19,zHandle-80,zHandle-42,metal);
+ }
+ const depth=o.max[0]-hinge[0],j=24,trim=m.trim_width,head=opening.top_mm-m.clearance_bottom;
+ box('frame-left',0,depth,-j,0,-m.clearance_bottom,head,'stile','frame');
+ box('frame-right',0,depth,W,W+j,-m.clearance_bottom,head,'stile','frame');
+ box('frame-head',0,depth,0,W,head,head+j,'panel','frame');
+ for(const [name,x0,x1] of [['bath',-m.trim_projection,0],['hall',depth,depth+m.trim_projection]]){
+  box('trim-'+name+'-left',x0,x1,-trim,0,-m.clearance_bottom,head+trim,'trim','trim');
+  box('trim-'+name+'-right',x0,x1,W,W+trim,-m.clearance_bottom,head+trim,'trim','trim');
+  box('trim-'+name+'-head',x0,x1,0,W,head,head+trim,'panel','trim');
+ }
+ o.photo_review.reconstruction={source_status:'photo_estimate',geometry_prefix:prefix,leaf_width_mm:W,leaf_height_mm:H,hinge_world_xy_mm:hinge,base_angle_deg:0};
 }
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');

@@ -79,6 +79,7 @@
   const id=face.entity_id||'';
   if(/^office-detail-door-|^office-photo-finish-door-/.test(id))return 'door:office-detail-door'+(face.kind==='finish'?':finish':'');
   if(/^living-entry-detail-(leaf-|glazing)/.test(id))return 'door:living-entry';
+  if(/^bath-door-photo-leaf-/.test(id))return 'door:bathroom-door-63';
   return face.kind==='finish'?'finish':'main';
  }
  function doorsFromRecords(records){
@@ -139,7 +140,8 @@
    try{layouts=batches.filter(b=>b.buf&&b.n>0).map(b=>{gl.bindBuffer(gl.ARRAY_BUFFER,b.buf);const bytes=gl.getBufferParameter(gl.ARRAY_BUFFER,gl.BUFFER_SIZE);return layout(gl,b,bytes)}).filter(Boolean)}finally{gl.bindBuffer(gl.ARRAY_BUFFER,old)}
    if(layouts.length!==batches.filter(b=>b.buf&&b.n>0).length)throw Error('Не удалось определить формат всех объектов; вернитесь к обзору');
    const bath=bathroomDoor(records),bathLayouts=layouts.filter(l=>Number(l.b.id)===63);
-   if(bath&&bathLayouts.length){
+   if(bath&&layouts.some(l=>l.b.walkGroup==='door:'+bath.id)){doors.push(bath);bathStatus='ok';}
+   else if(bath&&bathLayouts.length){
     const inputs=bathLayouts.map(l=>({...l,raw:archiveBytes.get(l.b.buf)}));
     try{
      if(is2)for(const l of inputs)if(!l.raw){gl.bindBuffer(gl.ARRAY_BUFFER,l.b.buf);l.raw=new Uint8Array(gl.getBufferParameter(gl.ARRAY_BUFFER,gl.BUFFER_SIZE));gl.getBufferSubData(gl.ARRAY_BUFFER,0,l.raw)}

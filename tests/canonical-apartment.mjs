@@ -362,6 +362,13 @@ assert.equal(photographedDoorGlass.actual_dimensions_mm,null,'Invented measured 
 assert.deepEqual(photographedDoorGlass.persistent_photo_refs,['bath-photo-09','bath-photo-10']);
 assert.ok(photographedDoorGlass.parts.length===1&&photographedDoorGlass.parts[0][0]<photographedDoor.min[0],'Door glazing must be visible from inside bathroom');
 assert.ok(r.inventory.items.some(q=>q.source_id===1040),'Bathroom glass detail absent from shared inventory');
+assert.ok(db.meta.skip_asset_ids.includes(63),'Bathroom legacy mesh still active');
+assert.equal(photographedDoorGlass.render_suppressed_by,'bath-door-photo-09');
+const bathPhotoFaces=r.architecture.filter(q=>q.id.startsWith('bath-door-photo-'));
+assert.ok(bathPhotoFaces.some(q=>q.id==='bath-door-photo-leaf-upper-glazing')&&bathPhotoFaces.some(q=>q.id==='bath-door-photo-leaf-lower-glazing'),'Both frosted glass sections must exist');
+assert.ok(bathPhotoFaces.some(q=>q.id.includes('-texture-'))&&bathPhotoFaces.some(q=>q.id.includes('-handle-lever')),'Door finish or hardware missing');
+assert.ok(bathPhotoFaces.every(q=>q.field_verified===false),'Photo estimates treated as verified dimensions');
+assert.ok(result.working.surfaces.some(q=>q.entity_id==='bath-door-photo-leaf-upper-glazing'),'New bathroom leaf missing from shared 3D');
 const photographedVanity=r.photo_objects.find(q=>q.id===1015);
 assert.ok(photographedVanity.parts.length>=14,'Two drawers and two-handle faucet details omitted');
 assert.ok(photographedVanity.part_shapes.includes('basin'),'Inset curved sink omitted');
