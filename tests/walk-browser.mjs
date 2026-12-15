@@ -13,9 +13,27 @@ try {
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.setContent('<!doctype html><canvas id="scene" width="640" height="480" style="width:640px;height:480px;display:block"></canvas><div id="tools"><select id="rooms"><option value="3">Test room</option></select></div>');
  await page.addScriptTag({path:fileURLToPath(new URL('../walk-camera.js',import.meta.url))});
+ await page.addScriptTag({path:fileURLToPath(new URL('../office-update-loader.js',import.meta.url))});
  await page.evaluate(({actualColor})=>{
   const canvas=document.getElementById('scene'),gl=canvas.getContext('webgl2',{preserveDrawingBuffer:true,antialias:false});if(!gl)throw Error('WebGL2 unavailable');
   const shader=(type,source)=>{const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s};
+  const sofa=HomeOffice.sofaMaterialSource(),swatch=gl.createProgram();
+  gl.attachShader(swatch,shader(gl.VERTEX_SHADER,'#version 300 es\nvoid main(){gl_Position=vec4(0.,0.,0.,1.);gl_PointSize=1.;}'));
+  gl.attachShader(swatch,shader(gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;'+sofa.glsl+'out vec4 result;void main(){vec4 c=htSofaSample(vec2(-.5,0.));result=vec4(c.rgb,c.a*.5+.5);}'));
+  gl.linkProgram(swatch);
+  if(!gl.getProgramParameter(swatch,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(swatch));
+  gl.useProgram(swatch);
+  const oldUnit=gl.getParameter(gl.ACTIVE_TEXTURE);
+  const restore=HomeOffice.bindSofaSwatches(sofa.pixels)(gl,swatch);
+  gl.drawArrays(gl.POINTS,0,1);
+  const pixel=new Uint8Array(4);
+  gl.readPixels(319,239,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+  restore();
+  if(gl.getParameter(gl.ACTIVE_TEXTURE)!==oldUnit)throw Error('Sofa texture changed the active texture unit');
+  const expected=sofa.pixels.slice(0,4).map((v,i)=>(v+sofa.pixels[60+i])/2);
+  expected[3]=expected[3]*.5+.5;
+  if(gl.getError()||expected.some((v,i)=>Math.abs(pixel[i]-Math.round(v*255))>1))throw Error('Sofa texture changed photo samples or wrap interpolation');
+  gl.deleteProgram(swatch);
   const p=gl.createProgram();
   gl.attachShader(p,shader(gl.VERTEX_SHADER,'#version 300 es\nin vec3 aPosition;in vec4 aColor;in vec3 aNormal;out vec4 col;void main(){gl_Position=vec4((aPosition+aNormal*.001)/4000.0,1.0);col=aColor;}'));
   gl.attachShader(p,shader(gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;in vec4 col;out vec4 result;void main(){result=col;}'));

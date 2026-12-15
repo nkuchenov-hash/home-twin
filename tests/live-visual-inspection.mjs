@@ -38,7 +38,10 @@ try{
  browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  page=await browser.newPage({viewport:{width:1440,height:1000},deviceScaleFactor:1});
  page.on('pageerror',e=>{report.errors.push(e.message);note('pageerror',e.message);});
- page.on('console',m=>{if(['warning','error'].includes(m.type()))note(m.type(),m.text());});
+ page.on('console',m=>{
+  if(['warning','error'].includes(m.type()))note(m.type(),m.text());
+  if(m.text().startsWith('INSPECTION_TIMING '))console.log(m.text());
+ });
  page.on('requestfailed',q=>note('requestfailed',new URL(q.url()).pathname+' '+q.failure()?.errorText));
  page.on('response',q=>{if(q.status()>=400)note('http',q.status()+' '+new URL(q.url()).pathname);});
  stage='login page';
@@ -122,7 +125,15 @@ try{
  for(const {name,pose} of sofaViews){
   stage='office sofa '+name;
   console.log('INSPECTION_STAGE '+stage);
-  const shot=await frame.evaluate(p=>{const a=window.homeTwinInspection;a.selectRoom(4);const state=a.camera(p);return {state,capture:a.capture({reuseRenderedFrame:true})};},pose);
+  const shot=await frame.evaluate(p=>{
+   const a=window.homeTwinInspection,start=performance.now();
+   a.selectRoom(4);
+   const state=a.camera(p),rendered=performance.now();
+   console.log('INSPECTION_TIMING sofa camera '+Math.round(rendered-start)+' ms');
+   const capture=a.capture({reuseRenderedFrame:true});
+   console.log('INSPECTION_TIMING sofa readback '+Math.round(performance.now()-rendered)+' ms');
+   return {state,capture};
+  },pose);
   assert.equal(shot.state.glError,0);
   record('office-sofa-'+name,saveCapture('office-sofa-'+name+'.png',shot.capture));
  }
