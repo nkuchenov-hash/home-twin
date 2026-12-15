@@ -2089,6 +2089,40 @@ function instantiateSharedInteriorDoors(db){
   fitAudit.push({id:q.id,opening_width_mm:ir-il,leaf_width_mm:hi-lo,head_gap_mm:top-zt,side_gaps_mm:[lo-il,ir-hi],stop_depth_mm:q.depth,stop_depth_status:'working_estimate',swing_status:q.provisionalSwing?'unconfirmed':'existing_direction_preserved'});
  }
  r.local_door_rebate_audit=fitAudit;
+ // Archive components 81 and 86 are the shower and kitchen door assemblies.
+ // Their baked-in frames and leaves overlap the replacements. Keep their source
+ // records, but never render them or use their old outlines on the working plan.
+ const replacementIds=[{id:63,door:'bathroom-door-63'},{id:81,door:'shower-entry'},{id:86,door:'kitchen-entry'}].filter(q=>targets.some(t=>t.id===q.door));
+ for(const q of replacementIds){const a=r.objects.find(o=>o.id===q.id);if(a){a.current_model=false;a.render_suppressed_by=q.door;}}
+ db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,...replacementIds.map(q=>q.id)])];
+ // Plan symbols come from the individual installed leaf and frame, not
+ // from archive object outlines or the unmatched/conflict layer.
+ const planDoorSpecs=[
+  {id:'bedroom-entry',room:1,prefix:'bedroom-entry-detail-',axis:0},
+  {id:'bathroom-door-63',room:2,prefix:'bath-door-shared-frame-',axis:1},
+  {id:'living-entry',room:5,prefix:'living-entry-shared-frame-',axis:0},
+  {id:'office-detail-door',room:4,prefix:'office-entry-shared-frame-',axis:0},
+  {id:'shower-entry',room:6,prefix:'shower-entry-shared-frame-',axis:1},
+  {id:'kitchen-entry',room:7,prefix:'kitchen-entry-shared-frame-',axis:0}
+ ];
+ r.plan_features=r.plan_features.filter(f=>f.kind!=='door_opening_symbol');
+ for(const q of planDoorSpecs){
+  const part=n=>r.architecture.find(a=>a.id===q.prefix+'jamb-'+n+'-edges');
+  const left=part('left'),right=part('right');if(!left||!right)continue;
+  const L=bounds([left]),R=bounds([right]),a=L[q.axis][1],b=R[q.axis][0],dep=1-q.axis,y0=Math.min(L[dep][0],R[dep][0]),y1=Math.max(L[dep][1],R[dep][1]);
+  const P=(u,v)=>q.axis===0?[u,v]:[v,u];
+  const arc=r.plan_features.find(f=>f.kind==='door_swing'&&f.entity_id===q.id);
+  const oldLeaf=r.plan_features.find(f=>f.kind==='door_leaf'&&f.entity_id===q.id);
+  const width=b-a;
+  let closed;
+  if(q.room===2){const t=targets.find(t=>t.id===q.id);closed=[t.origin,t.origin.map((v,i)=>v+t.u[i]*t.w),t.origin.map((v,i)=>v+t.u[i]*t.w+t.n[i]*t.t),t.origin.map((v,i)=>v+t.n[i]*t.t)];}
+  else if(q.room===5&&living){const x=living.working_leaf_closed_bounds_mm;closed=[[x[0],x[1]],[x[3],x[1]],[x[3],x[4]],[x[0],x[4]]];}
+  else closed=oldLeaf?.points;
+  r.plan_features.push({kind:'door_opening_symbol',entity_id:q.id,room_id:q.room,points:[P(a,y0),P(b,y0),P(b,y1),P(a,y1)],closed_leaf:closed,swing:arc?{points:arc.points,radius_mm:arc.radius_mm,sweep:arc.sweep,status:arc.status}:null,width_mm:width,status:'individual_working_opening'});
+ }
+ const entryLeaf=r.plan_features.find(f=>f.entity_id==='entrance-main-door'&&f.kind==='door_leaf');
+ if(entryLeaf){r.plan_features.push({kind:'door_opening_symbol',entity_id:entryLeaf.entity_id,room_id:3,points:entryLeaf.points,closed_leaf:entryLeaf.points,swing:null,width_mm:Math.max(...entryLeaf.points.map(p=>p[1]))-Math.min(...entryLeaf.points.map(p=>p[1])),status:'owner_measured_entrance_leaf_swing_unconfirmed'});}
+
  for(const a of r.architecture)if(a.id.startsWith('bedroom-entry-detail-'))a.material_id=profile.id;
  r.interior_door_template={...profile,instances:[{id:'bedroom-entry',room:1},...targets.map(d=>({id:d.id,room:d.room}))],pending_rooms:[6,7].filter(id=>!targets.some(d=>d.room===id)),scope:'interior room doors only; entrance excluded'};
 }
