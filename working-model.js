@@ -233,7 +233,10 @@ function restoreBathroomPartition(db){
  // archival rectangle. The door ends at the original jamb.
  const candidates=r.walls.filter(w=>w.id!==id).flatMap(w=>w.rings).flat();
  const near=candidates.filter(p=>Math.abs(p[1]-d[1])<2&&p[0]>=f[0]-5&&p[0]<d[0]-100).sort((a,b)=>a[0]-b[0])[0];
- const q=near||[f[0],d[1]],outline=[a,b,c,d,q,f].filter((p,i,all)=>i===0||Math.hypot(p[0]-all[i-1][0],p[1]-all[i-1][1])>.01);
+ const outerFace=r.architecture.find(v=>v.id==='face-3436650');
+ const chain=outerFace?[...new Map(outerFace.triangles.flat().filter(p=>p[1]>=b[1]-.001&&p[1]<=c[1]+.001).map(p=>[p.slice(0,2).map(v=>v.toFixed(5)).join(','),p.slice(0,2)])).values()].sort((p,q)=>p[1]-q[1]):[b,c];
+ assert(chain.length>=2&&Math.hypot(chain[0][0]-b[0],chain[0][1]-b[1])<.01&&Math.hypot(chain.at(-1)[0]-c[0],chain.at(-1)[1]-c[1])<.01,'shaft wall finished face chain');
+ const q=near||[f[0],d[1]],outline=[a,...chain,d,q,f].filter((p,i,all)=>i===0||Math.hypot(p[0]-all[i-1][0],p[1]-all[i-1][1])>.01);
  if(!outline.flat().every(Number.isFinite)||b[0]<=a[0]||Math.abs(b[1]-a[1])>2||d[1]<=f[1]||Math.abs(step.b[0]-a[0])>2||area(outline)<=0)return false;
  const arch=r.architecture.find(v=>v.source_ref===3436898||v.id==='face-3436898');
  if(!arch?.triangles?.length)return false;
@@ -1892,6 +1895,34 @@ function completeCupboardJunction(db){
 // Derive the missing cupboard corner cut from its existing physical wall faces.
 // Owner-confirmed ordinary right angle: align only the living-side face
 // above the left cupboard back wall. Preserve the cupboard below that plane.
+// The corridor clear-floor boundary and wall cuts share the actual finished
+// face chains, including measured-return junctions and intermediate vertices.
+function reconcileCorridorFaceChains(db){
+ const r=db.records,hall=r.rooms.find(q=>q.id===3),floor=r.floors.find(q=>q.id===hall.geometry.floor_id),mesh=r.architecture.find(q=>q.id==='face-'+floor.id);
+ const face=id=>r.architecture.find(q=>q.id===id);
+ const chain=(id,y,Y)=>[...new Map(face(id).triangles.flat().filter(p=>p[1]>=y-.01&&p[1]<=Y+.01).map(p=>[p.slice(0,2).map(v=>v.toFixed(5)).join(','),p.slice(0,2)])).values()].sort((p,q)=>p[1]-q[1]);
+ const replace=(ring,test,points)=>{
+  const idx=ring.map((p,i)=>test(p)?i:-1).filter(i=>i>=0);
+  assert(idx.length>=2&&idx.every((n,i)=>n===idx[0]+i),'corridor contiguous face chain');
+  const first=idx[0],last=idx.at(-1),q=points.slice();
+  if(ring[first][1]>ring[last][1])q.reverse();
+  return [...ring.slice(0,first),...q,...ring.slice(last+1)];
+ };
+ const shower=chain('face-3439958',7291.86,7841.87),south=chain('face-3436594',6017.86,6953.07),shaft=chain('face-3436650',7663.29,8695.82);
+ const end=chain('face-3439933',8385.86,8385.87)[0];
+ assert(shower.length===3&&south.length>=4&&shaft.length===3&&end,'corridor source face vertices');
+ const oldArea=floor.area;
+ let ring=floor.rings[0];
+ ring=replace(ring,p=>p[0]>=8486&&p[0]<8488&&p[1]>=7291.85&&p[1]<=8385.88,[...shower,end]);
+ ring=replace(ring,p=>p[0]>=2299&&p[0]<=2322&&p[1]>=6017.85&&p[1]<=6953.08,south);
+ ring=replace(ring,p=>p[0]>=2260&&p[0]<=2294&&p[1]>=7663.28&&p[1]<=8695.83,shaft);
+ floor.rings[0]=ring;floor.area=floor.rings.reduce((n,q,i)=>n+(i?-1:1)*area(q)/1e6,0);hall.geometry.area_m2=floor.area;hall.geometry.bounds=bounds(floor.rings.flat());
+ const z=mesh.triangles[0][0][2];mesh.triangles=triangulateFace(floor.rings.map(q=>q.map(p=>[...p,z])),[0,0,1]);
+ const w=r.walls.find(q=>q.id==='wall-section-0');
+ w.rings=w.rings.map(q=>replace(q,p=>p[0]>=8486&&p[0]<8488&&p[1]>=7291.85&&p[1]<=8385.88,[...shower,end]));
+ w.source_refs=['face-3439958','face-3439933'];w.source_status='calculated_from_existing_corridor_finished_face_chain';
+ r.corridor_face_chain_audit={shower,south,shaft,previous_floor_m2:oldArea,current_floor_m2:floor.area,field_verified:false};
+}
 function reconcileLivingStraightCorner(db){
  const r=db.records,room=r.rooms.find(q=>q.id===5),floor=r.floors.find(q=>q.id===room.geometry.floor_id),face=id=>r.architecture.find(q=>q.id===id);
  const left=bounds(face('face-3438717').triangles.flat())[0],old=bounds(face('face-3438770').triangles.flat())[0],y=bounds(face('face-3437215').triangles.flat())[3],Y=bounds(face('face-3438678').triangles.flat())[3];
@@ -3334,6 +3365,7 @@ function openDatabase(D,db){
  reconcileBedroomEastPartition(db);
  reconcileLivingNorthPartition(db);
  reconcileLivingStraightCorner(db);
+ reconcileCorridorFaceChains(db);
  completeSharedWoodFloor(db);
  completeDoorwayFloorTransitions(db);
  completeEntryBaseboards(db);
