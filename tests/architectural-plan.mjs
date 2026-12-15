@@ -397,3 +397,25 @@ console.log('Complete corridor wall face chains, clear floor and measured entran
  for(const id of r.living_dimension_projection_audit.updated_ids){const q=d(id);assert.equal(q.observed_mm,null);assert.ok(q.archive_dimension);near(q.length_mm,Math.hypot(q.b[0]-q.a[0],q.b[1]-q.a[1]));}
 }
 console.log('Living dimensions and elevations follow final geometry without replacing survey observations');
+
+// The two provisional wardrobe sections must have one exterior shell;
+// independent horizontal slices must contain no internal contact faces.
+{
+ const wall=id=>p.wall_sections.find(q=>q.id===id),span=(w,k)=>[Math.min(...w.rings.flat().map(q=>q[k])),Math.max(...w.rings.flat().map(q=>q[k]))];
+ const pier=wall('unverified-section-2'),cross=wall('unverified-section-3'),[x,X]=span(pier,0),[y,Y]=span(pier,1),[a,A]=span(cross,0),[b,B]=span(cross,1);
+ const near=(u,v)=>assert.ok(Math.abs(u-v)<.00001,u+' != '+v);
+ near(x,a);near(Y,b);
+ const ring=[[x,y],[X,y],[X,Y],[A,Y],[A,B],[x,B]],expected=ring.map((q,i)=>[q,ring[(i+1)%ring.length]]);
+ const ids=new Set([49,50,51,52,53,54,55,56,57,58,59,60].map(n=>'wardrobe-working-face-'+n));
+ const surfaces=view.working.surfaces.filter(q=>ids.has(q.entity_id));
+ for(const z of [100,500,1000,1500,2200,2500]){
+  const segments=[];
+  for(const s of surfaces){const hit=[];for(let i=0;i<3;i++){const u=s.pts[i],v=s.pts[(i+1)%3];if((u[2]-z)*(v[2]-z)<0){const t=(z-u[2])/(v[2]-u[2]);hit.push([u[0]+t*(v[0]-u[0]),u[1]+t*(v[1]-u[1])]);}}if(hit.length===2)segments.push(hit);}
+  let total=0;
+  for(const [u,v] of segments){const len=Math.hypot(u[0]-v[0],u[1]-v[1]);total+=len;assert.ok(expected.some(([q,w])=>{const k=Math.abs(q[0]-w[0])<.00001?0:1,j=1-k;return [u,v].every(s=>Math.abs(s[k]-q[k])<.00001&&s[j]>=Math.min(q[j],w[j])-.00001&&s[j]<=Math.max(q[j],w[j])+.00001);}), 'Internal or stray wardrobe shell edge at '+z);}
+  near(total,expected.reduce((n,[u,v])=>n+Math.hypot(u[0]-v[0],u[1]-v[1]),0));
+ }
+ const m=r.rooms.find(q=>q.id===9).measurement;near(m.length_mm,2635);near(m.opening_width_mm,780);near(m.width_mm,1610);
+ assert.equal(r.wardrobe_far_junction_audit.field_verified,false);
+}
+console.log('Wardrobe far junction exterior shell agrees with both plan sections at six heights');
