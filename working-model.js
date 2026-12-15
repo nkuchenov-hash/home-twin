@@ -1740,6 +1740,23 @@ function completeCupboardJunction(db){
  // The plan must include the same front plane and side wall as the renderer.
  const oldFront=Math.min(...wall.rings[0].map(v=>v[1]));
  for(const p of wall.rings[0])if(Math.abs(p[1]-oldFront)<.03||Math.abs(p[1]-front)<.03)p[1]=front;
+ // Both jambs and the cabinet footprint share the closed frame plane.
+ // A handle projection is not a wall/furniture boundary at plan scale.
+ const right=r.walls.find(q=>q.id==='wall-section-13'),pier=face('face-3437240'),rear=face('entry-cupboard-lining-rear');
+ const leftX=Math.min(...lining.triangles.flat().map(p=>p[0])),rightX=Math.min(...face('entry-cupboard-lining-right').triangles.flat().map(p=>p[0]));
+ const rearY=rear.triangles[0][0][1];
+ if(right&&pier){
+  const old=Math.min(...right.rings[0].map(p=>p[1]));
+  for(const p of right.rings[0])if(Math.abs(p[1]-old)<.03)p[1]=front;
+ }
+ fac.plan_rings=[[[leftX,front],[rightX,front],[rightX,rearY],[leftX,rearY],[leftX,front]]];
+ fac.plan_shape_status='derived_from_closed_frame_and_finished_internal_wall_planes';
+ // Place the room name and its area in the aisle, not over a cabinet.
+ const units=[15002,15003].map(id=>r.photo_objects.find(q=>q.id===id)).filter(Boolean);
+ if(units.length===2){
+  const spans=units.map(o=>o.plan_rings[0].map(p=>p[1])).map(v=>[Math.min(...v),Math.max(...v)]).sort((a,b)=>a[0]-b[0]);
+  ward.label_xy_mm=[(ward.geometry.bounds[0]+ward.geometry.bounds[2])/2,(spans[0][1]+spans[1][0])/2+115];
+ }
  const seg=r.segments.find(q=>q.id===3439785);
  if(seg){seg.a=[x,front];seg.b=[x,yBack];seg.length=yBack-front;seg.source_status=outer.source_status;}
  const wf=r.floors.find(q=>q.id===ward.geometry.floor_id),hf=r.floors.find(q=>q.id===hall.geometry.floor_id),lf=r.floors.find(q=>q.id===living.geometry.floor_id);
@@ -2409,6 +2426,15 @@ function architecturalPlan(r){
   const min=j=>Math.min(...ring.map(p=>p[j])),max=j=>Math.max(...ring.map(p=>p[j]));
   const x=min(0),X=max(0),y=min(1),Y=max(1);
   const rec=room.measurement,external=room.geometry.area_type==='external_envelope';
+  // An L-shaped corridor has no meaningful single bounding-box width or length.
+  // Show the owner's measured local cross-section instead.
+  if(room.id===3){
+   const e=rec?.entrance_zone;
+   if(e?.working_transition_x_mm!=null&&Number.isFinite(e.entry_width_mm)){
+    const cut=e.working_transition_x_mm,near=e.working_world_anchor_mm?.[1];
+    if(Number.isFinite(near))return [{id:'corridor-measured-cross-section',room_id:3,a:[cut,near],b:[cut,near+e.entry_width_mm],length_mm:e.entry_width_mm,source_status:'calculated_working',axis:1}];
+   }
+  }
   if(room.id===4||room.id===9){const labels=room.id===4?['Ширина у входа','Ширина у окна','Длина']:['Ширина','Длина'];const known=r.measurements.filter(d=>d.room_id===room.id&&labels.includes(d.label)&&d.a&&d.b);if(known.length===labels.length)return known.map(d=>({...d,axis:Math.abs(d.b[0]-d.a[0])>=Math.abs(d.b[1]-d.a[1])?0:1}));}
   const bounds=external?room.geometry.bounds:[x,y,X,Y], [a,b,c,d]=bounds;
   // Bounding envelopes are not clear wall-to-wall dimensions of L-shaped or sloped rooms.
