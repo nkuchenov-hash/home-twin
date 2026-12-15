@@ -1715,6 +1715,45 @@ function reconcileEntryCupboard(db){
  spec.working_plane_y_mm=target;spec.working_depth_reference='inside face of closed 26 mm working door frame to rear lining; actual frame thickness not measured';
 }
 
+/* Complete the existing cupboard side wall from its own plan section, not
+   from the interior lining. Preserve the owner-confirmed flush front and
+   the measured wardrobe envelope and cupboard depth. */
+function completeCupboardJunction(db){
+ const r=db.records,ward=r.rooms.find(q=>q.id===9),hall=r.rooms.find(q=>q.id===3),living=r.rooms.find(q=>q.id===5),a=r.living_wardrobe_geometry_audit?.entry_cupboard;
+ if(!a||!ward||!hall||!living)return;
+ const face=id=>r.architecture.find(q=>q.id===id),outer=face('face-3439785'),lining=face('entry-cupboard-lining-left'),wall=r.walls.find(q=>q.id==='wall-section-3'),fac=r.photo_objects.find(q=>q.id===13101);
+ if(!outer||!lining||!wall||!fac)return;
+ const pts=outer.triangles.flat(),x=Math.min(...pts.map(p=>p[0])),yBack=Math.max(...pts.map(p=>p[1])),z0=Math.min(...pts.map(p=>p[2])),zTop=Math.max(...lining.triangles.flat().map(p=>p[2])),front=a.working_closed_frame_plane_y_mm;
+ const inner=Math.max(...wall.rings[0].map(p=>p[0]));
+ assert([x,yBack,z0,zTop,front,inner].every(Number.isFinite)&&inner>x&&yBack>front&&zTop>z0,'cupboard junction dimensions');
+ const quad=(p,q,t,u)=>[[p,q,t],[p,t,u]];
+ // Replace rather than layer the exterior face: no coplanar duplicates.
+ outer.triangles=quad([x,front,z0],[x,yBack,z0],[x,yBack,zTop],[x,front,zTop]);
+ outer.source_status='derived_from_existing_cupboard_side_wall_and_ceiling';
+ const id='entry-cupboard-left-front-return';
+ r.architecture=r.architecture.filter(q=>q.id!==id);
+ r.architecture.push({id,kind:'architecture',feature_id:'entry-cupboard-right',source_status:'calculated_from_existing_wall_and_owner_confirmed_flush_front',field_verified:false,color:outer.color,triangles:quad([x,front,z0],[inner,front,z0],[inner,front,zTop],[x,front,zTop])});
+ // The plan must include the same front plane and side wall as the renderer.
+ for(const p of wall.rings[0])if(Math.abs(p[1]-Math.min(...wall.rings[0].map(v=>v[1])))<.03||Math.abs(p[1]-front)<.03)p[1]=front;
+ const seg=r.segments.find(q=>q.id===3439785);
+ if(seg){seg.a=[x,front];seg.b=[x,yBack];seg.length=yBack-front;seg.source_status=outer.source_status;}
+ const wf=r.floors.find(q=>q.id===ward.geometry.floor_id),hf=r.floors.find(q=>q.id===hall.geometry.floor_id),lf=r.floors.find(q=>q.id===living.geometry.floor_id);
+ const audit=r.living_wardrobe_geometry_audit;
+ const surfaceArea=q=>q.triangles.reduce((sum,t)=>sum+Math.abs((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[2][0]-t[0][0])*(t[1][1]-t[0][1]))/2e6,0);
+ const wf3=face('floor-room-9'),wc3=face('ceiling-room-9');
+ if(wf&&wf3&&wc3){
+  const z=wc3.triangles[0][0][2];
+  wc3.triangles=triangulateFace(wf.rings.map(ring=>ring.map(p=>[...p,z])),[0,0,-1]);
+  ward.geometry.clear_floor_area_m2=wf.area;ward.working.clear_floor_area_m2=wf.area;
+  audit.areas_m2.wardrobe_clear=wf.area;
+  audit.area_checks={...audit.area_checks,wardrobe_plan_m2:wf.area,wardrobe_floor_3d_m2:surfaceArea(wf3),wardrobe_ceiling_3d_m2:surfaceArea(wc3),corridor_plan_m2:hf.area,living_plan_m2:lf.area};
+  const gross=ward.measurement.width_mm*ward.measurement.length_mm/1e6;
+  ward.geometry.area_m2=gross;ward.geometry.area_type='external_envelope';
+  audit.area_checks.wardrobe_external_envelope_m2=gross;
+ }
+ a.side_wall_completion={source_status:'derived_existing_plan_and_ceiling_not_field_measured',front_plane_mm:front,outer_x_mm:x,inner_x_mm:inner,top_world_z_mm:zTop,face_ids:[outer.id,id]};
+}
+
 function reconcileEntryFloor(db){
  const r=db.records,room=r.rooms.find(q=>q.id===3),survey=room?.measurement?.upper_entrance_recess;
  if(!survey||!String(survey.geometry_status).startsWith('local_wall_and_floor_contours_reconciled'))return;
@@ -2208,6 +2247,7 @@ function openDatabase(D,db){
  removeUnsupportedWardrobeLining(db);
  ensureCanonicalRoomFloors(db);
  reconcileEntryCupboard(db);
+ completeCupboardJunction(db);
  reconcileEntryFloor(db);
  syncEntryMeasurements(db);
  syncEntryProjections(db);
