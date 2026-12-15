@@ -26,3 +26,5 @@
 - Check the current main SHA before every write; commit database and dependent code/tests together, use compare-and-swap updates and reconcile concurrent changes instead of overwriting them.
 
 - Entrance plan segment lengths and wall elevations must be derived from canonical world-coordinate architectural faces, not the archived SketchUp outline. The threshold is calculated from the owner-observed corner distance and clear span by `entryConstraints`; its measured target and actual wall intersections must remain distinguishable until placement is resolved.
+
+- For the entrance zone, edit the owner survey measurements and tile module only. `syncEntryMeasurements` regenerates the room metadata, finish geometry, threshold and baseboards on every load. Never edit derived copies to make a test pass. The mutation test must prove that revised measurements change the actual rendered geometry while keeping unresolved structural placement visible.

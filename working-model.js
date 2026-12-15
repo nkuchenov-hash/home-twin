@@ -359,6 +359,30 @@ function entryConstraints(db){
  const width=clear+2*baseboard,actual=ys[1]-ys[0];
  return {cut,clear,baseboard,width,actual,residual:actual-width,near:ys[0]+baseboard,far:ys[0]+baseboard+clear,measured_target_wall_points:[[cut,ys[0]],[cut,ys[0]+width]],actual_wall_points:ys.map(y=>[cut,y]),world_anchor_status:e.coordinate_reference.working_anchor_status};
 }
+// One measured entrance survey is authoritative; room, finish and plan values
+// are derived projections, not separately editable measurements.
+function syncEntryMeasurements(db){
+ const r=db.records,e=db.survey.photo_surveys?.find(q=>q.feature_id==='apartment-entrance-zone');
+ if(!e)return;
+ const room=r.rooms.find(q=>q.id===3),z=room?.measurement?.entrance_zone;
+ const f=r.floor_finishes?.find(q=>q.id==='entrance-wood-look-tile'),m=e.owner_measurements_mm;
+ if(!z||!f||!m)return;
+ const c=entryConstraints(db),tiles=e.floor.tile_dimensions_mm;
+ assert(c&&m.floor_transition_from_corner>0&&Array.isArray(tiles)&&tiles.length===2&&tiles.every(v=>Number.isFinite(v)&&v>0),'entrance canonical measurements');
+ assert(e.baseboard?.both_sides_equal_assumption===true,'independent baseboard projections require an explicit dimension chain');
+ Object.assign(e.floor.transition,{distance_along_wall_mm:m.floor_transition_from_corner,width_mm:c.clear,wall_to_wall_mm:c.width,wall_to_wall_status:'calculated_from_clear_span_and_baseboard_projections',working_world_x_mm:c.cut,working_strip_length_mm:c.clear,working_actual_wall_width_mm:c.actual,working_width_residual_mm:c.residual});
+ Object.assign(e.floor,{entry_clear_width_mm:c.width});
+ e.baseboard.projection_mm=c.baseboard;
+ Object.assign(z,{transition_from_right_wall_corner_mm:m.floor_transition_from_corner,entry_width_mm:c.width,clear_between_baseboards_mm:c.clear,baseboard_projection_mm:c.baseboard,tile_dimensions_mm:[...tiles],working_world_anchor_mm:[...e.coordinate_reference.working_world_anchor_mm],working_transition_x_mm:c.cut,working_actual_wall_width_mm:c.actual,working_width_residual_mm:c.residual});
+ Object.assign(f,{actual_dimensions_mm:[...tiles],working_transition_x_mm:c.cut,transition_clear_width_mm:c.clear,transition_baseboard_projection_mm:c.baseboard,transition_wall_width_mm:c.width,transition_width_source:'derived_from_canonical_entrance_survey'});
+ if(f.baseboard)Object.assign(f.baseboard,{projection_mm:c.baseboard,actual_height_mm:e.baseboard.height_mm??null,working_height_mm:e.baseboard.height_mm??f.baseboard.working_height_mm,height_status:e.baseboard.height_mm!=null?'owner_measured':'photo_estimate_not_measured'});
+ if(Number.isFinite(e.floor.joint_mm))f.working_joint_mm=e.floor.joint_mm;
+ e.floor.transition.working_actual_wall_points=c.actual_wall_points;
+ e.floor.transition.working_measured_target_wall_points=c.measured_target_wall_points;
+ // Plan and 3D consume the same canonical finish; unresolved boundary placement
+ // remains a strict geometric residual, never a copied successful value.
+}
+
 function syncEntryProjections(db){
  const r=db.records,a=r.rooms.find(q=>q.id===3)?.measurement?.upper_entrance_recess;
  if(!a?.design_candidate?.anchor)return;
@@ -1491,6 +1515,7 @@ function openDatabase(D,db){
  removeUnsupportedWardrobeLining(db);
  ensureCanonicalRoomFloors(db);
  reconcileEntryFloor(db);
+ syncEntryMeasurements(db);
  syncEntryProjections(db);
  completeBathroomDetails(db);
  reconstructBathroomDoor(db);

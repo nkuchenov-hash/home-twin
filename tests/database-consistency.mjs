@@ -62,6 +62,41 @@ const leftCorner=floor.rings[0].filter(pt=>Math.abs(pt[0]-edgeX)<.01).map(pt=>pt
 assert.ok(leftCorner.length,'Missing left reveal endpoint');
 report('entry-floor-left-reveal',Math.min(...leftCorner)-recessAnchor.world_y_back,a.recess_depth_left_mm,p.linear_tolerance_mm,'mm');
 for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.conflicts||[]){issues.push({id:'room-audit-'+room.id+'-'+JSON.stringify(conflict),residual:Infinity,unit:'mm'})}
+// Mutating only the owner survey must rebuild the real geometry and projections.
+// Use a separate in-memory fixture; never change the owner's measurements here.
+{
+ const fixture=JSON.parse(read('apartment-db.json')),view={};
+ const survey=fixture.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone'),m=survey.owner_measurements_mm;
+ m.floor_transition_from_corner+=25;m.transition_clear_width_between_baseboards-=20;m.baseboard_projection+=2;
+ survey.floor.tile_dimensions_mm=[900,150];survey.floor.joint_mm=4;survey.baseboard.height_mm=70;
+ win.HomeTwinWorking.openDatabase(view,fixture);
+ const fr=fixture.records,fin=fr.floor_finishes.find(q=>q.id==='entrance-wood-look-tile'),zone=fr.rooms.find(q=>q.id===3).measurement.entrance_zone,cc=win.HomeTwinWorking.entryConstraints(fixture);
+ assert.equal(fin.working_transition_x_mm,cc.cut,'Survey update did not move finish boundary');
+ assert.equal(zone.working_transition_x_mm,cc.cut,'Survey update did not move drawing boundary');
+ assert.equal(fin.transition_wall_width_mm,m.transition_clear_width_between_baseboards+2*m.baseboard_projection);
+ assert.equal(zone.entry_width_mm,fin.transition_wall_width_mm);
+ assert.equal(fin.transition_clear_width_mm,m.transition_clear_width_between_baseboards);
+ assert.equal(fin.baseboard.projection_mm,m.baseboard_projection);
+ assert.equal(fin.baseboard.working_height_mm,70);
+ assert.equal(fin.actual_dimensions_mm.join(','),'900,150');
+ assert.equal(fin.working_joint_mm,4);
+ const tile=win.HomeTwinWorking.entryTileModule(fin);
+ assert.equal(tile.pitchX,154);assert.equal(tile.pitchY,904);
+ const mesh=fr.architecture.find(q=>q.id==='entrance-tile-floor-threshold');
+ const vertices=mesh.triangles.flat(),ys=vertices.map(q=>q[1]),xs=vertices.map(q=>q[0]);
+ assert.ok(Math.abs(Math.min(...xs)-cc.cut)<.01,'3D threshold not moved');
+ assert.ok(Math.abs(Math.max(...ys)-Math.min(...ys)-cc.clear)<.01,'3D threshold not resized');
+ const base=fr.architecture.find(q=>q.id==='entrance-photo-baseboards');
+ assert.ok(base.runs.every(q=>q.projection_mm===m.baseboard_projection),'3D baseboard not resized');
+ assert.equal(base.working_height_mm,70);
+ assert.ok(Math.abs(Math.max(...base.triangles.flat().map(p=>p[2]))-Math.min(...base.triangles.flat().map(p=>p[2]))-70)<.01,'3D baseboard height not rebuilt');
+ assert.equal(view.engineering.floors,fr.floors,'Plan is not using the same updated database');
+ assert.ok(Math.abs(cc.residual)>fixture.meta.consistency_policy.linear_tolerance_mm,'Finish update hid the existing wall discrepancy');
+ const snap=JSON.stringify({fin,zone,mesh,base,transition:survey.floor.transition});
+ win.HomeTwinWorking.openDatabase({},fixture);
+ assert.equal(JSON.stringify({fin,zone,mesh:fr.architecture.find(q=>q.id==='entrance-tile-floor-threshold'),base:fr.architecture.find(q=>q.id==='entrance-photo-baseboards'),transition:survey.floor.transition}),snap,'Entrance rebuild not idempotent');
+}
+
 const known=new Map(p.known_conflicts.map(q=>[q.id,q]));for(const q of issues){console.log('OPEN',JSON.stringify(q));const k=known.get(q.id);assert.ok(k,'New contradiction: '+q.id);assert.ok(q.unit==='mm'&&q.residual<=k.maximum_residual_mm+0.001,'Worsened contradiction: '+q.id)}
 for(const k of known.keys())assert.ok(issues.some(q=>q.id===k),'Resolved exception must be removed: '+k);
 // Known conflicts are diagnostics, never a successful release check.
