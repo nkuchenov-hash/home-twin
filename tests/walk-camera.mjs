@@ -57,3 +57,6 @@ assert.equal(split.leafTriangles,leaf.length/3);assert.equal(split.frameTriangle
 assert.equal(splitDoorMesh([{...descriptor,b:{id:63,n:frame.length},raw:raw.slice(leaf.length*16)}],bathDoor),null,'No guessed door leaf when only the frame is available');
 
 console.log('Bathroom door leaf/frame separation verified on synthetic archive buffer');
+
+// Actual canonical bedroom leaf is closed at rest, while its photo-inferred swing is explicitly marked.
+const bedroomDb=JSON.parse(fs.readFileSync(new URL('../apartment-db.json',import.meta.url),'utf8')),bedroomWindow={};new Function('window',fs.readFileSync(new URL('../working-model.js',import.meta.url),'utf8'))(bedroomWindow);bedroomWindow.HomeTwinWorking.openDatabase({},bedroomDb);const bedroom=doorsFromRecords(bedroomDb.records).find(d=>d.id==='bedroom-entry');assert.ok(bedroom);assert.equal(bedroom.angle,0);assert.equal(bedroom.baseAngle,0);assert.ok(Math.hypot(...doorEnd(bedroom).map((v,i)=>v-bedroom.closed[i]))<.01);bedroom.angle=bedroom.delta;assert.ok(Math.hypot(...doorEnd(bedroom).map((v,i)=>v-bedroom.opened[i]))<.01);assert.equal(surfaceGroup({entity_id:'bedroom-entry-detail-leaf-upper-glazing',kind:'glass'}),'door:bedroom-entry');

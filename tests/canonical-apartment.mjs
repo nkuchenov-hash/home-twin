@@ -886,3 +886,8 @@ const shell=read('index.html');
 assert.match(shell,/<script src="office-update-loader\.js\?v=[^"]+"><\/script>/,'Published shell must load the versioned shared-drawing module');
 assert.ok(!shell.includes('office-sheet.js')&&!shell.includes('office-workspace.js'),'Published shell embeds an alternate office drawing');
 console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixtures, 3D and idempotent reload');
+
+// Photo-derived bedroom door must occupy the original opening and remain single, with two glazing sections.
+{
+ const bdb=JSON.parse(readFileSync(new URL('../apartment-db.json',import.meta.url),'utf8')),w={};new Function('window',readFileSync(new URL('../working-model.js',import.meta.url),'utf8'))(w);const view={};w.HomeTwinWorking.openDatabase(view,bdb);const rr=bdb.records,bed=rr.rooms.find(q=>q.id===1),door=bed.geometry.openings.find(q=>q.id==='bedroom-entry');assert.ok(door&&door.actual_leaf_dimensions_mm===null);assert.equal(door.working_glazing_count,2);assert.equal(rr.plan_features.filter(q=>q.kind==='door_swing'&&q.entity_id==='bedroom-entry').length,1);const glass=rr.architecture.filter(q=>q.id.startsWith('bedroom-entry-detail-leaf-')&&q.kind==='glass');assert.equal(glass.length,2);assert.ok(door.element_ids.every(id=>view.working.surfaces.some(s=>s.entity_id===id)));const before=JSON.stringify(rr.architecture.filter(q=>q.id.startsWith('bedroom-entry-detail-')));w.HomeTwinWorking.openDatabase({},bdb);assert.equal(JSON.stringify(rr.architecture.filter(q=>q.id.startsWith('bedroom-entry-detail-'))),before,'Bedroom regeneration must be idempotent');
+}

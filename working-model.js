@@ -341,6 +341,7 @@ function makeDatabase(geom,survey){
  completeBathroomDetails(db);
  reconstructBathroomDoor(db);
  reconstructLivingDoor(db);
+ reconstructBedroomDoor(db);
  completeSharedWoodFloor(db);
  completeEntryBaseboards(db);
  inventoryApartment(db);
@@ -1560,6 +1561,57 @@ function reconstructLivingDoor(db){
  const frameIds=r.architecture.filter(a=>/^living-entry-detail-(jamb-|head$)/.test(a.id));for(const a of frameIds){a.color=[...p.samples.stile.rgb,255];a.source_status='photo_finish_archive_frame_geometry_not_measured';}
  d.element_ids=[...frameIds.map(a=>a.id),...ids];
  d.working_glazing_width_mm=B-G;d.working_glazing_count=2;
+}
+// Bedroom door: original private photo provides materials and proportions; source CAD faces provide the opening.
+function reconstructBedroomDoor(db){
+ const r=db.records,room=r.rooms.find(x=>x.id===1),p=db.survey.photo_surveys.find(x=>x.room_id===1)?.door_photo_profile;if(!room||!p)return;
+ const ref=p.geometry_refs,pts=id=>r.architecture.find(q=>q.id===id)?.triangles.flat()||[],L=pts(ref.left_jamb),R=pts(ref.right_jamb),T=pts(ref.head),F=pts(ref.threshold);
+ assert([L,R,T,F].every(a=>a.length),'Bedroom door source opening absent');
+ const left=L[0][0],right=R[0][0],near=Math.min(...L.map(v=>v[1])),far=Math.max(...R.map(v=>v[1])),floor=F[0][2],top=T[0][2],m=p.working_dimensions_mm,k=p.proportions,t=m.leaf_thickness,j=m.jamb_width,trim=m.trim_width;
+ assert(right-left>600&&top-floor>1800&&far>near,'Bedroom opening source geometry');
+ const hinge=[right-j-m.side_clearance,near],free=[left+j+m.side_clearance,near],W=hinge[0]-free[0],Z=floor+m.clearance_bottom,H=top-j-m.clearance_top-Z,pre='bedroom-entry-detail-',swingEnd=[hinge[0],hinge[1]-W];
+ r.architecture=r.architecture.filter(a=>!a.id.startsWith(pre));
+ const ids=[],put=(id,kind,color,triangles)=>{const key=pre+id;ids.push(key);r.architecture.push({id:key,room_id:1,parent_opening_id:'bedroom-entry',kind,color,triangles,source_status:'photo_proportions_archive_opening_not_measured',source_refs:[p.source_file,p.source_drive_id,...Object.values(ref)],field_verified:false,render_only:true});};
+ const quad=(a,b,c,d)=>[[a,b,c],[a,c,d]];
+ function box(id,x0,x1,y0,y1,z0,z1,material,kind='door',local=false){
+  assert(x1>x0&&y1>y0&&z1>z0,'Bedroom door nonpositive part '+id);
+  const xyz=(x,y,z)=>local?[hinge[0]-x,hinge[1]+y,Z+z]:[x,y,z],q=[[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1],[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]].map(a=>xyz(...a));
+  const color=Array.isArray(material)?material:[...p.samples[material].rgb,255],edges=[[0,4,5,1],[3,2,6,7],[0,3,7,4],[1,5,6,2]].flatMap(v=>quad(...v.map(i=>q[i])));
+  if(Array.isArray(material)){put(id,kind,color,[...edges,...quad(q[0],q[1],q[2],q[3]),...quad(q[4],q[7],q[6],q[5])]);return;}
+  put(id+'-edges',kind,color,edges);const sample=p.samples[material],[nx,ny]=p.grid_size,buckets=new Map();
+  assert(sample.grid.length===nx*ny,'Bedroom texture sample length');
+  for(const y of [y0,y1])for(let i=0;i<nx;i++)for(let v=0;v<ny;v++){
+   const a=x0+(x1-x0)*i/nx,b=x0+(x1-x0)*(i+1)/nx,c=z0+(z1-z0)*v/ny,d=z0+(z1-z0)*(v+1)/ny;
+   const shade=(parseInt(sample.grid[(ny-1-v)*nx+i],16)-7)*1.3;
+   if(!buckets.has(shade))buckets.set(shade,[]);buckets.get(shade).push(...quad(xyz(a,y,c),xyz(b,y,c),xyz(b,y,d),xyz(a,y,d)));
+  }
+  let n=0;for(const [shade,ts] of buckets)put(id+'-texture-'+n++,kind,[...sample.rgb.map(v=>Math.max(0,Math.min(255,Math.round(v+shade)))),255],ts);
+ }
+ const A=k.hinge_stile*W,B=(1-k.handle_stile)*W,G=B-k.glazing_width*W,C=G-k.glazing_stile*W,lo=k.bottom_rail*H,hi=(1-k.top_rail)*H,M=k.middle_bottom*H,N=k.middle_top*H;
+ const leaf=(id,x0,x1,z0,z1,material='panel',y0=0,y1=t,kind='door')=>box('leaf-'+id,x0,x1,y0,y1,z0,z1,material,kind,true);
+ leaf('hinge-stile',0,A,0,H,'stile');leaf('handle-stile',B,W,0,H,'stile');leaf('bottom-rail',A,B,0,lo);leaf('middle-rail',A,B,M,N);leaf('top-rail',A,B,hi,H);
+ for(const [name,z0,z1,count] of [['lower',lo,M,p.observations.lower_panel_count],['upper',N,hi,p.observations.upper_panel_count]]){
+  leaf(name+'-glass-stile',C,G,z0,z1,'stile');
+  for(let i=0;i<count;i++){const a=z0+(z1-z0)*i/count,b=z0+(z1-z0)*(i+1)/count;leaf(name+'-panel-'+i,A,C,a+(i?1:0),b-(i<count-1?1:0),'panel',2,t-2);if(i<count-1)leaf(name+'-joint-'+i,A,C,b-1,b+1,[63,55,49,255],4,t-4);}
+  leaf(name+'-glazing',G,B,z0,z1,[107,104,101,178],t/2-2,t/2+2,'glass');
+ }
+ const stripZ=(M+N)/2,handleZ=Math.min(H-80,m.handle_height),hx=W-45,metal=[146,140,132,255],dark=[40,37,35,255];
+ for(const side of [-1,1]){
+  const y=side<0?0:t,range=(a,b)=>[Math.min(a,b),Math.max(a,b)],label=side<0?'room':'hall';
+  leaf(label+'-strip',A+6,B-5,stripZ-2,stripZ+2,metal,...range(y,y+side*2));
+  leaf(label+'-handle-plate',hx-22,hx+22,handleZ-24,handleZ+24,metal,...range(y,y+side*5));
+  leaf(label+'-handle-post',hx-7,hx+7,handleZ-7,handleZ+7,metal,...range(y,y+side*m.handle_projection));
+  leaf(label+'-handle-lever',hx-105,hx+7,handleZ-7,handleZ+7,dark,...range(y+side*(m.handle_projection-11),y+side*m.handle_projection));
+ }
+ for(const zz of [H*.16,H*.84])leaf('hinge-'+Math.round(zz),0,7,zz-30,zz+30,metal,-4,4);
+ box('jamb-left',left,left+j,near,far,floor,top,'stile','frame');box('jamb-right',right-j,right,near,far,floor,top,'stile','frame');box('jamb-head',left+j,right-j,near,far,top-j,top,'stile','frame');
+ for(const [side,y0,y1] of [['room',near-m.trim_projection,near],['hall',far,far+m.trim_projection]]){
+  box('trim-'+side+'-left',left-trim,left+j,y0,y1,floor,top+trim,'trim','trim');box('trim-'+side+'-right',right-j,right+trim,y0,y1,floor,top+trim,'trim','trim');box('trim-'+side+'-head',left+j,right-j,y0,y1,top-j,top+trim,'trim','trim');
+ }
+ const detail={id:'bedroom-entry',kind:'door',source_status:'photo_reviewed_archive_opening',working_opening_bounds_mm:[left,near,floor,right,far,top],working_leaf_dimensions_mm:[W,t,H],actual_leaf_dimensions_mm:null,hinge_side_from_bedroom:'right',actual_opening_direction:null,working_opening_direction:'inward_photo_inferred',working_glazing_count:2,working_rendered_state:'closed',element_ids:ids,field_verified:false};
+ room.geometry.openings=[...(room.geometry.openings||[]).filter(q=>q.id!=='bedroom-entry'),detail];
+ r.plan_features=r.plan_features.filter(q=>q.entity_id!=='bedroom-entry');
+ r.plan_features.push({kind:'door_leaf',entity_id:'bedroom-entry',room_id:1,points:[[hinge[0],near],[free[0],near],[free[0],near+t],[hinge[0],near+t]],status:'archive_opening_photo_estimated_leaf'},{kind:'door_swing',entity_id:'bedroom-entry',room_id:1,points:[hinge,free,swingEnd],radius_mm:W,sweep:1,status:'photo_inferred_direction_schematic_angle',rendered_state:'closed'});
 }
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
