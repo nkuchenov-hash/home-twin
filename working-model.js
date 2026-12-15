@@ -3443,7 +3443,7 @@ function sewnBackCushionVertices(q,color){
   const a=vertex(i/N,j/M,side),b=vertex((i+1)/N,j/M,side),c=vertex((i+1)/N,(j+1)/M,side),e=vertex(i/N,(j+1)/M,side);emit(a,b,c);emit(a,c,e);
  }
  const path=[];for(let i=0;i<N;i++)path.push([i/N,0]);for(let i=0;i<M;i++)path.push([1,i/M]);for(let i=0;i<N;i++)path.push([1-i/N,1]);for(let i=0;i<M;i++)path.push([0,1-i/M]);
- const seamR=m.edge_seams?.[0]?.radius_mm||2.6,seamColor=color.map((v,i)=>i===3?v:Math.round(v*.78));
+ const seamR=m.edge_seams?.[0]?.radius_mm||2.6,seamTone=m.edge_seams?.[0]?.tone??.78,seamColor=color.map((v,i)=>i===3?v:Math.round(v*seamTone));
  const centers=path.map(([u,v])=>{const a=point(u,v,-1),b=point(u,v,1);return a.map((t,i)=>(t+b[i])/2)});
  const rings=centers.map((p,i)=>{const a=centers[(i+centers.length-1)%centers.length],b=centers[(i+1)%centers.length],t=unit(sub(b,a)),S=unit(cross(t,[1,0,0])),R=unit(cross(S,t));return Array.from({length:10},(_,k)=>{const a=k*Math.PI/5,n=unit(R.map((v,j)=>v*Math.cos(a)+S[j]*Math.sin(a)));return [...p.map((v,j)=>Math.max(q[j],Math.min(q[j]+q[j+3],v+seamR*n[j]))),...n,seamColor]})});
  for(let i=0;i<path.length;i++){
@@ -3455,6 +3455,9 @@ function sewnBackCushionVertices(q,color){
 }
 function smoothUpholsteryVertices(q,color){
  if(q[7]?.sewn_back_cushion)return sewnBackCushionVertices(q,color);
+ // For rectangular panels, reserve space inside the measured envelope for actual raised piping.
+ const envelope=q.slice(0,6),edgeAllowance=q[7]?.raised_edge_seams_mm||0;
+ if(edgeAllowance){q=q.slice();for(const axis of new Set((q[7].edge_seams||[]).map(s=>s.axis))){q[axis]+=edgeAllowance;q[axis+3]-=2*edgeAllowance;}}
  const h=q.slice(3,6).map(v=>v/2),c=q.slice(0,3).map((v,i)=>v+h[i]),meta=q[7]||{};
  const r=Math.max(.1,Math.min(meta.radius_mm||25,...h.map(v=>v*.96))),radii=h.map((v,i)=>Math.max(.1,Math.min(v*.96,meta.radius_xyz_mm?.[i]??r))),core=h.map((v,i)=>v-radii[i]);
  const samples=h.map((v,i)=>{const r=radii[i];return [-v,-v+r*.2,-v+r*.4,-v+r*.6,-v+r*.8,-v+r,...((meta.pillow_softness||meta.backrest_front_profile||meta.arm_panel_side||meta.seat_wrinkle_mm||meta.decorative_softness||meta.cloth_fold)?Array.from({length:meta.seat_wrinkle_mm?39:19},(_,i)=>-v+r+(2*v-2*r)*(i+1)/(meta.seat_wrinkle_mm?40:20)):[]),v-r,v-r*.8,v-r*.6,v-r*.4,v-r*.2,v]});
@@ -3546,7 +3549,7 @@ function smoothUpholsteryVertices(q,color){
    const surface=norm(p.slice(3,6)),side=norm(cross(t,surface)),normal=norm(cross(side,t));
    return Array.from({length:N},(_,k)=>{
     const a=2*Math.PI*k/N,n=norm(normal.map((x,j)=>x*Math.cos(a)+side[j]*Math.sin(a)));
-    const pt=p.slice(0,3).map((x,j)=>clamp(x-radius*.18*surface[j]+radius*n[j],q[j],q[j]+q[j+3]));
+    const pt=p.slice(0,3).map((x,j)=>clamp(x+(edgeAllowance?radius*.22:-radius*.18)*surface[j]+radius*n[j],envelope[j],envelope[j]+envelope[j+3]));
     return [...pt,...n,tint];
    });
   });
