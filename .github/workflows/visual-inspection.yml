@@ -19,6 +19,7 @@ jobs:
       - run: npm install --no-save playwright@1.51.1 pngjs@7.0.0
       - run: npx playwright install --with-deps chromium
       - run: node tests/visual-reference.test.mjs
+      - run: node tests/canonical-apartment.mjs
       - name: Diagnostic only (not release acceptance)
         run: node tests/visual-inspection.mjs
       - uses: actions/upload-artifact@v4
