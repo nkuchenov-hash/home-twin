@@ -48,8 +48,8 @@ const e=db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone'
 const c=win.HomeTwinWorking.entryConstraints(db),expected=c.width;
 report('entry-cut-position',f.working_transition_x_mm,c.cut,p.linear_tolerance_mm,'mm');
 report('entry-survey-cut-position',e.floor.transition.working_world_x_mm,c.cut,p.linear_tolerance_mm,'mm');
-for(const [id,width] of [['34',room.measurement.upper_entrance_recess.width_mm],['75',room.measurement.upper_entrance_recess.width_mm],['37',room.measurement.upper_entrance_recess.recess_depth_right_mm]])report('entry-elevation-'+id,r.elevations.find(q=>q.id===id).geometry.width,width,p.linear_tolerance_mm,'mm');
-for(const [id,width] of [[3435117,room.measurement.upper_entrance_recess.width_mm],[3435178,room.measurement.upper_entrance_recess.recess_depth_right_mm]])report('entry-plan-segment-'+id,r.segments.find(q=>q.id===id).length,width,p.linear_tolerance_mm,'mm');
+for(const [id,width] of [['34',room.measurement.upper_entrance_recess.width_mm],['75',room.measurement.upper_entrance_recess.width_mm],...(room.measurement.upper_entrance_recess.recess_depth_right_mm===0?[]:[['37',room.measurement.upper_entrance_recess.recess_depth_right_mm]])])report('entry-elevation-'+id,r.elevations.find(q=>q.id===id).geometry.width,width,p.linear_tolerance_mm,'mm');
+for(const [id,width] of [[3435117,room.measurement.upper_entrance_recess.width_mm],...(room.measurement.upper_entrance_recess.recess_depth_right_mm===0?[]:[[3435178,room.measurement.upper_entrance_recess.recess_depth_right_mm]])])report('entry-plan-segment-'+id,r.segments.find(q=>q.id===id).length,width,p.linear_tolerance_mm,'mm');
 report('entry-survey-wall-width',e.floor.entry_clear_width_mm,expected,p.linear_tolerance_mm,'mm');
 report('entry-finish-wall-width',f.transition_wall_width_mm,expected,p.linear_tolerance_mm,'mm');
 report('entry-room-wall-width',room.measurement.entrance_zone.entry_width_mm,expected,p.linear_tolerance_mm,'mm');
@@ -76,7 +76,14 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
  }
 
 const a=room.measurement.upper_entrance_recess;
-report('entry-recess-width',a.design_candidate.anchor.world_x_left-Math.min(...floor.rings[0].filter(q=>Math.abs(q[1]-a.design_candidate.anchor.world_y_back)<.01).map(q=>q[0])),a.width_mm,p.linear_tolerance_mm,'mm');
+if(a.recess_depth_right_mm===0){
+ const y=a.design_candidate.anchor.world_y_back,x=a.design_candidate.anchor.world_x_left-a.width_mm;
+ const flat=r.architecture.filter(f=>['face-3435117','face-3435161'].includes(f.id)).flatMap(f=>f.triangles.flat());
+ assert.ok(flat.length>0&&flat.every(p=>Math.abs(p[1]-y)<.01),'Adjacent entrance wall is not one plane');
+ assert.ok(!r.architecture.some(f=>f.id==='face-3435178')&&!r.segments.some(f=>f.id===3435178)&&!r.elevations.some(f=>f.id==='37'),'Fictitious right return remains');
+ assert.ok(floor.rings[0].filter(p=>Math.abs(p[0]-x)<.02).every(p=>Math.abs(p[1]-y)<.02),'Floor plan retains a step');
+ report('entry-furniture-span',r.segments.find(q=>q.id===3435117).length,a.width_mm,p.linear_tolerance_mm,'mm');
+}else{report('entry-recess-width',a.design_candidate.anchor.world_x_left-Math.min(...floor.rings[0].filter(q=>Math.abs(q[1]-a.design_candidate.anchor.world_y_back)<.01).map(q=>q[0])),a.width_mm,p.linear_tolerance_mm,'mm');}
 // Both measured reveals are constraints on actual floor-contour junctions.
 const recessAnchor=a.design_candidate.anchor,edgeX=recessAnchor.world_x_left;
 const leftCorner=floor.rings[0].filter(pt=>Math.abs(pt[0]-edgeX)<.01).map(pt=>pt[1]).filter(y=>y>recessAnchor.world_y_back+.01);
