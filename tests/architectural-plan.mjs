@@ -299,3 +299,26 @@ console.log('Exact all-room wall-floor intersections, surveyed office clearance 
   assert.equal(r.door_casing_fit_audit.length,24);
  }
  console.log('Independent door casing/wall collision, entrance frame connectivity and rigid leaf rotation passed');
+
+
+// Living room: independent owner measurement and physical near-wall junction.
+{
+ const wall=p.wall_sections.find(q=>q.id==='wall-living-right-near');
+ const mesh=view.working.surfaces.filter(q=>q.entity_id===wall.id).flatMap(q=>q.pts);
+ const start=points=>Math.min(...points.map(q=>q[1])),end=points=>Math.max(...points.map(q=>q[1]));
+ assert.ok(mesh.length&&Math.abs(start(mesh)-start(wall.rings.flat()))<.001);
+ const back=r.walls.find(q=>q.id==='wall-section-14').rings.flat();
+ const side=r.walls.find(q=>q.id==='wall-section-13').rings.flat();
+ assert.ok(start(wall.rings.flat())<=end(back)+.001&&start(wall.rings.flat())<=end(side)+.001,'Open junction at cupboard shared wall');
+ const e=r.elevations.find(q=>q.id===wall.id);
+ assert.ok(Math.abs(e.geometry.width-(end(mesh)-start(mesh)))<.001,'Stale living wall elevation');
+ const obs=db.survey.living_main_zone_depth,d=r.measurements.find(q=>q.id===-9609),a=r.living_measured_depth_audit;
+ assert.equal(obs.value_mm,3657);
+ assert.equal(d.observed_mm,obs.value_mm);
+ const actual=p.room_dimensions.find(q=>q.room_id===5&&q.axis===1);
+ assert.ok(Math.abs(d.calculated_mm-actual.length_mm)<.001);
+ assert.ok(Math.abs(a.residual_mm-(actual.length_mm-obs.value_mm))<.001);
+ assert.equal(a.status,Math.abs(a.residual_mm)<.5?'agrees':'unresolved_constraint_conflict');
+ assert.ok(Math.abs(a.required_reference_corner_y_mm+r.rooms.find(q=>q.id===9).measurement.length_mm+obs.value_mm-a.window_wall_y_mm)<.001);
+}
+console.log('Living owner depth is independent of derived geometry; cupboard wall section and elevation agree');
