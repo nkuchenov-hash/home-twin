@@ -110,7 +110,23 @@ try{
  report.interfaceOpened=true;
 
  stage='inspect production scene';
- const canvas=frame.locator('canvas').first();await canvas.waitFor({state:'visible'});
+ const canvas=frame.locator('canvas.ht3-canvas');await canvas.waitFor({state:'visible'});
+ const reference=path.join(root,'inspection-references','manifest.json');
+ if(!fs.existsSync(reference)){
+  // Uncalibrated coverage uses a smaller viewport on the software renderer.
+  // Reference comparisons retain the full viewport and its calibrated crops.
+  const dimensions=await canvas.evaluate(element=>{
+   const original=[element.clientWidth,element.clientHeight];
+   const scale=Math.min(1,640/original[0],480/original[1]);
+   if(scale<1){
+    element.style.setProperty('width',Math.round(original[0]*scale)+'px','important');
+    element.style.setProperty('height',Math.round(original[1]*scale)+'px','important');
+   }
+   return {original,actual:[element.clientWidth,element.clientHeight]};
+  });
+  assert.ok(dimensions.actual.every(n=>n>0),'Empty WebGL coverage viewport');
+  record('coverage-viewport',dimensions);
+ }
  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
  function saveCapture(name,capture){assert.ok(capture.png.startsWith('data:image/png;base64,'),'Expected real GPU PNG');fs.writeFileSync(path.join(out,name),Buffer.from(capture.png.split(',')[1],'base64'));return {width:capture.width,height:capture.height,pose:capture.pose};}
  // Capture the office sofa before the exhaustive all-room inspection.
@@ -168,10 +184,12 @@ try{
   assert.equal(String(result.selected),String(room.id));assert.equal(result.state.glError,0);assert.ok(result.state.batches>0);
   const primary=saveCapture('room-'+room.id+'.png',result.capture),views=[];
   for(const [i,pose] of room.views.entries()){const v=await frame.evaluate(p=>{const a=window.homeTwinInspection;const s=a.camera(p);if(s.glError)throw Error('WebGL camera error');return a.capture({reuseRenderedFrame:true});},pose);views.push(saveCapture('room-'+room.id+'-view-'+i+'.png',v));}
+  for(const [index,view] of views.entries())assert.ok(view.width>0&&view.height>0,'Missing room '+room.id+' view '+index);
+  record('room-'+room.id,{state:result.state,selected:result.selected,primary,views});
   await frame.evaluate(id=>window.homeTwinInspection.overview(id),room.id);
   await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   await canvas.screenshot({timeout:30000,path:path.join(out,'room-'+room.id+'-overview.png')});
-  record('room-'+room.id,{state:result.state,selected:result.selected,primary,views});
+  record('room-'+room.id+'-overview',{captured:true});
  }
  const bath=roomList.find(x=>Number(x.id)===2);assert.ok(bath);
  const atlas=await frame.evaluate(id=>{const a=window.homeTwinInspection;a.overview(id);return a.materials();},bath.id);
@@ -207,7 +225,6 @@ try{
  assert.deepEqual(report.errors,[]);
  report.geometryGate='passed';
  // An automatic geometry pass is not approval of uncalibrated photo appearance.
- const reference=path.join(root,'inspection-references','manifest.json');
  if(!fs.existsSync(reference)){report.photoMatch='not-verified';report.referenceBaseline='not-verified';console.log('PHOTO_DIAGNOSTIC: no approved calibrated references; photo fidelity unverified');}else{
  const manifest=JSON.parse(fs.readFileSync(reference,'utf8'));
  assert.ok(Array.isArray(manifest.views)&&manifest.views.length,'No approved reference views');
