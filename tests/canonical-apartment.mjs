@@ -519,6 +519,11 @@ assert.ok(liveLoader.includes('t:transparent,canonical:true'),'3D loader does no
 assert.ok(liveLoader.includes("part.kind==='service_hatch'"),'Shared elevation must visibly mark service hatch');
 
 assert.ok(audit.checked_object_ids.includes(1),'Historic bath mesh missing');
+const tub=r.objects.find(q=>q.id===1),tubSurfaces=r.architecture.filter(q=>q.id.startsWith('bathroom-tub-photo-'));
+assert.equal(tubSurfaces.length,4,'Tub, drain rim, drain opening and overflow must exist');assert.ok(geometry.skipObjects.has(1),'Old tub must not render together with new bowl');
+assert.ok(tubSurfaces.every(q=>q.field_verified===false&&q.source_object_id===1));assert.ok(tubSurfaces.flatMap(q=>q.triangles.flat()).every(p=>p.every((v,i)=>v>=tub.min[i]-.001&&v<=tub.max[i]+.001)),'Tub mesh outside archive envelope');
+assert.ok(tubSurfaces[0].triangles.length>1000,'Tub bowl must be rounded and hollow');
+assert.ok(read('office-update-loader.js').includes("id:walkGroup==='bathroom-tub'?1:0"),'New tub must remain individually addressable');
 for(const id of [1015,1016,1017,1018])assert.ok(audit.checked_object_ids.includes(id),'Bathroom fixture missing '+id);
 assert.equal(audit.collision_candidates.length,0,'Fixture volume collisions');
 assert.equal(audit.outside_footprint_candidates.length,0,'Fixture outside bathroom footprint');

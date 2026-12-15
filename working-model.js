@@ -339,6 +339,7 @@ function makeDatabase(geom,survey){
  alignBathroomFixtures(db);
  ensureCanonicalRoomFloors(db);
  completeBathroomDetails(db);
+ reconstructBathroomTub(db);
  reconstructBathroomDoor(db);
  reconstructLivingDoor(db);
  reconstructBedroomDoor(db);
@@ -1817,6 +1818,36 @@ function instantiateSharedInteriorDoors(db){
  for(const a of r.architecture)if(a.id.startsWith('bedroom-entry-detail-'))a.material_id=profile.id;
  r.interior_door_template={...profile,instances:[{id:'bedroom-entry',room:1},...targets.map(d=>({id:d.id,room:d.room}))],pending_rooms:[6,7].filter(id=>!targets.some(d=>d.room===id)),scope:'interior room doors only; entrance excluded'};
 }
+// Photo 02/06/08: white enamel bathtub with rounded bowl, drain and overflow.
+ // Use the archived envelope, not invented surveyed dimensions. Keep source object 1 for plans and inventory.
+ function reconstructBathroomTub(db){
+  const r=db.records,o=r.objects.find(q=>q.id===1);
+  if(!o?.min||!o?.max)return;
+  const [x,y,z]=o.min,[X,Y,Z]=o.max,W=X-x,D=Y-y,H=Z-z;
+  if(!(W>600&&D>400&&H>250))return;
+  const prefix='bathroom-tub-photo-',N=80,triangles=[];
+  const point=(a,rx,ry,zz,power=2.8,cx=(x+X)/2,cy=(y+Y)/2)=>[cx+rx*Math.sign(Math.cos(a))*Math.pow(Math.abs(Math.cos(a)),2/power),cy+ry*Math.sign(Math.sin(a))*Math.pow(Math.abs(Math.sin(a)),2/power),zz];
+  const ring=(rx,ry,zz,power,cx,cy)=>Array.from({length:N},(_,i)=>point(i*2*Math.PI/N,rx,ry,zz,power,cx,cy));
+  const join=(A,B,arr=triangles)=>{for(let i=0;i<N;i++){const j=(i+1)%N;arr.push([A[i],A[j],B[j]],[A[i],B[j],B[i]]);}};
+  const cap=(A,center,arr)=>{for(let i=0;i<N;i++)arr.push([center,A[i],A[(i+1)%N]]);};
+  const center=(x+X)/2,cy=(y+Y)/2;
+  const outerBottom=ring(W*.43,D*.42,z+H*.08,6),outerShoulder=ring(W*.495,D*.49,Z-36,9),outerLip=ring(W*.5,D*.5,Z-7,10),lipTop=ring(W*.492,D*.49,Z,10);
+  const lipInner=ring(W*.449,D*.397,Z,3.8),roundInner=ring(W*.438,D*.383,Z-13,3.4),upperBowl=ring(W*.42,D*.36,Z-H*.15,3.1),midBowl=ring(W*.376,D*.31,Z-H*.38,2.9),lowerBowl=ring(W*.328,D*.252,Z-H*.68,2.8),bottom=ring(W*.30,D*.222,Z-H*.77,2.8);
+  const rings=[outerBottom,outerShoulder,outerLip,lipTop,lipInner,roundInner,upperBowl,midBowl,lowerBowl,bottom];
+  for(let i=0;i<rings.length-1;i++)join(rings[i],rings[i+1]);
+  cap(bottom,[center,cy,Z-H*.77],triangles);
+  cap(outerBottom,[center,cy,z+H*.08],triangles);
+  const shared={room_id:2,kind:'fixture',source_status:'photo_estimate_archive_envelope_not_measured',field_verified:false,render_only:true,source_refs:o.persistent_bathroom_photo_refs||[],source_object_id:1};
+  r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix));
+  r.architecture.push({id:prefix+'enamel',...shared,color:[240,238,230,255],triangles});
+  const drainX=x+W*.28,bottomZ=Z-H*.77+1,drainOuter=ring(24,24,bottomZ,2,drainX,cy),drainInner=ring(16,16,bottomZ+1,2,drainX,cy),drain=[],dark=[];
+  join(drainOuter,drainInner,drain);cap(drainInner,[drainX,cy,bottomZ+1],dark);
+  r.architecture.push({id:prefix+'drain-rim',...shared,color:[163,157,145,255],triangles:drain},{id:prefix+'drain-opening',...shared,color:[65,61,55,255],triangles:dark});
+  const zz=Z-H*.20,xx=x+W*.087,overflow=[],disc=Array.from({length:N},(_,i)=>{const a=i*2*Math.PI/N;return [xx+Math.cos(a)*2,cy+25*Math.cos(a),zz+25*Math.sin(a)]});
+  cap(disc,[xx,cy,zz],overflow);
+  r.architecture.push({id:prefix+'overflow',...shared,color:[163,157,145,255],triangles:overflow});
+  db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,1])];
+ }
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
