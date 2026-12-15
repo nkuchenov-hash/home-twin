@@ -1978,6 +1978,33 @@ function reconcileLivingCornerJunctions(db){
  for(const i of ['face-3437175','face-3439419'])face(i).render_suppressed_by=id;
  r.living_corner_junction_audit={left_cupboard:{x_mm:[x,X],y_mm:[y,Y],restored_section_mm2:(X-x)*(Y-y),source_refs:a.source_refs},north:{shared_x_mm:x0,balcony_return_end_y_mm:endY,facade_end_y_mm:pEnd,source_refs:ret.source_refs},field_verified:false};
 }
+// Two touching provisional wardrobe wall volumes have one exposed boundary.
+// Derive the L-shaped shell from the same section rectangles as the plan.
+function reconcileWardrobeFarJunction(db){
+ const r=db.records,wall=id=>r.uncertain_walls.find(q=>q.id===id),face=n=>r.architecture.find(q=>q.id==='wardrobe-working-face-'+n);
+ const pier=wall('unverified-section-2'),cross=wall('unverified-section-3');
+ const [x,y,X,Y]=bounds(pier.rings[0]),[a,b,A,B]=bounds(cross.rings[0]),[z0,z1]=pier.vertical_range_mm;
+ const near=(p,q)=>Math.abs(p-q)<.00001;
+ assert(near(x,a)&&near(Y,b)&&X>x&&A>X&&B>Y&&Y>y&&z1>z0&&cross.vertical_range_mm.every((v,i)=>near(v,pier.vertical_range_mm[i])),'wardrobe common far junction');
+ const ring=[[x,y],[X,y],[X,Y],[A,Y],[A,B],[x,B]],refs=[pier.id,cross.id],ids=[49,50,55,56,57,52];
+ const update=(n,triangles)=>{
+  const q=face(n);assert(q,'wardrobe source face '+n);
+  q.triangles=triangles;q.source_refs=refs;q.source_status='derived_from_common_provisional_wardrobe_wall_sections';q.field_verified=false;
+  delete q.render_suppressed_by;
+ };
+ for(let i=0;i<ring.length;i++){
+  const p=ring[i],q=ring[(i+1)%ring.length],u=[...p,z0],v=[...q,z0],w=[...q,z1],t=[...p,z1];
+  update(ids[i],[[u,v,w],[u,w,t]]);
+ }
+ const closed=[...ring,ring[0]];
+ update(53,triangulateFace([closed.map(p=>[...p,z1])],[0,0,1]));
+ update(54,triangulateFace([closed.map(p=>[...p,z0])],[0,0,-1]));
+ // 51 is wholly internal; 58/59/60 are replaced by the merged exterior
+ // side and caps. Retain source records, not duplicate active surfaces.
+ for(const n of [51,58,59,60])face(n).render_suppressed_by='wardrobe-working-face-55';
+ r.wardrobe_far_junction_audit={source_refs:refs,footprint:closed,vertical_range_mm:[z0,z1],internal_contact_area_mm2:(X-x)*(z1-z0),field_verified:false};
+}
+
 function reconcileLivingRightWallSection(db){
  const r=db.records,id='wall-living-right-near',w=r.uncertain_walls.find(q=>q.id===id),face=r.architecture.find(q=>q.id===id+'-door-reference'),e=r.elevations.find(q=>q.id===id),meta=db.meta.working.wall_sections.find(q=>q.id===id);
  if(!w||!face||!e)return;
@@ -3465,6 +3492,7 @@ function openDatabase(D,db){
  normalizeWallComponentSections(db);
  enforceSurveyedClearSpace(db);
  reconcileLivingCornerJunctions(db);
+ reconcileWardrobeFarJunction(db);
  syncDoorConstructionSections(db.records);
  fitDoorCasingsAndLeafSections(db.records);
  completeCommonBaseboards(db);
