@@ -35,3 +35,10 @@ assert.equal(surfaceGroup({entity_id:'office-photo-finish-door-hardware',kind:'f
 const doors=doorsFromRecords(records);assert.equal(doors.length,2);
 for(const d of doors){const close=d.closed,open=d.opened;assert.ok(Math.hypot(...doorEnd(d).map((v,i)=>v-open[i]))<.01);d.angle=0;assert.ok(Math.hypot(...doorEnd(d).map((v,i)=>v-close[i]))<.01);d.angle=d.delta;assert.ok(pickDoor([d],[d.hinge[0],d.hinge[1]],0))}
 console.log('First-person vertex layout and canonical door rotations passed');
+
+const {furnitureCollision}=require('../walk-camera.js');
+const syntheticFurniture={objects:[],photo_objects:[{id:7,plan_role:'furniture',parts:[[100,100,0,500,500,700,'#fff'],[1000,1000,2100,500,500,50,'#fff']]}]};
+let shown=true;const obstacle=furnitureCollision(syntheticFurniture,()=>shown);
+assert.ok(obstacle(300,300));assert.ok(!obstacle(1200,1200),'High shelves must not block walking');shown=false;assert.ok(!obstacle(300,300),'Hidden furniture must not block walking');
+const occupied=furnitureCollision(records);const bed=records.photo_objects.find(o=>o.id===1001);const part=bed.parts.find(p=>p[5]>100);assert.ok(occupied(part[0]+part[3]/2,part[1]+part[4]/2));
+console.log('Furniture collision and visibility checks passed');

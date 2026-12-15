@@ -5,6 +5,30 @@
  const pointIn=(x,y,r)=>{let inside=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])inside=!inside}return inside};
  const inRings=(x,y,rings)=>rings.reduce((v,r)=>v!==pointIn(x,y,r),false);
  function distSeg(x,y,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],t=clamp(((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1),0,1);return Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy)}
+ function furnitureCollision(records,visible=()=>true){
+  const boxes=[],outlines=[];
+  for(const o of records.objects||[]){
+   if(!['furniture','fixture'].includes(o.category)||!o.min||!o.max||o.max[2]<110||o.min[2]>1750)continue;
+   if(o.max[2]-o.min[2]<35&&o.min[2]<80)continue;
+   const box=[o.min[0],o.min[1],o.max[0],o.max[1]],rings=o.outline;
+   if(rings?.length&&rings.every(r=>Array.isArray(r)&&r.length>=3&&Array.isArray(r[0])))outlines.push({id:o.id,box,rings});
+   else boxes.push({id:o.id,box});
+  }
+  for(const o of records.photo_objects||[]){
+   if(!['furniture','fixed_equipment'].includes(o.plan_role)&&o.category!=='furniture')continue;
+   for(const p of o.parts||[]){const [x,y,z,w,d,h]=p;if(![x,y,z,w,d,h].every(Number.isFinite)||z+h<110||z>1750||w<=0||d<=0||h<=0)continue;
+    boxes.push({id:o.id,box:[x,y,x+w,y+d]});
+   }
+  }
+  const contains=(x,y,b)=>x>=b[0]&&x<=b[2]&&y>=b[1]&&y<=b[3];
+  // A small grid is a spatial index, not independent geometry.
+  const cells=new Map(),cell=500;for(const e of [...boxes,...outlines]){
+   const [x,y,X,Y]=e.box;for(let i=Math.floor(x/cell);i<=Math.floor(X/cell);i++)for(let j=Math.floor(y/cell);j<=Math.floor(Y/cell);j++){
+    const k=i+','+j;if(!cells.has(k))cells.set(k,[]);cells.get(k).push(e);
+   }
+  }
+  return (x,y)=>(cells.get(Math.floor(x/cell)+','+Math.floor(y/cell))||[]).some(e=>visible(e.id)&&contains(x,y,e.box)&&(!e.rings||inRings(x,y,e.rings)));
+ }
  function navigation(records,blocked=()=>false){
   const floors=records.floors||[],walls=[...(records.walls||[]),...(records.uncertain_walls||[])].filter(w=>w.rings?.length);
   // Thresholds are derived from the same measured/archive door and floor records.
@@ -57,7 +81,7 @@
  function doorEnd(d){const a=Math.atan2(d.closed[1]-d.hinge[1],d.closed[0]-d.hinge[0])+d.angle;return [d.hinge[0]+Math.cos(a)*d.length,d.hinge[1]+Math.sin(a)*d.length]}
  function pickDoor(doors,pos,yaw){const f=[Math.cos(yaw),Math.sin(yaw)];let best=null,score=Infinity;for(const d of doors){const end=doorEnd(d),distance=distSeg(pos[0],pos[1],d.hinge,end);if(distance>1700)continue;const mid=d.hinge.map((v,i)=>(v+end[i])/2),v=mid.map((v,i)=>v-pos[i]),dot=(v[0]*f[0]+v[1]*f[1])/(Math.hypot(...v)||1);if(dot<.2&&distance>350)continue;const s=distance+(1-dot)*450;if(s<score){best=d;score=s}}return best}
  function mount({canvas,gl,batches,records,geometry,roomsel,tools,hidden,schedule,resetLighting,overviewButtons=[]}){
-  const doc=canvas.ownerDocument,w=doc.defaultView,doors=doorsFromRecords(records),nav=navigation(records,(x,y)=>doors.some(d=>distSeg(x,y,d.hinge,doorEnd(d))<25)),keys=new Set(),listeners=[],pose={pos:[0,0,1600],yaw:-Math.PI/2,pitch:0,fov:70};let active=false,frame=0,last=0,dirty=true,drag=null,program=null,vao=null,layouts=[],disconnected=false;
+  const doc=canvas.ownerDocument,w=doc.defaultView,doors=doorsFromRecords(records),visibleIds=new Set(batches.filter(b=>b.n>0).map(b=>String(b.id))),furniture=furnitureCollision(records,id=>visibleIds.has(String(id))&&!hidden.has(String(id))),nav=navigation(records,(x,y)=>furniture(x,y)||doors.some(d=>distSeg(x,y,d.hinge,doorEnd(d))<25)),keys=new Set(),listeners=[],pose={pos:[0,0,1600],yaw:-Math.PI/2,pitch:0,fov:70};let active=false,frame=0,last=0,dirty=true,drag=null,program=null,vao=null,layouts=[],disconnected=false;
   const btn=doc.createElement('button'),hint=doc.createElement('div');btn.type='button';btn.setAttribute('aria-pressed','false');btn.textContent='От первого лица';hint.hidden=true;hint.style.cssText='font-size:12px;line-height:1.4;color:#53616a;padding:3px 0';hint.textContent='WASD — идти · мышь — смотреть · E — дверь · Esc — курсор';tools.prepend(btn,hint);
   const is2=typeof gl.createVertexArray==='function',ext=is2?null:gl.getExtension('OES_vertex_array_object'),bindVAO=v=>is2?gl.bindVertexArray(v):ext.bindVertexArrayOES(v),vaoParam=is2?gl.VERTEX_ARRAY_BINDING:ext?.VERTEX_ARRAY_BINDING_OES;
   function shader(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){const msg=gl.getShaderInfoLog(s);gl.deleteShader(s);throw Error(msg)}return s}
@@ -94,5 +118,5 @@
   const resize=new ResizeObserver(()=>request());resize.observe(canvas);const observer=new MutationObserver(()=>{if(!canvas.isConnected){disconnected=true;stop();observer.disconnect();resize.disconnect();listeners.forEach(f=>f());if(program)gl.deleteProgram(program);if(vao){if(is2)gl.deleteVertexArray(vao);else ext.deleteVertexArrayOES(vao)}}});observer.observe(doc.body,{childList:true,subtree:true});
   return {get active(){return active},request,stop};
  }
- const api={mount,navigation,entrance,axes,pointer,layout,surfaceGroup,doorsFromRecords,doorEnd,pickDoor};if(typeof module!=='undefined'&&module.exports)module.exports=api;else global.HomeTwinWalk=api;
+ const api={mount,navigation,entrance,axes,pointer,layout,surfaceGroup,doorsFromRecords,doorEnd,pickDoor,furnitureCollision};if(typeof module!=='undefined'&&module.exports)module.exports=api;else global.HomeTwinWalk=api;
 })(typeof window!=='undefined'?window:globalThis);
