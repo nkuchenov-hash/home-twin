@@ -86,7 +86,7 @@
   return face.kind==='finish'?'finish':'main';
  }
  function doorsFromRecords(records){
-  return (records.plan_features||[]).filter(f=>f.kind==='door_swing'&&['living-entry','office-detail-door','bedroom-entry','shower-entry'].includes(f.entity_id)&&f.points?.length===3).map(f=>{
+  return (records.plan_features||[]).filter(f=>f.kind==='door_swing'&&['living-entry','office-detail-door','bedroom-entry','shower-entry','kitchen-entry'].includes(f.entity_id)&&f.points?.length===3).map(f=>{
    const [hinge,closed,opened]=f.points,closedAngle=Math.atan2(closed[1]-hinge[1],closed[0]-hinge[0]),openAngle=Math.atan2(opened[1]-hinge[1],opened[0]-hinge[0]),delta=Math.atan2(Math.sin(openAngle-closedAngle),Math.cos(openAngle-closedAngle));
    const baseAngle=f.rendered_state==='closed'?0:delta;return {id:f.entity_id,hinge,closed,opened,delta,angle:baseAngle,target:baseAngle,baseAngle,length:Math.hypot(closed[0]-hinge[0],closed[1]-hinge[1])};
   });

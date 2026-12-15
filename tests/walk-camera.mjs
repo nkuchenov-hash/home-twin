@@ -60,3 +60,16 @@ console.log('Bathroom door leaf/frame separation verified on synthetic archive b
 
 // Actual canonical bedroom leaf is closed at rest, while its photo-inferred swing is explicitly marked.
 const bedroomDb=JSON.parse(fs.readFileSync(new URL('../apartment-db.json',import.meta.url),'utf8')),bedroomWindow={};new Function('window',fs.readFileSync(new URL('../working-model.js',import.meta.url),'utf8'))(bedroomWindow);bedroomWindow.HomeTwinWorking.openDatabase({},bedroomDb);const bedroom=doorsFromRecords(bedroomDb.records).find(d=>d.id==='bedroom-entry');assert.ok(bedroom);assert.equal(bedroom.angle,0);assert.equal(bedroom.baseAngle,0);assert.ok(Math.hypot(...doorEnd(bedroom).map((v,i)=>v-bedroom.closed[i]))<.01);bedroom.angle=bedroom.delta;assert.ok(Math.hypot(...doorEnd(bedroom).map((v,i)=>v-bedroom.opened[i]))<.01);assert.equal(surfaceGroup({entity_id:'bedroom-entry-detail-leaf-upper-glazing',kind:'glass'}),'door:bedroom-entry');
+
+const kitchen=doorsFromRecords(bedroomDb.records).find(d=>d.id==='kitchen-entry');
+const kitchenPlan=bedroomDb.records.plan_features.find(f=>f.entity_id==='kitchen-entry'&&f.kind==='door_opening_symbol');
+assert.ok(kitchen,'The kitchen door on the drawing must be movable in 3D');
+assert.deepEqual([kitchen.hinge,kitchen.closed,kitchen.opened],kitchenPlan.swing.points);
+assert.equal(kitchen.baseAngle,0,'The canonical kitchen leaf is closed at rest');
+assert.ok(kitchen.closed[0]<kitchen.hinge[0]&&kitchen.opened[1]>kitchen.hinge[1],
+ 'From the corridor the kitchen door must hinge on the right and open into the kitchen');
+assert.equal(surfaceGroup({entity_id:'kitchen-entry-detail-leaf-upper-glazing',kind:'glass'}),'door:kitchen-entry');
+assert.equal(surfaceGroup({entity_id:'kitchen-entry-shared-frame-jamb-left-edges',kind:'frame'}),'main');
+kitchen.angle=kitchen.delta;
+assert.ok(Math.hypot(...doorEnd(kitchen).map((v,i)=>v-kitchenPlan.swing.points[2][i]))<.01);
+console.log('Kitchen door follows the owner-confirmed plan swing; the frame stays fixed');

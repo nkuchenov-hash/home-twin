@@ -20,8 +20,11 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node tests/visual-reference.test.mjs
       - run: node tests/canonical-apartment.mjs
-      - run: node tests/database-consistency.mjs --strict
+      - name: Check strict database consistency
+        if: ${{ !cancelled() }}
+        run: node tests/database-consistency.mjs --strict
       - name: Diagnostic only (not release acceptance)
+        if: ${{ !cancelled() }}
         env:
           HOME_TWIN_CANONICAL_ONLY: '1'
         run: node tests/visual-inspection.mjs

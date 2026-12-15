@@ -75,6 +75,14 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
   report('entry-cupboard-facade-flush',wallY-frame[0][1],spec.offset_mm,p.linear_tolerance_mm,'mm');
  }
 
+// The wardrobe and living entrance share a longitudinal dimension chain.
+{
+ const wardrobe=r.rooms.find(q=>q.id===9);
+ const reference=r.segments.find(q=>q.id===3438536);
+ const referenceY=Math.min(reference.a[1],reference.b[1]);
+ report('wardrobe-origin-at-living-entrance-wall',wardrobe.working.anchor[1],referenceY,p.linear_tolerance_mm,'mm');
+}
+
 const a=room.measurement.upper_entrance_recess;
 if(a.upper_recess_geometry){
  const s=a.upper_recess_geometry,y=s.lower_wall_world_y_mm,x=a.design_candidate.anchor.world_x_left-a.width_mm,z=s.bottom_world_z_mm,face=id=>r.architecture.find(q=>q.id===id);

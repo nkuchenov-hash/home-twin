@@ -11,7 +11,7 @@ const page=await browser.newPage({viewport:{width:1440,height:1000}});
 try {
  // Verify the exact deployed inputs, not merely a working page from an
  // earlier revision. A bounded retry accommodates GitHub Pages propagation.
- const assets=['working-model.js','office-update-loader.js','apartment-db.json'];
+ const assets=['working-model.js','office-update-loader.js','apartment-db.json','walk-camera.js'];
  const hash=b=>createHash('sha256').update(b).digest('hex');
  const expectedHashes=Object.fromEntries(assets.map(n=>[n,hash(fs.readFileSync(n))]));
  let deployed={};
@@ -45,10 +45,6 @@ try {
  });
  fs.writeFileSync(out+'/door-report.json',JSON.stringify(result,null,2));
  await page.screenshot({path:out+'/door-plan.png',animations:'disabled',timeout:30000});
- const browserHashes=Object.fromEntries(await Promise.all(assets.map(async n=>[n,loaded[n]?await loaded[n]:'not loaded'])));
- assert.deepEqual(browserHashes,expectedHashes,'Browser actually loaded a different revision');
- result.assetSha256=browserHashes;
- result.commit=process.env.GITHUB_SHA||null;
  result.clearDimensions=await frame.evaluate(()=>window.twinGeometry.data.working.architectural_plan.room_dimensions.filter(d=>[1,2,5,6,7,8].includes(d.room_id)).map(d=>({room_id:d.room_id,kind:d.dimension_kind,offset:d.display_offset_mm})));
  assert.equal(result.clearDimensions.length,12);
  assert.ok(result.clearDimensions.every(d=>d.kind==='actual_floor_cross_section'&&d.offset===0),'Published clear room sections do not match the corrected model');
@@ -60,7 +56,6 @@ try {
  });
  assert.ok(skirting.length&&skirting.every(v=>v<.1),'Published skirting crosses cupboard doors');
  result.cupboardSkirtingOverlap=skirting;
- fs.writeFileSync(out+'/report.json',JSON.stringify(result,null,2));console.log('PUBLISHED_DOORS',JSON.stringify(result));
  await page.screenshot({path:out+'/plan.png',animations:'disabled',timeout:30000});
  assert.deepEqual(result.doors.map(d=>d.id).sort(),expected);
  assert.ok(result.doors.every(d=>d.visible),'Hidden door');
@@ -68,5 +63,27 @@ try {
  assert.equal(result.kitchen,'owner_confirmed_inward_right_schematic_angle');
  assert.equal(result.entrance,'owner_confirmed_outward_right_schematic_angle');
  for(const id of ['kitchen-entry','entrance-main-door'])assert.ok(result.doors.find(d=>d.id===id).arcs>0,'Missing swing arc '+id);
- console.log('PASS: all eight published doors and confirmed entrance/kitchen swings');
+ const threeNav=frame.locator('#nav').getByText(/3D|3Д|Трёхмерная/i,{exact:false}).first();
+ await threeNav.click({timeout:60000});
+ await frame.waitForFunction(()=>typeof window.homeTwinInspection?.door==='function',undefined,{timeout:120000});
+ const kitchen=await frame.evaluate(()=>{
+  const id='kitchen-entry',api=window.homeTwinInspection;
+  const {swing}=window.twinGeometry.data.working.plan_features.find(f=>f.entity_id===id&&f.kind==='door_opening_symbol');
+  const closed=api.door(id,false),open=api.door(id,true);
+  api.door(id,false);
+  return {closed,open,expectedClosed:swing.points[1],expectedOpen:swing.points[2]};
+ });
+ for(const [state,expected] of [[kitchen.closed,kitchen.expectedClosed],[kitchen.open,kitchen.expectedOpen]]){
+  assert.equal(state.glError,0);
+  assert.ok(state.batches>0,'Kitchen leaf has no movable 3D surfaces');
+  assert.ok(Math.hypot(...state.endpoint.map((v,i)=>v-expected[i]))<.01,'Kitchen leaf disagrees with the published plan');
+ }
+ result.kitchenMotion=kitchen;
+ const browserHashes=Object.fromEntries(await Promise.all(assets.map(async n=>[n,loaded[n]?await loaded[n]:'not loaded'])));
+ assert.deepEqual(browserHashes,expectedHashes,'Browser actually loaded a different revision');
+ result.assetSha256=browserHashes;
+ result.commit=process.env.GITHUB_SHA||null;
+ fs.writeFileSync(out+'/report.json',JSON.stringify(result,null,2));
+ console.log('PUBLISHED_DOORS',JSON.stringify(result));
+ console.log('PASS: all eight published doors, confirmed entrance/kitchen plan swings and kitchen WebGL rotation');
 } finally { await browser.close(); }
