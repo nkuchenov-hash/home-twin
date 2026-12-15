@@ -112,3 +112,18 @@ console.log('Living entrance front is coplanar in plan and 3D');
   }
  }
  console.log('Clear dimension lines in six rooms traverse physical floor sections');
+
+ // Built-in corridor doors reach the floor. Skirting must stop at their
+ // frontage, but remain on the adjacent white pier.
+ const cupboardFacade=r.photo_objects.find(q=>q.id===13101),facadeRing=cupboardFacade.plan_rings.flat();
+ const facadeY=r.living_wardrobe_geometry_audit.entry_cupboard.working_closed_frame_plane_y_mm;
+ const facadeX=[Math.min(...facadeRing.map(q=>q[0])),Math.max(...facadeRing.map(q=>q[0]))];
+ const skirting=r.architecture.filter(q=>['entrance-photo-baseboards','common-baseboard-3'].includes(q.id)).flatMap(q=>q.runs);
+ const frontageRuns=skirting.filter(q=>Math.abs(q.a[1]-facadeY)<.1&&Math.abs(q.b[1]-facadeY)<.1);
+ assert.ok(frontageRuns.length,'Adjacent wall skirting disappeared');
+ for(const q of frontageRuns){
+  const overlap=Math.min(Math.max(q.a[0],q.b[0]),facadeX[1])-Math.max(Math.min(q.a[0],q.b[0]),facadeX[0]);
+  assert.ok(overlap<.1,'Skirting crosses a floor-height cupboard door');
+ }
+ assert.ok(frontageRuns.some(q=>Math.min(q.a[0],q.b[0])>=facadeX[1]-.1&&q.length_mm>100),'Adjacent pier lost its skirting');
+ console.log('Built-in cupboard doors remain unobstructed; adjacent skirting preserved');
