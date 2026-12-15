@@ -44,6 +44,15 @@ try {
  const shade=.76+.24*.6/Math.hypot(.4,.6,1);
  for(const [name,target] of [['packed',actualColor],['float',[66,170,235]]])for(let i=0;i<3;i++)assert.ok(Math.abs(result[name][i]-target[i]*shade)<12,name+' color mismatch '+JSON.stringify(result));
  assert.equal(result.error,0);assert.deepEqual(errors,[]);
+ const captures=await page.evaluate(()=>{
+  const {controller}=window.walkTest,pose={pos:[2000,2000,1600],yaw:-Math.PI/2,pitch:0,fov:70};
+  controller.inspect(pose);
+  const existing=controller.captureFrame({reuseRenderedFrame:true});
+  const redrawn=controller.captureFrame();
+  return {identical:existing.png===redrawn.png,png:existing.png.startsWith('data:image/png;base64,')};
+ });
+ assert.deepEqual(captures,{identical:true,png:true},'Synchronous capture must preserve the rendered WebGL frame');
+
  await page.getByRole('button',{name:'Обзор',exact:true}).click();
  assert.equal(await page.evaluate(()=>window.walkTest.controller.active),false);
  console.log('PASS actual WebGL pixels, packed and float attributes, overview switch',JSON.stringify(result));

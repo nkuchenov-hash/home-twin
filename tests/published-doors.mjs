@@ -37,9 +37,14 @@ try {
  const nav=frame.locator('#nav').getByText(/План|Чертёж|Чертеж/i,{exact:false}).first();await nav.click({timeout:60000});
  await frame.locator('#plan [data-door-id]').first().waitFor({state:'visible',timeout:60000});
  const rail=frame.locator('#plan [data-layer="canonical-overhead-edges"] [data-source-entity="face-3439531"]');
- await rail.waitFor({state:'visible',timeout:30000});
- const railLength=await rail.evaluate(line=>line.getTotalLength());
- assert.ok(railLength>0,'The published balcony railing is missing from the drawing');
+ await rail.waitFor({state:'attached',timeout:30000});
+ const railing=await rail.evaluate(line=>{
+  const style=getComputedStyle(line),rect=line.getBoundingClientRect();
+  return {length:line.getTotalLength(),width:rect.width,stroke:style.stroke,strokeWidth:style.strokeWidth,
+   visible:style.display!=='none'&&style.visibility==='visible'};
+ });
+ assert.ok(railing.length>0&&railing.width>0&&railing.visible&&railing.stroke!=='none'&&parseFloat(railing.strokeWidth)>0,
+  'The published balcony railing is missing from the drawing');
  const result=await frame.evaluate(()=>{
   const root=document.querySelector('#plan'), features=window.twinGeometry.data.working.plan_features;
   return {doors:[...root.querySelectorAll('[data-door-id]')].map(e=>{
@@ -83,6 +88,7 @@ try {
   assert.ok(Math.hypot(...state.endpoint.map((v,i)=>v-expected[i]))<.01,'Kitchen leaf disagrees with the published plan');
  }
  result.kitchenMotion=kitchen;
+ result.balconyRailing=railing;
  const browserHashes=Object.fromEntries(await Promise.all(assets.map(async n=>[n,loaded[n]?await loaded[n]:'not loaded'])));
  assert.deepEqual(browserHashes,expectedHashes,'Browser actually loaded a different revision');
  result.assetSha256=browserHashes;

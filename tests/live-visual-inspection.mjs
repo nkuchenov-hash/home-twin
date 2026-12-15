@@ -16,7 +16,12 @@ let stage='startup';
 report.browserEvents=[];
 const note=(type,message)=>{report.browserEvents.push({stage,type,message:String(message).slice(0,800)});if(report.browserEvents.length>100)report.browserEvents.shift();};
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml'};
-function record(name,detail){report.checks.push({name,detail});}
+function saveReport(){fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));}
+function record(name,detail){
+ report.checks.push({name,detail});
+ saveReport();
+ console.log('INSPECTION_CHECK '+name);
+}
 function medianPitch(a){const d=a.slice(1).map((v,i)=>v-a[i]).filter(v=>v>20).sort((a,b)=>a-b);return d.length?d[Math.floor(d.length/2)]:null;}
 try{
  const password=process.env.HOME_TWIN_PASSWORD;
@@ -115,7 +120,9 @@ try{
   {name:'side',pose:{pos:[lo[0]-850,lo[1]-550,lo[2]+1250],yaw:.65,pitch:-.31,fov:75}}
  ];
  for(const {name,pose} of sofaViews){
-  const shot=await frame.evaluate(p=>{const a=window.homeTwinInspection;a.selectRoom(4);const state=a.camera(p);return {state,capture:a.capture()};},pose);
+  stage='office sofa '+name;
+  console.log('INSPECTION_STAGE '+stage);
+  const shot=await frame.evaluate(p=>{const a=window.homeTwinInspection;a.selectRoom(4);const state=a.camera(p);return {state,capture:a.capture({reuseRenderedFrame:true})};},pose);
   assert.equal(shot.state.glError,0);
   record('office-sofa-'+name,saveCapture('office-sofa-'+name+'.png',shot.capture));
  }
@@ -144,10 +151,12 @@ try{
  assert.deepEqual(roomList.map(r=>String(r.id)).sort(),db.records.rooms.map(r=>String(r.id)).sort(),'Incomplete room coverage');
  record('room-coverage',roomList.map(({id,name,edge,floorZSource})=>({id,name,edge,floorZSource})));
  for(const room of roomList){
-  const result=await frame.evaluate(({id,pose})=>{const a=window.homeTwinInspection;a.selectRoom(id);return {state:a.camera(pose),selected:a.geometry().room,capture:a.capture()};},room);
+  stage='room '+room.id+' '+room.name;
+  console.log('INSPECTION_STAGE '+stage);
+  const result=await frame.evaluate(({id,pose})=>{const a=window.homeTwinInspection;a.selectRoom(id);return {state:a.camera(pose),selected:a.geometry().room,capture:a.capture({reuseRenderedFrame:true})};},room);
   assert.equal(String(result.selected),String(room.id));assert.equal(result.state.glError,0);assert.ok(result.state.batches>0);
   const primary=saveCapture('room-'+room.id+'.png',result.capture),views=[];
-  for(const [i,pose] of room.views.entries()){const v=await frame.evaluate(p=>{const a=window.homeTwinInspection;const s=a.camera(p);if(s.glError)throw Error('WebGL camera error');return a.capture();},pose);views.push(saveCapture('room-'+room.id+'-view-'+i+'.png',v));}
+  for(const [i,pose] of room.views.entries()){const v=await frame.evaluate(p=>{const a=window.homeTwinInspection;const s=a.camera(p);if(s.glError)throw Error('WebGL camera error');return a.capture({reuseRenderedFrame:true});},pose);views.push(saveCapture('room-'+room.id+'-view-'+i+'.png',v));}
   await frame.evaluate(id=>window.homeTwinInspection.overview(id),room.id);
   await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   await canvas.screenshot({timeout:30000,path:path.join(out,'room-'+room.id+'-overview.png')});
@@ -159,7 +168,7 @@ try{
  await canvas.screenshot({timeout:30000,path:path.join(out,'bath-overview-materials.png')});
  fs.writeFileSync(path.join(out,'materials.json'),JSON.stringify(atlas,null,2));
  record('material-inspector',{swatches:atlas.swatches.length,atlasPresent:atlas.atlasPresent,mode:atlas.mode});
- const measured=await frame.evaluate(({id,pose})=>{const a=window.homeTwinInspection;a.selectRoom(id);const state=a.camera({...pose,orthoHeight:1500});return {state,pixels:a.pixels(),capture:a.capture()};},bath);
+ const measured=await frame.evaluate(({id,pose})=>{const a=window.homeTwinInspection;a.selectRoom(id);const state=a.camera({...pose,orthoHeight:1500});return {state,pixels:a.pixels(),capture:a.capture({reuseRenderedFrame:true})};},bath);
  assert.equal(measured.state.glError,0);assert.equal(measured.state.pose.orthoHeight,1500);
  saveCapture('bath-orthographic.png',measured.capture);
  const horizontal=medianPitch(measured.pixels.lines.hs),vertical=medianPitch(measured.pixels.lines.vs),ratio=horizontal&&vertical?horizontal/vertical:null;
@@ -198,7 +207,7 @@ try{
   assert.ok(/^[a-zA-Z0-9_-]+$/.test(view.id),'Invalid reference id');
   assert.ok(view.pose&&view.pose.pos,'Explicit calibrated camera pose required');
   assert.ok(!results.some(r=>r.id===view.id),'Duplicate reference id');
-  const captured=await frame.evaluate(({roomId,pose})=>{const a=window.homeTwinInspection;a.selectRoom(roomId);const s=a.camera(pose);if(s.glError)throw Error('WebGL error');return a.capture();},view);
+  const captured=await frame.evaluate(({roomId,pose})=>{const a=window.homeTwinInspection;a.selectRoom(roomId);const s=a.camera(pose);if(s.glError)throw Error('WebGL error');return a.capture({reuseRenderedFrame:true});},view);
   const actualPath=path.join(out,'reference-'+view.id+'.png');
   saveCapture('reference-'+view.id+'.png',captured);
   const metrics=checkReference({actualPath,referencePath:within(path.dirname(reference),view.file),view});
@@ -218,7 +227,7 @@ try{
  if(page)await page.screenshot({path:path.join(out,'failure-interface.png'),timeout:5000}).catch(()=>{});
  process.exitCode=1;
 }finally{
- fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));
+ saveReport();
  console.log('INSPECTION '+JSON.stringify({revision:report.revision,liveChecked:report.liveChecked,geometryGate:report.geometryGate||'not-passed',photoMatch:report.photoMatch,failure:report.failure||null}));
  if(browser)await browser.close();if(server)await new Promise(resolve=>server.close(resolve));
 }
