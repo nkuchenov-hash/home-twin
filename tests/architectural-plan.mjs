@@ -22,6 +22,23 @@ assert.equal(new Set(p.room_dimensions.map(d=>d.room_id)).size,r.rooms.length);
 assert.ok(p.room_dimensions.length>=r.rooms.length*2);
 assert.equal(p.room_dimensions.filter(d=>d.room_id===4).length,3);
 const kitchen=r.kitchen_east_wall_audit;assert.ok(kitchen&&kitchen.section_thickness_mm>0);
+ // Independent source-coordinate regression: the inferred wall must not use
+ // rounded coordinates or claim an unverified lower opening is measured.
+ {
+  const section=r.uncertain_walls.find(q=>q.source_face===3435731);
+  const pts=id=>r.architecture.find(q=>q.id===id).triangles.flat();
+  const ext=(p,j)=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))];
+  const cap=pts('face-3435731'),[x,X]=ext(cap,0),[y,Y]=ext(cap,1);
+  const gapLo=ext(pts('face-3440211'),1)[1],gapHi=ext(pts('face-3439559'),1)[0];
+  const expected=[[x,gapLo],[x,y],[X,y],[X,Y],[x,Y],[x,gapHi],[x,gapLo]];
+  assert.deepEqual(section.rings,[expected],'Inferred cap section lost exact source coordinates');
+  assert.equal(section.field_verified,false);
+  assert.deepEqual(p.wall_sections.find(q=>q.id===section.id).rings,[expected]);
+  const floor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===7).geometry.floor_id);
+  assert.equal(Math.max(...floor.rings.flat().map(v=>v[0])),x,'Shared kitchen wall and floor planes diverge');
+  assert.ok(!r.wall_floor_intersection_audit.find(q=>q.room_id===7).section_overlaps.some(q=>q.wall_id===section.id),'Rounded inferred wall penetrates kitchen floor');
+ }
+
 const east=r.walls.find(w=>w.id==='wall-section-2').rings.flat();assert.ok(east.some(v=>Math.abs(v[1]-kitchen.junction_y_mm)<.01&&Math.abs(v[0]-kitchen.inside_plane_mm)<.01));
 for(const d of p.room_dimensions)assert.ok(Math.abs(Math.hypot(d.a[0]-d.b[0],d.a[1]-d.b[1])-d.length_mm)<.02);
 assert.ok(p.wall_boundary.length>0&&p.wall_boundary.every(e=>[...e.a,...e.b].every(Number.isFinite)));

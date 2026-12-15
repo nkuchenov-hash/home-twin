@@ -2727,6 +2727,21 @@ function reconcileKitchenEastWall(db){
  cap.render_suppressed_by='kitchen-east-continuous-wall';
  wall.rings=wall.rings.map(ring=>ring.map(p=>Math.abs(p[1]-oldEnd)<.02?[p[0]>outerX-1?outerX:x,end]:p[1]>=start-.01&&Math.abs(p[0]-10864.357352)<.02?[x,p[1]]:p));
  wall.source_status='derived_from_kitchen_floor_and_adjacent_archive_face';
+ // The inferred cap section was rounded to 0.01 mm in the archive.
+ // Derive its existing footprint from the exact source planes instead of
+ // letting a second rounded polygon penetrate the clear kitchen floor.
+ // The gap between inner-face spans remains an unverified inference; this
+ // precision repair neither adds a new mesh nor confirms that gap is solid.
+ const upperCap=face('face-3435731'),farInner=face('face-3439559');
+ if(upperCap&&farInner){
+  const cp=pts(upperCap),fp=pts(farInner),np=pts(next);
+  const a=min(cp,0),b=max(cp,0),lo=min(cp,1),hi=max(cp,1),gapLo=max(np,1),gapHi=min(fp,1);
+  assert(Math.abs(a-x)<1e-6&&Math.abs(b-outerX)<1e-6&&Math.abs(lo-end)<1e-6&&Math.abs(min(fp,0)-a)<1e-6&&Math.abs(max(fp,0)-a)<1e-6&&Math.abs(max(fp,1)-hi)<1e-6&&lo<gapLo&&gapLo<gapHi&&gapHi<hi,'inferred kitchen cap and adjacent faces');
+  inferred.rings=[[[a,gapLo],[a,lo],[b,lo],[b,hi],[a,hi],[a,gapHi],[a,gapLo]]];
+  inferred.source_refs=['face-3435731','face-3440211','face-3439559'];
+  inferred.source_status='cap_supported_section_inference_exact_source_planes';
+  inferred.field_verified=false;
+ }
  const skinId='kitchen-east-outer-skin';
  r.architecture=r.architecture.filter(q=>q.id!==skinId);
  const upper=max(floor.rings.flat(),1);
