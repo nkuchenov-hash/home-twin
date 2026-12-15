@@ -118,7 +118,7 @@ window.HomeOffice={
     replace('</head>','<script src="'+walkURL+'"><\/script></head>');
     replace('const batches=[];for(const [id,chunks] of groups)', 'var htWalk;const batches=[];for(const [id,chunks] of groups)');
     replace('function schedule(){if(!drawing)','function schedule(){if(htWalk?.active){htWalk.request();return}if(!drawing)');
-    replace("const htCanvas=work.querySelector('canvas');\nif(htCanvas){","const htCanvas=work.querySelector('canvas');\nif(htCanvas){\n if(window.HomeTwinWalk)htWalk=window.HomeTwinWalk.mount({canvas:htCanvas,gl,batches,records:htRecords,geometry:geom.data.engineering.room_geometry,roomsel,tools,hidden:htHidden,schedule,resetLighting:()=>{lightingSelect.value='';window.twinLightingScheme='';ceilingOnly.checked=false}});");
+    replace("const htCanvas=work.querySelector('canvas');\nif(htCanvas){","const htCanvas=work.querySelector('canvas');\nif(htCanvas){\n if(window.HomeTwinWalk){try{htWalk=window.HomeTwinWalk.mount({canvas:htCanvas,gl,batches,records:htRecords,geometry:geom.data.engineering?.room_geometry,roomsel,tools,hidden:htHidden,schedule,overviewButtons:[reset,top,iso],resetLighting:()=>{lightingSelect.value='';window.twinLightingScheme='';ceilingOnly.checked=false}})}catch(e){console.warn('Прогулка недоступна:',e)}}");
   }
 
   replace('<select id="model"><option value="0">Архив SKP · 2016</option><option value="1" selected>Рабочая модель · 2018 + обмеры</option></select>','<select id="model" hidden><option value="1" selected>Единая база</option></select>');
