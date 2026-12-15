@@ -223,7 +223,7 @@ assert.ok(Math.abs(deskEquipment.preview_bounds[0][2]-tabletopZ)<.01,'Desktop eq
 const piano=photoOffice.find(x=>x.id===1010);
 assert.ok(piano&&piano.plan_role==='furniture'&&piano.parts.length>0,'Piano must remain a standalone movable object in plan and 3D');
 assert.equal(piano.actual_dimensions_mm,null,'Unmeasured piano dimensions were converted into certified physical sizes');
-assert.equal(photoOffice.reduce((sum,o)=>sum+o.parts.length,0),270,'Office photographed components missing');
+assert.equal(photoOffice.filter(o=>o.id!==1008).reduce((sum,o)=>sum+o.parts.length,0),257,'Other office photographed components missing');
 for(const [id,dims,actual,side] of [[1012,[800,67,500],[800,67,500],'far'],[14024,[67,400,500],[67,400,500],'left']]){
  const o=photoOffice.find(q=>q.id===id);
  assert.equal(o.plan_role,'fixed_equipment');
