@@ -2702,6 +2702,60 @@ function syncDoorConstructionSections(r){
  }
 }
 
+// Surveyed clear space is a geometric constraint, not a drawing overlay.
+// Clip the same convex room prism from imported masonry sections and meshes.
+function enforceSurveyedClearSpace(db){
+ const r=db.records,room=r.rooms.find(q=>q.id===4),w=room?.working;
+ if(!w?.contour||!w.anchor)return;
+ const ring=w.contour,z0=w.anchor[2],z1=z0+w.height_mm;
+ const planes=ring.map((a,i)=>{const b=ring[(i+1)%ring.length],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy);return p=>(dx*(p[1]-a[1])-dy*(p[0]-a[0]))/l;});
+ assert(ring.every(p=>planes.every(f=>f(p)>=-1e-6)),'surveyed clear space must be convex');
+ const split=(poly,tests)=>{
+  let inside=poly,parts=[];
+  for(const f of tests){
+   if(inside.length<3)break;
+   const yes=[],no=[];
+   for(let i=0;i<inside.length;i++){
+    const p=inside[i],q=inside[(i+1)%inside.length],u=f(p),v=f(q),A=u>=0,B=v>=0;
+    (A?yes:no).push(p);
+    if(A!==B){const t=u/(u-v),x=p.map((n,j)=>n+(q[j]-n)*t);yes.push(x);no.push(x);}
+   }
+   if(no.length>=3)parts.push(no);inside=yes;
+  }
+  return {inside,parts};
+ };
+ const closed=p=>[...p,p[0]],xy=t=>t.map(p=>p.slice(0,2));
+ const sectionTriangles=w=>triangulateFace(w.rings.map(q=>q.map(p=>[...p.slice(0,2),0])),[0,0,1]).map(xy);
+ const area3=p=>p.slice(1,-1).reduce((n,b,i)=>{const a=p[0],c=p[i+2],u=b.map((v,j)=>v-a[j]),v=c.map((x,j)=>x-a[j]);return n+Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])/2;},0);
+ const audit={room_id:room.id,source:'surveyed_room_clear_prism',sections:[],surfaces:[]};
+ for(const w of [...r.walls,...r.uncertain_walls]){
+  const cuts=sectionTriangles(w).map(t=>split(t,planes)),removed=cuts.reduce((n,q)=>n+area(q.inside),0);
+  if(removed<=.01)continue;
+  const rings=cuts.flatMap(q=>q.parts).filter(p=>area(p)>1e-7).map(closed);
+  audit.sections.push({id:w.id,removed_mm2:removed});
+  w.rings=rings;
+ }
+ r.walls=r.walls.filter(w=>w.rings.length);r.uncertain_walls=r.uncertain_walls.filter(w=>w.rings.length);
+ // Preserve the actual finished wall face and do not clip trim or fixtures.
+ const volume=[...planes.map(f=>p=>f(p)-.001),p=>p[2]-z0-.001,p=>z1-p[2]-.001];
+ for(const a of r.architecture){
+  if(!['architecture','wall','reveal'].includes(a.kind)||a.render_suppressed_by)continue;
+  let removed=0;const triangles=[],colors=[];
+  for(const [i,t] of a.triangles.entries()){
+   const q=split(t,volume),loss=area3(q.inside);
+   const parts=loss>1e-6?q.parts:[t];if(loss>1e-6)removed+=loss;
+   for(const p of parts)for(let k=1;k+1<p.length;k++){const tri=[p[0],p[k],p[k+1]];if(area3(tri)>1e-8){triangles.push(tri);if(a.triangle_colors)colors.push(a.triangle_colors[i]);}}
+  }
+  if(removed>1e-6){audit.surfaces.push({id:a.id,removed_mm2:removed});a.triangles=triangles;if(a.triangle_colors)a.triangle_colors=colors;}
+ }
+ r.architecture=r.architecture.filter(a=>a.triangles.length);
+ for(const w of [...r.walls,...r.uncertain_walls]){
+  const residual=sectionTriangles(w).reduce((n,t)=>n+area(split(t,planes).inside),0);
+  assert(residual<=.011,'wall occupies surveyed room clear space: '+w.id);
+ }
+ r.surveyed_clear_space_audit=audit;
+}
+
 function architecturalPlan(r){
  const records=[...r.walls,...r.uncertain_walls], openings=[...r.windows.map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.rough_opening||f.points]}))];
 
@@ -2936,6 +2990,7 @@ function openDatabase(D,db){
  reconcileMeasuredWallCuts(db);
  reconcileNorthFacadeJunction(db);
  reconcileJunctionCuts(db);
+ enforceSurveyedClearSpace(db);
  syncDoorConstructionSections(db.records);
  completeCommonBaseboards(db);
  reconcileFinalRoomAreas(db);
