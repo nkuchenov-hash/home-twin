@@ -856,6 +856,12 @@ assert.ok(loader.includes('window.HomeTwinWorking.isHideableFurniture(o)'),'3D f
 const entryFinish=r.floor_finishes.find(q=>q.id==='entrance-wood-look-tile');
 assert.equal(entryFinish.transition_clear_width_mm,1315);
 assert.equal(entryFinish.transition_wall_width_mm,1315+2*15);
+const tileModule=engine.entryTileModule(entryFinish);
+assert.deepEqual(tileModule,{length:894,width:145,g:2,pitchX:147,pitchY:896},'Measured tile size excludes grout');
+const baseboards=r.architecture.find(q=>q.id==='entrance-photo-baseboards');
+assert.ok(baseboards?.triangles.length&&baseboards.runs.length>=4,'Missing photo-observed skirting boards');
+assert.ok(baseboards.runs.every(q=>q.projection_mm===15),'Skirting depth must use owner measurement');
+assert.equal(entryFinish.baseboard.actual_height_mm,null,'Do not certify estimated skirting height');
 const threshold=r.architecture.find(q=>q.id==='entrance-tile-floor-threshold');
 assert.ok(threshold?.triangles.length,'Measured entrance threshold not generated');
 const thresholdY=threshold.triangles.flat().map(p=>p[1]);

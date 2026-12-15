@@ -341,6 +341,7 @@ function makeDatabase(geom,survey){
  completeBathroomDetails(db);
  reconstructBathroomDoor(db);
  completeSharedWoodFloor(db);
+ completeEntryBaseboards(db);
  inventoryApartment(db);
  return cp(db);
 }
@@ -393,6 +394,46 @@ function syncEntryProjections(db){
  }
 }
 
+// Measured tile dimensions exclude grout: pitch, not the physical tile, increases.
+function entryTileModule(entry){
+ const [length,width]=entry.actual_dimensions_mm,g=entry.working_joint_mm;
+ assert([length,width,g].every(Number.isFinite)&&length>0&&width>0&&g>=0,'entry tile module');
+ return {length,width,g,pitchX:width+g,pitchY:length+g};
+}
+function completeEntryBaseboards(db){
+ const r=db.records,id='entrance-photo-baseboards',entry=r.floor_finishes.find(q=>q.id==='entrance-wood-look-tile'),b=entry?.baseboard;
+ r.architecture=r.architecture.filter(q=>q.id!==id);
+ if(!b)return;
+ const room=r.rooms.find(q=>q.id===3),floor=r.floors.find(q=>q.id===room.geometry.floor_id),ring=floor.rings[0],z=r.architecture.find(q=>q.id==='face-'+floor.id)?.triangles?.[0]?.[0]?.[2];
+ if(!Number.isFinite(z))return;
+ const c=entryConstraints(db),depth=c.baseboard,h=b.working_height_mm;
+ assert(depth===b.projection_mm&&h>0,'entry baseboard dimensions');
+ const recess=room.measurement.upper_entrance_recess,anchor=recess.design_candidate.anchor,back=anchor.world_y_back,xMax=anchor.world_x_left,cornerX=xMax-recess.width_mm;
+ const xRight=ring.filter(p=>Math.abs(p[0]-xMax)<5).map(p=>p[0]),kitchenY=Math.max(...ring.map(p=>p[1])),leftArm=ring.find(p=>Math.abs(p[1]-kitchenY)<.01&&p[0]>cornerX-100&&p[0]<cornerX+200)?.[0];
+ const openings=b.opening_object_ids.map(n=>{const p=r.photo_objects.find(q=>q.id===n);if(p)return p.preview_bounds;const o=r.objects.find(q=>q.id===n);return o?[o.min,o.max]:null;}).filter(Boolean);
+ const orientation=Math.sign(ring.slice(0,-1).reduce((sum,p,i)=>sum+p[0]*ring[i+1][1]-p[1]*ring[i+1][0],0)),triangles=[],runs=[];
+ const box=(p,q,n)=>{const a=[...p,z],b=[...q,z],c=[q[0]+n[0]*depth,q[1]+n[1]*depth,z],d=[p[0]+n[0]*depth,p[1]+n[1]*depth,z],lo=[a,b,c,d],hi=lo.map(p=>[p[0],p[1],z+h]);for(const v of [lo,hi,[lo[0],lo[1],hi[1],hi[0]],[lo[1],lo[2],hi[2],hi[1]],[lo[2],lo[3],hi[3],hi[2]],[lo[3],lo[0],hi[0],hi[3]]])triangles.push([v[0],v[1],v[2]],[v[0],v[2],v[3]]);};
+ for(let i=0;i<ring.length-1;i++){
+  const p=ring[i],q=ring[i+1],dx=q[0]-p[0],dy=q[1]-p[1],L=Math.hypot(dx,dy);if(L<.1)continue;
+  const u=[dx/L,dy/L],n=[-u[1]*orientation,u[0]*orientation],minX=Math.min(p[0],q[0]),maxX=Math.max(p[0],q[0]),minY=Math.min(p[1],q[1]),maxY=Math.max(p[1],q[1]);
+  const nicheWall=minY>=back-1&&maxY<=back+52&&maxX>=cornerX-100;
+  const entryDoorWall=minX>=Math.min(...xRight)-5&&maxX<=xMax+5&&minY>=back-1;
+  const kitchenWall=Math.abs(minY-kitchenY)<.01&&Math.abs(maxY-kitchenY)<.01&&Number.isFinite(leftArm)&&minX>=leftArm-1;
+  const rackWall=Number.isFinite(leftArm)&&Math.abs(minX-leftArm)<.01&&Math.abs(maxX-leftArm)<.01&&minY>=back+1000;
+  if(!nicheWall&&!entryDoorWall&&!kitchenWall&&!rackWall)continue;
+  let segments=[[0,L]];
+  if(nicheWall&&L>1000&&minX<cornerX-300){const cut=(cornerX-300-p[0])/u[0];segments=u[0]>0?[[Math.max(0,cut),L]]:[[0,Math.min(L,cut)]];}
+  for(const [lo,hi] of openings){
+   const corners=[[lo[0],lo[1]],[hi[0],lo[1]],[hi[0],hi[1]],[lo[0],hi[1]]],normal=corners.map(v=>(v[0]-p[0])*n[0]+(v[1]-p[1])*n[1]);
+   if(Math.min(...normal)>70||Math.max(...normal)<-70)continue;
+   const along=corners.map(v=>(v[0]-p[0])*u[0]+(v[1]-p[1])*u[1]),a=Math.min(...along),b=Math.max(...along);
+   segments=segments.flatMap(([l,k])=>b<=l||a>=k?[[l,k]]:[[l,Math.min(k,a)],[Math.max(l,b),k]].filter(([x,y])=>y-x>.1));
+  }
+  for(const [l,k] of segments){if(k-l<.1)continue;const a=[p[0]+l*u[0],p[1]+l*u[1]],b=[p[0]+k*u[0],p[1]+k*u[1]];box(a,b,n);runs.push({wall_edge:i,a,b,normal:n,projection_mm:depth});}
+ }
+ if(triangles.length)r.architecture.push({id,room_id:3,kind:'finish',parent_floor_id:floor.id,material_id:entry.id,source_status:b.source_status,source_refs:b.source_refs,field_verified:false,render_only:true,color:b.color,triangles,runs,working_height_mm:h});
+}
+
 // One apartment-wide material and a fixed world-coordinate plank grid.
 // The geometry remains the canonical floor contour, including holes.
 function completeSharedWoodFloor(db){
@@ -422,13 +463,13 @@ function completeSharedWoodFloor(db){
    const constraint=entryConstraints(db),cut=constraint.cut;
    const split=(sign)=>ts.flatMap(tri=>{const p=clip(tri.map(v=>v.slice(0,2)),0,cut,sign),out=[];for(let k=1;k+1<p.length;k++)out.push([p[0],p[k],p[k+1]].map(v=>[...v,z0]));return out;});
    const tileTs=split(1);ts=split(-1);
-   const [tw,tl]=[entry.actual_dimensions_mm[1],entry.actual_dimensions_mm[0]],g=entry.working_joint_mm;
+   const {width:tw,length:tl,g,pitchX,pitchY}=entryTileModule(entry);
    const bb=bounds(floor.rings.flat()),groups=entry.colors.map(()=>[]),grout=[],strip=[];
    const emit=(poly,arr,z)=>{for(let k=1;k+1<poly.length;k++){const a=poly[0],b=poly[k],c=poly[k+1];if(Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))>.02)arr.push([a,b,c].map(q=>[q[0],q[1],z]));}};
    for(const tri of tileTs)emit(tri.map(v=>v.slice(0,2)),grout,z0+.35);
-   for(let i=0;cut+i*tw<bb[2];i++){const x=cut+i*tw,phase=bb[1]-mod(i,3)*tl/3;
-    for(let j=0;phase+j*tl<bb[3];j++){const y=phase+j*tl;
-     for(const tri of tileTs){let p=tri.map(v=>v.slice(0,2));p=clip(p,0,x+g/2,1);p=clip(p,0,x+tw-g/2,-1);p=clip(p,1,y+g/2,1);p=clip(p,1,y+tl-g/2,-1);emit(p,groups[mod(i*7+j*11,groups.length)],z0+.8);}
+   for(let i=0;cut+i*pitchX<bb[2];i++){const x=cut+i*pitchX,phase=bb[1]-mod(i,3)*pitchY/3;
+    for(let j=0;phase+j*pitchY<bb[3];j++){const y=phase+j*pitchY;
+     for(const tri of tileTs){let p=tri.map(v=>v.slice(0,2));p=clip(p,0,x+g/2,1);p=clip(p,0,x+g/2+tw,-1);p=clip(p,1,y+g/2,1);p=clip(p,1,y+g/2+tl,-1);emit(p,groups[mod(i*7+j*11,groups.length)],z0+.8);}
     }
    }
    // The physical threshold spans the measured clear distance between skirting boards.
@@ -1453,6 +1494,7 @@ function openDatabase(D,db){
  completeBathroomDetails(db);
  reconstructBathroomDoor(db);
  completeSharedWoodFloor(db);
+ completeEntryBaseboards(db);
  inventoryApartment(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
@@ -1686,5 +1728,5 @@ function isHideableFurniture(o){
  if(o.visibility_role!=null)return o.visibility_role==='furniture';
  return o.category==='furniture'||o.plan_role==='furniture';
 }
-window.HomeTwinWorking={entryConstraints,syncEntryProjections,isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
+window.HomeTwinWorking={entryTileModule,completeEntryBaseboards,entryConstraints,syncEntryProjections,isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
 })();
