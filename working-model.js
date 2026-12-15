@@ -2398,6 +2398,16 @@ function reconcileLivingNorthPartition(db){
   const doorY=Math.min(door.a[1],door.b[1]),wy=ward.working.anchor[1]+ward.measurement.length_mm;
   audit.working_outer_chain_mm={overall_depth_mm:target-doorY,main_zone_depth_mm:target-wy,wardrobe_length_mm:ward.measurement.length_mm,depth_residual_mm:target-doorY-(target-wy)-ward.measurement.length_mm,source_status:'calculated_from_common_facade_not_measured'};
   audit.area_checks={...audit.area_checks,living_plan_m2:floor.area,living_floor_3d_m2:floor.area,living_ceiling_3d_m2:floor.area};
+  room.geometry.dimension_chain={...room.geometry.dimension_chain,...audit.working_outer_chain_mm};
+  const L=r.lighting;
+  if(L?.room_id===room.id){
+   // Move the unmeasured north perimeter with the living-room ceiling.
+   // Preserve the south edge and the estimated border widths.
+   const shift=p=>p[1]>=old-200&&p[1]<=old+.01?[p[0],p[1]-delta,...p.slice(2)]:p;
+   L.region=L.region.map(shift);
+   L.ceiling=L.ceiling?.map(q=>({...q,pts:q.pts.map(shift)}));
+   if(L.current_geometry_reference?.main_zone_bounds_mm)L.current_geometry_reference.main_zone_bounds_mm[3]=target;
+  }
  }
 }
 
