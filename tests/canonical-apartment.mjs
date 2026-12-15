@@ -948,4 +948,12 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
  assert.equal(template.instances.length,6);const sh=r.rooms.find(x=>x.id===6).geometry.openings.find(x=>x.id==='shower-entry');assert.equal(sh.kind,'door');assert.equal(sh.actual_leaf_dimensions_mm,null);assert.ok(Math.abs(sh.working_opening_bounds_mm[4]-sh.working_opening_bounds_mm[1]-645)<.01);assert.ok(sh.element_ids.every(id=>view.working.surfaces.some(s=>s.entity_id===id)));
  const kitchen=r.rooms.find(x=>x.id===7).geometry.openings.find(x=>x.id==='kitchen-entry');assert.equal(kitchen.kind,'door');assert.equal(kitchen.actual_door_presence,true);assert.ok(kitchen.element_ids.every(id=>view.working.surfaces.some(s=>s.entity_id===id)));const arc=r.plan_features.find(f=>f.entity_id==='shower-entry'&&f.kind==='door_swing');assert.ok(arc&&arc.points[2][0]<arc.points[0][0]&&arc.points[1][1]>arc.points[0][1]);assert.equal(sh.actual_opening_direction,'outward');assert.equal(sh.actual_hinge_side,'left_from_inside_shower');
  console.log('PASS: identical shared door leaf materials and construction in six instances; confirmed kitchen and shower doors');
+ const frameSignature=(room)=>r.architecture.filter(a=>a.room_id===room&&a.material_id===template.id&&['frame','trim'].includes(a.kind)&&!a.id.includes('-leaf-')&&!a.id.startsWith('office-detail-door-shared-')).map(a=>[a.id.replace(/^(bedroom-entry-detail-|bath-door-shared-frame-|living-entry-shared-frame-|office-entry-shared-frame-|shower-entry-shared-frame-|kitchen-entry-shared-frame-)/,''),a.kind,a.color,a.triangles.length]).sort((a,b)=>a[0].localeCompare(b[0]));
+ const fsig=frameSignature(1);assert.ok(fsig.length>12);
+ for(const room of [2,4,5,6,7])assert.deepEqual(frameSignature(room),fsig,'Shared full door frame mismatch: room '+room);
+ assert.ok(r.architecture.filter(a=>a.id.startsWith('office-entry-shared-frame-')).every(a=>view.working.surfaces.some(s=>s.entity_id===a.id&&s.material_id===template.id)));
+ assert.ok(r.architecture.filter(a=>a.render_suppressed_by==='office-entry-shared-frame').every(a=>!view.working.surfaces.some(s=>s.entity_id===a.id)));
+ const trim=r.architecture.filter(a=>a.id.startsWith('office-entry-shared-frame-')&&a.kind==='trim'),ow=r.rooms.find(x=>x.id===4).working;
+ assert.ok(Math.abs(Math.max(...trim.flatMap(a=>a.triangles.flat().map(p=>p[2])))-ow.anchor[2]-ow.door.outer_trim_height_mm)<.001,'Measured office outer trim height changed');
+ console.log('PASS: all six complete door frames, shared colour signature, no legacy office trim in scene');
 }
