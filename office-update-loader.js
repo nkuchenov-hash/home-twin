@@ -68,7 +68,16 @@ window.HomeOffice={
   const patched=html.replace('for(const o of ph.objects){if(o.render_suppressed_by)continue;const verts=o.parts.flatMap(q=>partVertices(q,o))',"function meshFixture(q,o,i){\n const shape=o.part_shapes?.[i];if(!['ellipse_y','oval_z','basin','seat'].includes(shape))return partVertices(q,o);\n const [x,y,z,w,d,h,c]=q,color=rgb(c),out=[],N=48,axis=shape==='ellipse_y'?1:2;\n function vertex(t,scale,level){const co=Math.cos(t),si=Math.sin(t);return axis===1?[x+w/2+w/2*scale*co,y+d*level,z+h/2+h/2*scale*si]:[x+w/2+w/2*scale*co,y+d/2+d/2*scale*si,z+h*level];}\n function tri(a,b,c){const u=b.map((v,j)=>v-a[j]),v=c.map((v,j)=>v-a[j]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],len=Math.hypot(...n);if(len<.0001)return;for(const p of [a,b,c])out.push([...p,...n.map(t=>t/len),color]);}\n const profile=shape==='basin'?[[0,0],[.44,0],[.73,.14],[.94,.62],[1,.93],[.99,1],[.89,1],[.76,.68],[.53,.29],[.15,.22],[0,.22]]:shape==='seat'?[[.72,0],[.96,0],[1,.35],[.98,.88],[.94,1],[.72,1],[.68,.7],[.68,.25],[.72,0]]:[[0,0],[.98,0],[1,.15],[1,.85],[.98,1],[0,1]];\n for(let j=0;j<profile.length-1;j++)for(let k=0;k<N;k++){const a=k*Math.PI*2/N,b=(k+1)*Math.PI*2/N,p=vertex(a,...profile[j]),q=vertex(b,...profile[j]),r=vertex(b,...profile[j+1]),s=vertex(a,...profile[j+1]);tri(p,q,r);tri(p,r,s);}\n return out;\n}\nfor(const o of ph.objects){if(o.render_suppressed_by)continue;const verts=o.parts.flatMap((q,i)=>meshFixture(q,o,i))");
   return patched;
  },
+ // The legacy overview used a second, 200×200 mm procedural tile pattern.
+ // Remove both the plain and photo-material branches: canonical tile/grout
+ // triangles are the only source of joints, including in orbit/overview mode.
+ stripLegacyBathroomGrid(html){
+  const blocks=["if(bath&&abs(nn.z)<.1&&world.z>20.&&world.z<2450.){float u=abs(nn.x)>.7?world.y:world.x;float seam=max(step(.98,fract(u/200.)),step(.98,fract(world.z/200.)));base=mix(vec3(.94,.94,.91),vec3(.32,.33,.32),seam);}","if(root&&bath&&abs(nn.z)<.1&&world.z>20.&&world.z<2450.){float u=abs(nn.x)>.7?world.y:world.x;vec2 p=vec2(u,world.z)/200.;float seam=max(smoothstep(.979,.994,fract(p.x)),smoothstep(.979,.994,fract(p.y)));base=mix(swatch(6,p)*1.13,vec3(.20,.20,.19),seam);}"];
+  for(const block of blocks)html=html.split(block).join('');
+  return html;
+ },
  patch(html,state){
+  html=this.stripLegacyBathroomGrid(html);
   if(!state.d||!state.db||!state.engine)throw Error('WORKING: '+(state.error||'Нет рабочей базы'));
   const replace=(a,b)=>{if(!html.includes(a))throw Error('WORKING: Несовместимый источник: '+a.slice(0,60));html=html.replace(a,b);};
   const cut=(a,b,next)=>{const i=html.indexOf(a),j=html.indexOf(b,i);if(i<0||j<0)throw Error('WORKING: Несовместимый источник');html=html.slice(0,i)+next+html.slice(j);};
