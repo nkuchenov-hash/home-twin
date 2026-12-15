@@ -27,12 +27,15 @@ jobs:
             node scripts/build-entry-catalog-options.mjs
             node scripts/install-entry-catalog-view.mjs
             node --check office-update-loader.js
-            node tests/canonical-apartment.mjs
-            node tests/database-consistency.mjs --strict
+            canonical_rc=0; strict_rc=0
+            node tests/canonical-apartment.mjs || canonical_rc=$?
+            node tests/database-consistency.mjs --strict || strict_rc=$?
+            echo "Diagnostic exit codes: canonical=$canonical_rc strict=$strict_rc"
             git add apartment-db.json office-update-loader.js scripts/build-entry-catalog-options.mjs scripts/install-entry-catalog-view.mjs
             git commit -m "Add three real catalog furniture comparison options in the canonical apartment"
             if git push origin HEAD:refs/heads/main; then
               echo "Canonical commit $(git rev-parse HEAD)"
+              if [ "$canonical_rc" -ne 0 ] || [ "$strict_rc" -ne 0 ]; then exit 1; fi
               exit 0
             fi
           done
