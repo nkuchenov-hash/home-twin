@@ -2313,7 +2313,7 @@ function smoothUpholsteryVertices(q,color){
     const f=p.map((t,i)=>(t-q[i])/q[i+3]),[u,v,z]=f;
     if(meta.arm_panel_side){
      const t=1-z,side=meta.arm_panel_side,shift=(meta.arm_taper_mm||0)*t/q[4];
-     f[1]=side>0?shift+(1-shift)*v:(1-shift)*v;
+     const panelSpan=1-(meta.arm_taper_mm||0)/q[4];f[1]=side>0?shift+panelSpan*v:(1-panelSpan-shift)+panelSpan*v;
      const a=(meta.arm_front_inset_mm||0)*t/q[3],b=(meta.arm_rear_inset_mm||0)*t/q[3];
      f[0]=a+(1-a-b)*u;f[2]=z-(meta.arm_front_drop_mm||0)/q[5]*(1-u)*z*z;
     }
