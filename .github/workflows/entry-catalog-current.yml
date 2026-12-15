@@ -1,0 +1,22 @@
+name: Reconcile catalog furniture with current apartment
+on:
+  push:
+    branches: [design/entry-catalog-current]
+    paths: ['scripts/catalog-entry-furniture.mjs', '.github/workflows/entry-catalog-current.yml']
+permissions:
+  contents: write
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/catalog-entry-furniture.mjs
+      - run: node tests/canonical-apartment.mjs
+      - run: node tests/database-consistency.mjs --strict
+      - name: Save verified geometry on isolated branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apartment-db.json
+          git commit -m "Reconcile catalog furniture with latest owner survey"
+          git push origin HEAD:refs/heads/design/entry-catalog-current
