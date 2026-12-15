@@ -96,7 +96,7 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
  report('wardrobe-length-from-solved-datum',farY-referenceY,wardrobe.measurement.length_mm,p.linear_tolerance_mm,'mm');
  const living=r.rooms.find(q=>q.id===5),floor=r.floors.find(q=>q.id===living.geometry.floor_id);
  const north=Math.max(...floor.rings.flat().map(p=>p[1]));
- report('living-measured-depth-physical-partition',north-far,db.survey.living_main_zone_depth.value_mm,p.linear_tolerance_mm,'mm');
+ report('living-measured-depth-physical-partition',north-farY,db.survey.living_main_zone_depth.value_mm,p.linear_tolerance_mm,'mm');
 }
 
 const a=room.measurement.upper_entrance_recess;
