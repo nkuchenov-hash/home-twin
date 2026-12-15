@@ -1644,10 +1644,11 @@ function reconstructLivingDoor(db){
 }
 // Bedroom door: original private photo provides materials and proportions; source CAD faces provide the opening.
 function sharedInteriorDoorProfile(db){
- const r=db.records,bed=db.survey.photo_surveys.find(x=>x.room_id===1)?.door_photo_profile,ref=r.rooms.find(q=>q.id===5)?.geometry?.openings?.find(q=>q.id==='living-entry')?.working_detail?.photo_surface_profile;
+ const r=db.records,bed=db.survey.photo_surveys.find(x=>x.room_id===1)?.door_photo_profile,ref=r.rooms.find(q=>q.id===(r.interior_door_standard?.appearance_reference_room_id??5))?.geometry?.openings?.find(q=>q.id==='living-entry')?.working_detail?.photo_surface_profile;
  if(!bed||!ref)return null;
  // Owner confirmed all interior room doors are the same product. Keep raw photo observations unchanged.
  // The brighter living-room photo is a provisional colour reference, not a calibrated measurement.
+ const cp=value=>JSON.parse(JSON.stringify(value));
  const samples={panel:cp(ref.samples.panel),stile:cp(ref.samples.stile),trim:cp(ref.samples.stile)};
  return {id:'interior-door-common-v1',source_status:'owner_confirmed_same_construction_photo_reference_colour_provisional',reference_room_id:5,grid_size:cp(ref.grid_size),samples,proportions:cp(ref.proportions),upper_panel_count:ref.proportions.upper_panels,lower_panel_count:ref.proportions.lower_panels};
 }
@@ -1735,7 +1736,7 @@ function instantiateSharedInteriorDoors(db){
   if(a.id.startsWith('bedroom-entry-detail-')||/^(living-entry-detail-|bath-door-photo-|office-detail-door-)/.test(a.id))a.material_id=profile.id;
   if(/^living-entry-detail-(jamb-|head$)/.test(a.id))a.color=[...profile.samples.stile.rgb,255];
   if(/^bath-door-photo-(frame|trim)-/.test(a.id)){
-   const rawSample=bp?.samples,role=a.id.includes('trim-')?'trim':a.id.includes('frame-head')?'panel':'stile';
+   const rawSample=bp?.samples,role=a.id.includes('trim-')&&!a.id.includes('-head')?'trim':a.id.includes('-head')?'panel':'stile';
    const oldSample=rawSample?.[role],newSample=profile.samples[role];if(oldSample&&newSample)a.color=[...a.color.slice(0,3).map((v,i)=>Math.max(0,Math.min(255,newSample.rgb[i]+v-oldSample.rgb[i]))),a.color[3]??255];
   }
  }
