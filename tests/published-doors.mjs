@@ -72,6 +72,25 @@ try {
  assert.equal(result.kitchen,'owner_confirmed_inward_right_schematic_angle');
  assert.equal(result.entrance,'owner_confirmed_outward_right_schematic_angle');
  for(const id of ['kitchen-entry','entrance-main-door'])assert.ok(result.doors.find(d=>d.id===id).arcs>0,'Missing swing arc '+id);
+ const wardrobe=await frame.evaluate(()=>{
+  const {data,database}=window.twinGeometry,r=database.records;
+  const room=r.rooms.find(q=>q.id===9),corner=r.architecture.find(q=>q.id==='face-3439785');
+  const start=Math.max(...corner.triangles.flat().map(p=>p[1]));
+  const plan=data.working.architectural_plan;
+  const far=plan.wall_sections.find(w=>w.id==='unverified-section-3');
+  const farY=Math.max(...far.rings.flat().map(p=>p[1]));
+  const dimension=plan.room_dimensions.find(d=>d.id===-9201);
+  const ceiling=data.working.surfaces.filter(s=>s.entity_id==='ceiling-room-9').flatMap(s=>s.pts);
+  return {length:farY-start,dimension:dimension.length_mm,clearLength:room.geometry.cabinet_reconstruction.internal_length_model_mm,
+   ceilingMatchesFarInside:Math.abs(Math.max(...ceiling.map(p=>p[1]))-Math.min(...far.rings.flat().map(p=>p[1])))<.001};
+ });
+ assert.ok(Math.abs(wardrobe.length-2635)<.001);
+ assert.equal(wardrobe.dimension,2635);
+ assert.ok(wardrobe.clearLength>1950&&wardrobe.ceilingMatchesFarInside);
+ result.wardrobe=wardrobe;
+ await frame.locator('#roomfocus').selectOption('9');
+ await frame.locator('#plan .dim-number').filter({hasText:'2635'}).first().waitFor({state:'visible',timeout:30000});
+ await page.screenshot({path:out+'/wardrobe-plan.png',animations:'disabled',timeout:30000});
  const threeNav=frame.locator('#nav').getByText(/3D|3Д|Трёхмерная/i,{exact:false}).first();
  await threeNav.click({timeout:60000});
  await frame.waitForFunction(()=>typeof window.homeTwinInspection?.door==='function',undefined,{timeout:120000});

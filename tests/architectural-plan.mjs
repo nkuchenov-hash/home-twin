@@ -156,3 +156,30 @@ console.log('Living entrance front is coplanar in plan and 3D');
   if(q.ceiling_mesh_m2!=null)assert.equal(schedule[key+'_ceiling_3d_m2'],q.ceiling_mesh_m2);
  }
  console.log('Final room area schedule matches actual plan and independently measured floor meshes');
+
+
+ // A revised source length must move the divider, floor, ceiling, and
+ // drawing together while the owner-identified near corner stays in place.
+ {
+  const copy=JSON.parse(read('apartment-db.json')),changed={};
+  const survey=copy.survey.additional_surveys.find(q=>q.id==='wardrobe');
+  survey.length_mm+=20;
+  survey.door_wall_to_opening_mm+=20;
+  win.HomeTwinWorking.openDatabase(changed,copy);
+  const baseline=r.rooms.find(q=>q.id===9),revised=copy.records.rooms.find(q=>q.id===9);
+  assert.deepEqual(revised.working.anchor,baseline.working.anchor);
+  assert.ok(Math.abs(revised.geometry.bounds[3]-baseline.geometry.bounds[3]-20)<.001);
+  const maxY=points=>Math.max(...points.map(v=>v[1]));
+  const wall=plan=>plan.wall_sections.find(q=>q.id==='unverified-section-3').rings[0];
+  assert.ok(Math.abs(maxY(wall(changed.working.architectural_plan))-maxY(wall(p))-20)<.001);
+  for(const id of ['wardrobe-working-face-57','ceiling-room-9']){
+   const points=d=>d.working.surfaces.filter(f=>f.entity_id===id).flatMap(f=>f.pts);
+   assert.ok(Math.abs(maxY(points(changed))-maxY(points(view))-20)<.001,'Wardrobe mutation did not reach '+id);
+  }
+  const mainFloor=copy.records.floors.find(q=>q.id===revised.geometry.floor_id);
+  const baseFloor=r.floors.find(q=>q.id===baseline.geometry.floor_id);
+  assert.ok(Math.abs(maxY(mainFloor.rings[0])-maxY(baseFloor.rings[0])-20)<.001);
+  const length=changed.working.architectural_plan.room_dimensions.find(q=>q.id===-9201);
+  assert.equal(length.length_mm,2655);
+ }
+ console.log('Wardrobe length mutation updates the partition, floor, ceiling and drawing from one source');

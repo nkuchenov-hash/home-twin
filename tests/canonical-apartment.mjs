@@ -596,17 +596,19 @@ function signature() {
  return JSON.stringify({walls:r.walls.length,architecture:r.architecture.length,elevations:r.elevations.length,photoObjects:r.photo_objects.length,segments:r.segments.length,measurements:r.measurements.length,inventory:r.inventory.items.length,derived:db.derived_dimensions.length,surfaces:result.working.surfaces.length});
 }
 
-// Wardrobe reference: measure from the living entrance door wall, not the
-// cupboard's rear face. Regress the full global coordinate chain.
+// Regress the full chain from the inside corner on the left of the living entrance.
 {
  const wardrobe=r.rooms.find(x=>x.id===9), m=wardrobe.measurement, w=wardrobe.working;
- const ref=r.segments.find(x=>x.id===3438536);
- const y=Math.min(ref.a[1],ref.b[1]), [x,y0,z]=w.anchor;
+ const reference=r.living_wardrobe_geometry_audit.wardrobe_length_reference;
+ const corner=r.architecture.find(q=>q.id==='face-3439785');
+ const y=Math.max(...corner.triangles.flat().map(p=>p[1])), [x,y0,z]=w.anchor;
+ assert.equal(reference.source_ref,corner.id);
+ assert.equal(wardrobe.measurement.length_reference.kind,'living_room_interior_corner_left_of_door');
  const jambs=r.segments.filter(x=>x.id===-9101).sort((a,b)=>a.a[1]-b.a[1]);
  const near=(a,b,label)=>assert.ok(Math.abs(a-b)<.01,label+': '+a+' vs '+b);
  assert.equal(jambs.length,2,'Wardrobe must have two opening-side piers');
- near(y0,y,'Wardrobe envelope anchored to entrance door wall');
- near(jambs[0].b[1]-y,m.door_wall_to_opening_mm,'Door wall to passage');
+ near(y0,y,'Wardrobe envelope anchored to the living-room inside corner');
+ near(jambs[0].b[1]-y,m.door_wall_to_opening_mm,'Living-room corner to passage');
  near(m.door_wall_to_opening_mm,1240,'Owner corrected door-wall reference');
  near(jambs[1].a[1]-jambs[0].b[1],780,'Clear passage width');
  near(y0+m.length_mm-jambs[1].a[1],615,'Opposite wall to passage');
@@ -616,9 +618,9 @@ function signature() {
  near(Math.max(...walls[0].rings[0].map(p=>p[1])),jambs[0].b[1],'First pier plan junction');
  near(Math.min(...walls[1].rings[0].map(p=>p[1])),jambs[1].a[1],'Second pier plan junction');
  const dim=r.measurements.find(d=>d.id===-9204);
- near(dim.a[1],y,'Dimension origin at actual door wall');
+ near(dim.a[1],y,'Dimension origin at the living-room inside corner');
  near(dim.b[1],jambs[0].b[1],'Dimension endpoint at first jamb');
- const faces=result.working.surfaces.filter(a=>/^working-face-(4[3-9]|5[0-4])$/.test(a.entity_id));
+ const faces=result.working.surfaces.filter(a=>/^wardrobe-working-face-(4[3-9]|5[0-4])$/.test(a.entity_id));
  assert.ok(faces.length>=8,'Wardrobe pier 3D surfaces absent');
  assert.ok(faces.every(a=>a.pts.every(p=>p[1]<=jambs[0].b[1]+.01||p[1]>=jambs[1].a[1]-.01)),'3D wall intrudes into passage');
  const cupboard=r.living_wardrobe_geometry_audit.entry_cupboard;
@@ -704,8 +706,8 @@ function signature() {
 // Living-room audit: compare actual plan and mesh, not just stored measurements.
 {
  const living=r.rooms.find(x=>x.id===5),wardrobe=r.rooms.find(x=>x.id===9);
- const ref=r.segments.find(x=>x.id===3438536);
- const doorY=Math.min(ref.a[1],ref.b[1]),f=r.floors.find(x=>x.id===living.geometry.floor_id);
+ const cornerY=r.living_wardrobe_geometry_audit.wardrobe_length_reference.corner_world_xy_mm[1];
+ const f=r.floors.find(x=>x.id===living.geometry.floor_id);
  const [lx,ny,rx,fy]=living.geometry.bounds,wy=wardrobe.working.anchor[1]+wardrobe.measurement.length_mm;
  const near=(a,b,label,t=.01)=>assert.ok(Math.abs(a-b)<t,label+': '+a+' vs '+b);
  const parea=p=>Math.abs(p.reduce((s,v,i)=>{const q=p[(i+1)%p.length];return s+v[0]*q[1]-q[0]*v[1]},0))/2;
@@ -714,7 +716,7 @@ function signature() {
  const a=r.living_north_partition_audit,chain=r.living_wardrobe_geometry_audit.working_outer_chain_mm,office=r.rooms.find(q=>q.id===4).working;
  assert.ok(a&&chain&&!a.field_verified);
  near(fy,office.exterior.outer_end_y_mm-office.exterior.end_thickness_mm,'Living wall plane from common facade');
- near(fy-doorY,chain.overall_depth_mm,'Living reference depth');
+ near(fy-cornerY,chain.overall_depth_mm,'Living reference depth');
  near(fy-wy,chain.main_zone_depth_mm,'Clear main zone depth');
  near(chain.depth_residual_mm,0,'Living and wardrobe chain closure');
  near(r.living_wardrobe_geometry_audit.outer_chain_mm.overall_depth_mm,6330,'Archive depth retained separately');
@@ -974,7 +976,7 @@ for(const [id,index,shape] of [[1015,5,'basin'],[1016,0,'ellipse_y'],[1018,2,'se
  const axis=shape==='ellipse_y'?2:1,center=[q[0]+q[3]/2,q[axis]+q[axis+3]/2];
  assert.ok(v.every(p=>Math.hypot((p[0]-center[0])/(q[3]/2),(p[axis]-center[1])/(q[axis+3]/2))<=1.00001),'Fixture mesh has rectangular corner: '+id);
 }
-assert.ok(loader.includes("new URL('apartment-db.json'"),'Site not using current canonical apartment database');
+assert.match(loader,/new URL\('apartment-db\.json(?:\?v=[^']+)?',location\.href\),\{cache:'no-store'\}/,'Site must fetch the current canonical apartment database');
 assert.ok(loader.includes('type="checkbox" checked> Размеры</label><select id="dimlevel"'),'Engineering dimensions are hidden on first open');
 assert.ok(!loader.includes('Обстановка по фото ≈\',\'<input id="photoobjects" type="checkbox">'),'Office furniture is forced off on first open');
 const entrySurvey=db.records.rooms.find(q=>q.id===3).measurement?.upper_entrance_recess;

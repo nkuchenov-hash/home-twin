@@ -78,9 +78,12 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
 // The wardrobe and living entrance share a longitudinal dimension chain.
 {
  const wardrobe=r.rooms.find(q=>q.id===9);
- const reference=r.segments.find(q=>q.id===3438536);
- const referenceY=Math.min(reference.a[1],reference.b[1]);
- report('wardrobe-origin-at-living-entrance-wall',wardrobe.working.anchor[1],referenceY,p.linear_tolerance_mm,'mm');
+ const cornerFace=r.architecture.find(q=>q.id==='face-3439785');
+ const referenceY=Math.max(...cornerFace.triangles.flat().map(p=>p[1]));
+ report('wardrobe-origin-at-living-inside-corner',wardrobe.working.anchor[1],referenceY,p.linear_tolerance_mm,'mm');
+ const partition=r.uncertain_walls.find(q=>q.id==='unverified-section-3');
+ const farY=Math.max(...partition.rings[0].map(p=>p[1]));
+ report('wardrobe-length-from-living-inside-corner',farY-referenceY,wardrobe.measurement.length_mm,p.linear_tolerance_mm,'mm');
 }
 
 const a=room.measurement.upper_entrance_recess;
