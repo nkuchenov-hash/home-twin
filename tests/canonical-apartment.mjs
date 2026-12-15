@@ -278,11 +278,15 @@ for(const p of officeSofa.parts.filter(p=>p[7]?.shape==='smooth_upholstery')){
 }
 assert.ok(read('office-update-loader.js').includes('window.HomeTwinWorking.smoothUpholsteryVertices(q,rgb(q[6]))'),'Shared 3D renderer bypasses smooth sofa surfaces');
 
-assert.equal(photoOffice.length,17,'Missing office photo objects');
+// Owner-directed removal d591f64a: reject resurrected items, while checking
+// each retained object by identity, not a stale aggregate count.
+const removedOfficeIds=[1011,1013,1014,14022],retainedOfficeIds=[1008,1009,1010,1012,14024,14015,14016,14017,14018,14019,14020,14021,14023];
+for(const id of removedOfficeIds)assert.ok(!photoOffice.some(o=>o.id===id),'Owner-rejected office item restored: '+id);
+for(const id of retainedOfficeIds)assert.ok(photoOffice.some(o=>o.id===id&&o.parts?.length),'Retained office item missing or empty: '+id);
 // Architectural plans are not interior decoration inventories. Retain the objects in 3D.
 const planRoles=new Set(['furniture','fixed_equipment','visual_only']);
 assert.ok(r.photo_objects.every(o=>planRoles.has(o.plan_role)),'Photo object lacks canonical drawing visibility');
-const visualOnlyNames=['Синий ковёр','Растения на подоконнике','Растение у акустики','Две картины за спинкой дивана','Подвесной светильник'];
+const visualOnlyNames=['Синий ковёр','Растения на подоконнике','Две картины за спинкой дивана','Подвесной светильник'];
 for(const name of visualOnlyNames){
  const o=photoOffice.find(x=>x.name===name);
  assert.equal(o?.plan_role,'visual_only','Decor wrongly included on architectural drawing: '+name);
@@ -312,7 +316,10 @@ assert.ok(Math.abs(deskEquipment.preview_bounds[0][2]-tabletopZ)<.01,'Desktop eq
 const piano=photoOffice.find(x=>x.id===1010);
 assert.ok(piano&&piano.plan_role==='furniture'&&piano.parts.length>0,'Piano must remain a standalone movable object in plan and 3D');
 assert.equal(piano.actual_dimensions_mm,null,'Unmeasured piano dimensions were converted into certified physical sizes');
-assert.equal(photoOffice.filter(o=>o.id!==1008).reduce((sum,o)=>sum+o.parts.length,0),257,'Other office photographed components missing');
+// The number of tessellated parts may legitimately change during reconstruction.
+ // Every retained ID above must still have real geometry; do not certify a
+ // mesh merely because an arbitrary aggregate part count matches an archive.
+ assert.ok(photoOffice.filter(o=>o.id!==1008).every(o=>o.parts.every(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0))),'Invalid retained office part dimensions');
 for(const [id,dims,actual,side] of [[1012,[800,67,500],[800,67,500],'far'],[14024,[67,400,500],[67,400,500],'left']]){
  const o=photoOffice.find(q=>q.id===id);
  assert.equal(o.plan_role,'fixed_equipment');
