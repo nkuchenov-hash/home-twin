@@ -432,6 +432,7 @@ function completeEntryBaseboards(db){
  const room=r.rooms.find(q=>q.id===3),floor=r.floors.find(q=>q.id===room.geometry.floor_id),ring=floor.rings[0],z=r.architecture.find(q=>q.id==='face-'+floor.id)?.triangles?.[0]?.[0]?.[2];
  if(!Number.isFinite(z))return;
  const c=entryConstraints(db),depth=c.baseboard,h=b.working_height_mm;
+ const wallFaceRuns=db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone')?.baseboard?.wall_face_runs||[];
  assert(depth===b.projection_mm&&h>0,'entry baseboard dimensions');
  const recess=room.measurement.upper_entrance_recess,anchor=recess.design_candidate.anchor,back=anchor.world_y_back,xMax=anchor.world_x_left,cornerX=xMax-recess.width_mm;
  const xRight=ring.filter(p=>Math.abs(p[0]-xMax)<5).map(p=>p[0]),kitchenY=Math.max(...ring.map(p=>p[1])),leftArm=ring.find(p=>Math.abs(p[1]-kitchenY)<.01&&p[0]>cornerX-100&&p[0]<cornerX+200)?.[0];
@@ -445,6 +446,7 @@ function completeEntryBaseboards(db){
   const entryDoorWall=minX>=Math.min(...xRight)-5&&maxX<=xMax+5&&minY>=back-1;
   const kitchenWall=Math.abs(minY-kitchenY)<.01&&Math.abs(maxY-kitchenY)<.01&&Number.isFinite(leftArm)&&minX>=leftArm-1;
   const rackWall=Number.isFinite(leftArm)&&Math.abs(minX-leftArm)<.01&&Math.abs(maxX-leftArm)<.01&&minY>=back+1000;
+  if(rackWall&&wallFaceRuns.some(v=>v.replaces_floor_outline_run))continue;
   if(!nicheWall&&!entryDoorWall&&!kitchenWall&&!rackWall)continue;
   let segments=[[0,L]];
   if(nicheWall&&L>1000&&minX<cornerX-300){const cut=(cornerX-300-p[0])/u[0];segments=u[0]>0?[[Math.max(0,cut),L]]:[[0,Math.min(L,cut)]];}
@@ -455,6 +457,16 @@ function completeEntryBaseboards(db){
    segments=segments.flatMap(([l,k])=>b<=l||a>=k?[[l,k]]:[[l,Math.min(k,a)],[Math.max(l,b),k]].filter(([x,y])=>y-x>.1));
   }
   for(const [l,k] of segments){if(k-l<.1)continue;const a=[p[0]+l*u[0],p[1]+l*u[1]],b=[p[0]+k*u[0],p[1]+k*u[1]];box(a,b,n);runs.push({wall_edge:i,a,b,normal:n,projection_mm:depth});}
+ }
+ // The white pier and rack wall have photo-observed skirting. Use the actual
+ // vertical architectural face, not the offset/diagonal imported floor edge.
+ for(const spec of wallFaceRuns){
+  const face=r.architecture.find(q=>q.id===spec.face_id),pts=face?.triangles.flat();
+  assert(pts?.length,'photo-observed skirting wall face missing '+spec.face_id);
+  const ax=spec.axis,other=1-ax,[lo,hi]=ext(pts,ax),[v0,v1]=ext(pts,other);
+  assert(hi>lo&&Math.abs(v1-v0)<.01,'skirting wall face must be vertical and planar '+spec.face_id);
+  const p=ax===0?[lo,v0]:[v0,lo],q=ax===0?[hi,v0]:[v0,hi],n=spec.inward_normal;
+  box(p,q,n);runs.push({wall_face_id:spec.face_id,a:p,b:q,normal:n,projection_mm:depth,source_status:spec.source_status});
  }
  if(triangles.length)r.architecture.push({id,room_id:3,kind:'finish',parent_floor_id:floor.id,material_id:entry.id,source_status:b.source_status,source_refs:b.source_refs,field_verified:false,render_only:true,color:b.color,triangles,runs,working_height_mm:h});
 }

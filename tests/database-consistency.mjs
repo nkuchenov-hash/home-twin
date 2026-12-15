@@ -97,6 +97,23 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
  assert.equal(JSON.stringify({fin,zone,mesh:fr.architecture.find(q=>q.id==='entrance-tile-floor-threshold'),base:fr.architecture.find(q=>q.id==='entrance-photo-baseboards'),transition:survey.floor.transition}),snap,'Entrance rebuild not idempotent');
 }
 
+
+// Photo-observed opposite pier skirting must touch the actual wall plane,
+// not a displaced archived floor edge. Both parts use the same measured thickness.
+{
+ const sk=r.architecture.find(q=>q.id==='entrance-photo-baseboards');
+ const survey=db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone');
+ for(const spec of survey.baseboard.wall_face_runs||[]){
+  const face=r.architecture.find(q=>q.id===spec.face_id),pts=face.triangles.flat(),ax=spec.axis,other=1-ax;
+  const run=sk.runs.find(q=>q.wall_face_id===spec.face_id);
+  assert.ok(run,'Missing photo-observed skirting '+spec.face_id);
+  assert.equal(run.a[other],pts[0][other]);assert.equal(run.b[other],pts[0][other]);
+  assert.equal(run.a[ax],Math.min(...pts.map(p=>p[ax])));
+  assert.equal(run.b[ax],Math.max(...pts.map(p=>p[ax])));
+  assert.equal(run.projection_mm,survey.owner_measurements_mm.baseboard_projection);
+ }
+}
+
 const known=new Map(p.known_conflicts.map(q=>[q.id,q]));for(const q of issues){console.log('OPEN',JSON.stringify(q));const k=known.get(q.id);assert.ok(k,'New contradiction: '+q.id);assert.ok(q.unit==='mm'&&q.residual<=k.maximum_residual_mm+0.001,'Worsened contradiction: '+q.id)}
 for(const k of known.keys())assert.ok(issues.some(q=>q.id===k),'Resolved exception must be removed: '+k);
 // Known conflicts are diagnostics, never a successful release check.
