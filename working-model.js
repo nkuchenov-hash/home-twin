@@ -2760,17 +2760,18 @@ function sewnBackCushionVertices(q,color){
  function point(u,v,side){
   const U=2*u-1,V=2*v-1,au=Math.abs(U),av=Math.abs(V);
   // Four lifted corners; the top and bottom hems sag toward the middle.
-  const taper=1-.065*Math.pow(1-av,1.2);
+  const taper=1-.022*Math.pow(1-av,1.2);
   const yy=y+d*(.5+.5*U*taper);
-  const topDip=(m.top_center_dip_mm||42)*(1-Math.pow(au,2.4));
-  const bottomRise=12*(1-au*au);
+  const topDip=(m.top_center_dip_mm??24)*(1-Math.pow(au,2.8));
+  const bottomRise=5*(1-au*au);
   const zz=z+bottomRise+v*(h-topDip-bottomRise);
-  const center=.38+.25*v+.025*Math.sin(Math.PI*U)*Math.sin(Math.PI*v);
-  const fullness=Math.pow(Math.max(0,(1-Math.pow(au,2.7))*(1-Math.pow(av,2.4))),.48);
+  // The lower sewn edge sits forward, while the top edge leans back against the folding support.
+  const center=.055+.70*v+.012*Math.sin(Math.PI*U)*Math.sin(Math.PI*v);
+  const fullness=Math.pow(Math.max(0,(1-Math.pow(au,4.2))*(1-Math.pow(av,3.8))),.56);
   const folds=(.019*Math.sin(U*29+V*3)*Math.exp(-Math.pow((au-.87)/.15,2))+
     .027*Math.sin(U*23+V*5)*Math.exp(-Math.pow((v-.09)/.14,2)))*fullness;
-  const thickness=side<0?.46:.31;
-  const xx=x+w*clamp01(center+side*(.008+thickness*fullness+folds));
+  const thickness=side<0?.93*Math.max(0,center-.012):.72*Math.max(0,.985-center);
+  const xx=x+w*clamp01(center+side*(.006+thickness*fullness+folds));
   return [xx,yy,zz];
  }
  function vertex(u,v,side){const p=point(u,v,side),e=.0004;
