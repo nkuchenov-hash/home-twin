@@ -62,6 +62,75 @@ function pointSegment(p,e){
 }
 const roomProximity=(p,rooms)=>rooms.filter(r=>r.edges.some(e=>pointSegment(p,e)<=600)).map(r=>r.id);
 // 600 mm is a spatial search radius for triage only; it does not assert ownership.
+// Independent planar arrangement: exact slab integration in floating point.\nfunction wallFloorUnionArea(floor, walls, openings){
+ const eps=1e-8, bounds=g=>{const p=g.rings.flat();return [Math.min(...p.map(v=>v[0])),Math.min(...p.map(v=>v[1])),Math.max(...p.map(v=>v[0])),Math.max(...p.map(v=>v[1]))];};
+ const fb=bounds(floor),intersects=g=>{const b=bounds(g);return b[0]<fb[2]&&b[2]>fb[0]&&b[1]<fb[3]&&b[3]>fb[1];};
+ const ws=walls.filter(intersects),os=openings.filter(intersects),groups=[floor,...ws,...os],edges=[],xs=[fb[0],fb[2]];
+ const addX=x=>{if(x>fb[0]&&x<fb[2])xs.push(x);};
+ for(let k=0;k<groups.length;k++)for(const ring of groups[k].rings){
+  for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length];addX(a[0]);if(a[0]===b[0])continue;
+   const lo=Math.min(a[0],b[0]),hi=Math.max(a[0],b[0]);if(lo>=fb[2]||hi<=fb[0])continue;
+   edges.push({k,a,b,lo,hi,slope:(b[1]-a[1])/(b[0]-a[0])});}
+ }
+ const at=(e,x)=>e.a[1]+(x-e.a[0])*e.slope;
+ // Edge crossings partition the integration axis into slabs of fixed event order.
+ for(let i=0;i<edges.length;i++)for(let j=i+1;j<edges.length;j++){
+  const a=edges[i],b=edges[j],lo=Math.max(a.lo,b.lo,fb[0]),hi=Math.min(a.hi,b.hi,fb[2]);
+  if(hi-lo<=eps||a.slope===b.slope)continue;
+  const mid=(lo+hi)/2,x=mid+(at(b,mid)-at(a,mid))/(a.slope-b.slope);
+  if(x>lo&&x<hi)addX(x);
+ }
+ xs.sort((a,b)=>a-b);const X=xs.filter((x,i)=>i===0||x-xs[i-1]>eps);
+ const detail=ws.map(w=>({wall_id:w.id,raw_overlap_mm2:0,net_overlap_mm2:0}));
+ let floorArea=0,raw=0,net=0,duplicate=0;
+ for(let i=1;i<X.length;i++){
+  const dx=X[i]-X[i-1],m=(X[i]+X[i-1])/2;
+  const events=edges.filter(e=>e.lo<m&&m<e.hi).map(e=>({k:e.k,y:at(e,m)})).sort((a,b)=>a.y-b.y||a.k-b.k);
+  const on=new Set();
+  for(let j=0;j<events.length;j++){
+   const e=events[j];if(on.has(e.k))on.delete(e.k);else on.add(e.k);
+   if(j===events.length-1||!on.has(0))continue;
+   const area=(events[j+1].y-e.y)*dx; if(area<=0)continue;
+   floorArea+=area;
+   const ids=[...on].filter(k=>k>=1&&k<=ws.length);
+   if(!ids.length)continue;
+   const opening=[...on].some(k=>k>ws.length);
+   raw+=area;if(!opening)net+=area;
+   if(ids.length>1)duplicate+=area;
+   for(const k of ids){detail[k-1].raw_overlap_mm2+=area;if(!opening)detail[k-1].net_overlap_mm2+=area;}
+  }
+  if(on.size)throw Error('Odd polygon event count in floor/wall union '+floor.id);
+ }
+ return {floor_area_mm2:floorArea,raw_union_overlap_mm2:raw,net_union_overlap_mm2:net,multiple_wall_coverage_mm2:duplicate,by_wall:detail.filter(q=>q.raw_overlap_mm2>0).sort((a,b)=>b.raw_overlap_mm2-a.raw_overlap_mm2),numerical_x_event_epsilon_mm:eps};
+}
+
+function verifyWallFloorUnionFixtures(){
+ const rect=(id,x,y,w,h)=>({id,rings:[[[x,y],[x+w,y],[x+w,y+h],[x,y+h]]]});
+ const floor=rect('floor',0,0,10,10),eq=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,a+' != '+b);
+ const a=wallFloorUnionArea(floor,[rect('a',0,0,6,10),rect('b',4,0,6,10)],[rect('door',4,0,2,10)]);
+ eq(a.raw_union_overlap_mm2,100);eq(a.net_union_overlap_mm2,80);eq(a.multiple_wall_coverage_mm2,20);
+ eq(a.by_wall.reduce((n,w)=>n+w.raw_overlap_mm2,0),120);
+ const hole={...floor,rings:[floor.rings[0],rect('hole',2,2,6,6).rings[0]]};
+ const b=wallFloorUnionArea(hole,[rect('wall',0,0,10,10)],[]);eq(b.floor_area_mm2,64);eq(b.raw_union_overlap_mm2,64);
+ const c=wallFloorUnionArea(floor,[{id:'tri',rings:[[[0,0],[10,0],[0,10]]]}],[{id:'cut',rings:[[[10,0],[10,10],[0,0]]]}]);
+ eq(c.raw_union_overlap_mm2,50);eq(c.net_union_overlap_mm2,25);
+ const d=wallFloorUnionArea(floor,[rect('thin',9.99,0,.02,10)],[]);eq(d.raw_union_overlap_mm2,.1);
+ const contact=wallFloorUnionArea(floor,[rect('contact',10,0,2,10)],[]);eq(contact.raw_union_overlap_mm2,0);
+ const reversed=wallFloorUnionArea({...floor,rings:[floor.rings[0].slice().reverse()]},[rect('b',4,0,6,10),rect('a',0,0,6,10)],[rect('door',4,0,2,10)]);
+ eq(reversed.raw_union_overlap_mm2,100);eq(reversed.net_union_overlap_mm2,80);
+ return {fixtures:6,overlap:a,hole:b,crossing:c,sub_mm2:d,contact,reversed};
+}
+function auditWallFloorUnion(db,view){
+ const r=db.records,p=view.working.architectural_plan;
+ return r.rooms.map(room=>{
+  const floor=r.floors.find(f=>f.id===room.geometry.floor_id);
+  assert.ok(floor,'Missing room floor '+room.id);
+  const q=wallFloorUnionArea(floor,p.wall_sections,p.openings);
+  assert.ok(q.net_union_overlap_mm2<=q.raw_union_overlap_mm2+1e-7&&q.raw_union_overlap_mm2<=q.floor_area_mm2+1e-7,'Invalid union area '+room.id);
+  return {room_id:room.id,room_name:room.name,floor_id:floor.id,...q};
+ });
+}
+
 function audit(db,view){
  const r=db.records,p=view.working.architectural_plan,plan=p.wall_boundary;
  const rooms=r.rooms.map(q=>({id:q.id,name:q.name,edges:ringEdges([r.floors.find(f=>f.id===q.geometry.floor_id)])}));
@@ -209,6 +278,9 @@ const win={},db=JSON.parse(read('apartment-db.json')),view={};
 new Function('window',read('working-model.js'))(win);
 win.HomeTwinWorking.openDatabase(view,db);
 const report=audit(db,view);
+report.wall_floor_union_fixtures=verifyWallFloorUnionFixtures();
+report.wall_floor_union=auditWallFloorUnion(db,view);
+report.wall_floor_union_limits=['Plan-section material union after subtracting plan openings, not a proof of 3D solid overlap.','Raw and net overlaps are distinct; duplicate coverage is counted once in union.','No reporting threshold of 1 mm²; tiny positive floating-point residuals are diagnostic.'];
 report.resolved_body_checks=verifyResolvedBodies(db,view,win.HomeTwinWorking);
 report.prism_shell_fixtures=verifyPrismFixtures(win.HomeTwinWorking);
 report.wall_component_union=verifyWallComponentUnion(db,view,win.HomeTwinWorking);
