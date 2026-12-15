@@ -2366,12 +2366,42 @@ function reconcileMeasuredWallCuts(db){
 }
 // Join the two reconstructed facade piers across the office/living partition.
 // Square the unmeasured bedroom partition using the existing entrance-end anchor.
+// Align both finished planes of the unmeasured living-room facade to the
+// office reference, retaining its common structural thickness and window width.
+function reconcileLivingNorthPartition(db){
+ const r=db.records,office=r.rooms.find(q=>q.id===4)?.working,room=r.rooms.find(q=>q.id===5);
+ const floor=r.floors.find(q=>q.id===room?.geometry?.floor_id),spec=r.exterior_wall_template?.windows.find(q=>q.id===3437783);
+ if(!office?.exterior||!floor)return;
+ const target=office.exterior.outer_end_y_mm-office.exterior.end_thickness_mm;
+ const old=Math.max(...floor.rings[0].map(p=>p[1])),delta=old-target;
+ if(Math.abs(delta)<.01){if(spec)spec.inside=target;return;}
+ const x0=Math.min(...floor.rings[0].map(p=>p[0])),x1=spec?.span[1]??room.geometry.bounds[2]+9,oldOuter=spec?.old_outer??Math.max(...r.architecture.find(q=>q.id==='face-3434730').triangles.flat().map(p=>p[1]));
+ assert(Math.abs(delta)<100&&oldOuter>old,'living north facade alignment');
+ const move=p=>{
+  const [x,y,...rest]=p;if(x<x0-.01||x>x1+.01||y<old-.01||y>oldOuter+.01)return p;
+  const yy=Math.abs(y-old)<.01?target:mix(target,oldOuter,(y-old)/(oldOuter-old));
+  return [x,yy,...rest];
+ };
+ floor.rings=floor.rings.map(q=>q.map(move));floor.area=area(floor.rings[0])/1e6;
+ room.geometry={...room.geometry,bounds:bounds(floor.rings.flat()),area_m2:floor.area,source_status:'calculated_from_common_north_facade'};
+ for(const q of [...r.walls,...r.uncertain_walls])q.rings=q.rings.map(ring=>ring.map(move));
+ for(const q of r.architecture.filter(q=>['architecture','floor'].includes(q.kind)&&q.triangles?.length)){
+  const ts=q.triangles;if(ts.some(tr=>tr.some(p=>move(p)!==p))){q.triangles=ts.map(tr=>tr.map(move));q.source_status='calculated_from_common_north_facade';q.field_verified=false;}
+ }
+ for(const q of r.segments){const A=move(q.a),B=move(q.b);if(A!==q.a||B!==q.b){q.a=A;q.b=B;q.length=Math.hypot(B[0]-A[0],B[1]-A[1]);q.source_status='working';}}
+ for(const q of r.measurements.filter(q=>q.source_status==='archive'&&q.a&&q.b)){const A=move(q.a),B=move(q.b);if(A!==q.a||B!==q.b){q.a=A;q.b=B;q.length_mm=Math.hypot(...A.map((v,j)=>B[j]-v));q.source_status='calculated_working';}}
+ if(spec)spec.inside=target;
+ r.living_north_partition_audit={archive_inside_plane_mm:old,inside_plane_mm:target,reference_room_id:4,field_verified:false};
+}
+
 function reconcileBedroomEastPartition(db){
  const r=db.records,room=r.rooms.find(q=>q.id===1),floor=r.floors.find(q=>q.id===room.geometry?.floor_id);
  const inner=r.segments.find(q=>q.id===3436091),outer=r.segments.find(q=>q.id===3438369),spec=r.exterior_wall_template?.windows.find(q=>q.id===3435245);
- if(!floor||!inner||!outer||!spec)return;
+ if(!floor||!inner||!outer)return;
+ const window=r.windows.find(q=>q.id===3435245);if(!window)return;
  const [far,near]=[inner.a,inner.b].sort((a,b)=>a[1]-b[1]),[farOuter,nearOuter]=[outer.a,outer.b].sort((a,b)=>a[1]-b[1]);
- const fixed=spec.hi,delta=near[0]-far[0],Y=near[1],y=far[1],targetOuter=nearOuter[0],targetInner=near[0];
+ const fixed=spec?.hi??Math.max(...window.rings.flat().map(p=>p[0])),delta=near[0]-far[0],Y=near[1],y=far[1],targetOuter=nearOuter[0],targetInner=near[0];
+ if(Math.abs(delta)<.01&&Math.abs(nearOuter[0]-farOuter[0])<.01)return;
  assert(Y>y&&far[0]>fixed&&delta>0&&targetOuter>targetInner,'bedroom partition archive geometry');
  const oldAt=(A,B,v)=>mix(A[0],B[0],clamp((v-A[1])/(B[1]-A[1]),0,1));
  const move=p=>{
@@ -2388,7 +2418,7 @@ function reconcileBedroomEastPartition(db){
  }
  for(const q of r.segments){const A=move(q.a),B=move(q.b);if(A!==q.a||B!==q.b){q.a=A;q.b=B;q.length=Math.hypot(B[0]-A[0],B[1]-A[1]);q.source_status='working';}}
  for(const q of r.measurements.filter(q=>q.source_status==='archive'&&q.a&&q.b)){const A=move(q.a),B=move(q.b);if(A!==q.a||B!==q.b){q.a=A;q.b=B;q.length_mm=Math.hypot(...A.map((v,j)=>B[j]-v));q.source_status='calculated_working';}}
- spec.span=[spec.span[0],targetOuter];
+ if(spec)spec.span=[spec.span[0],targetOuter];
  for(const id of [inner.id,outer.id]){
   const seg=r.segments.find(q=>q.id===id),face=r.faces.find(q=>q.id===id);
   if(!face?.loops?.length)continue;const old=Math.max(...face.loops.flat().map(p=>p[0]));if(old>0)face.loops=face.loops.map(loop=>loop.map(p=>[p[0]*seg.length/old,p[1]]));
@@ -2501,6 +2531,7 @@ function openDatabase(D,db){
  reconstructBedroomDoor(db);
  instantiateSharedInteriorDoors(db);
  reconcileBedroomEastPartition(db);
+ reconcileLivingNorthPartition(db);
  completeSharedWoodFloor(db);
  completeDoorwayFloorTransitions(db);
  completeEntryBaseboards(db);
