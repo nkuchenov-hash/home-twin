@@ -84,7 +84,20 @@ try{
   assert.ok(visibleDoors.every(d=>d.visible),'Hidden or zero-size door: '+JSON.stringify(visibleDoors));
   summary.visibleDoors=visibleDoors;
   assert.equal(visibleDoors.length,8,'Unexpected duplicate door symbols');
-  await page.screenshot({path:path.join(out,'architectural-plan.png'),animations:'disabled',timeout:30000});
+  // Capture Chromium's actual composited viewport without Playwright's
+  // animation/scroll stabilization, which stalls while the WebGL loop runs.
+  const cdp=await page.context().newCDPSession(page);
+  let screenshotDeadline;
+  try{
+   const shot=await Promise.race([
+    cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false}),
+    new Promise((_,reject)=>{screenshotDeadline=setTimeout(()=>reject(Error('Architectural plan compositor capture timed out')),30000);})
+   ]);
+   const bytes=Buffer.from(shot.data,'base64');
+   assert.ok(bytes.length>1000&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),'Invalid browser plan PNG');
+   fs.writeFileSync(path.join(out,'architectural-plan.png'),bytes);
+   summary.captureMethod='chromium-compositor';
+  }finally{clearTimeout(screenshotDeadline);await cdp.detach();}
   record('architectural-plan',summary);
   await nav.click();
   await frame.waitForFunction(()=>!!window.homeTwinInspection,undefined,{timeout:60000});
