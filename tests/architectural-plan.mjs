@@ -64,3 +64,24 @@ for(const [id,x] of [[3436091,bed.inside_plane_x_mm],[3438369,bed.outside_plane_
 const bf=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===1).geometry.floor_id);
 assert.ok(bf.rings[0].filter(q=>q[0]>bed.inside_plane_x_mm-1).every(q=>Math.abs(q[0]-bed.inside_plane_x_mm)<.01));
 console.log('Bedroom floor and 3D partition are orthogonal; north facade is coplanar');
+
+
+ // Owner-confirmed single finished plane at the living entrance.
+const entryFront=r.living_entrance_front_audit,front=entryFront.front_y_mm;
+assert.ok(entryFront.old_step_mm>0);
+for(const id of ['wall-section-1','wall-section-3','wall-section-13']){
+ const wall=p.wall_sections.find(w=>w.id===id);
+ assert.ok(Math.abs(Math.min(...wall.rings.flat().map(q=>q[1]))-front)<.01,id+' front must be flush');
+}
+const leftFace=view.working.surfaces.filter(q=>q.entity_id==='face-3438814').flatMap(q=>q.pts);
+assert.ok(leftFace.length&&leftFace.every(q=>Math.abs(q[1]-front)<.01),'3D left wall must be flush');
+const cupboard=r.photo_objects.find(q=>q.id===13101);
+assert.ok(Math.abs(Math.min(...cupboard.plan_rings.flat().map(q=>q[1]))-front)<.01);
+const livingDoor=r.plan_features.find(q=>q.entity_id==='living-entry'&&q.kind==='door_opening_symbol');
+assert.ok(Math.abs(Math.min(...livingDoor.closed_leaf.map(q=>q[1]))-front)<.01);
+for(const [id,index] of [[58,0],[62,0]]){
+ const object=r.objects.find(q=>q.id===id);
+ assert.ok(Math.abs(object.outline[0][index][1]-front)<.01,'Left cupboard facade must be flush');
+}
+assert.ok(p.room_dimensions.filter(d=>d.room_id===9).every(d=>d.overview_eligible===false),'Keep wardrobe dimensions in its detail view, not over the label');
+console.log('Living entrance front is coplanar in plan and 3D');
