@@ -258,6 +258,22 @@ assert.ok(officeSofa.parts.filter((p,i)=>officeSofa.part_roles[i]==='decorative_
 assert.equal(officeSofa.part_roles.filter(x=>x==='foot').length,4,'Four sofa feet');
 assert.deepEqual(officeSofa.actual_dimensions_mm,[1030,2200,1020],'Office sofa measured dimensions changed');
 assert.equal(officeSofa.upholstery_material.pattern,'none','Office sofa must be plain fabric');
+// Owner correction: rectangular arm panels, real raised side-face piping and no legacy fabric grid.
+for(const role of ['left_arm_panel','right_arm_panel']){
+ const p=officeSofa.parts[officeSofa.part_roles.indexOf(role)],m=p[7];
+ assert.deepEqual(p.slice(3,6),[1030,95,585]);
+ assert.ok(!m.arm_panel_side&&!m.bottom_inset_start&&!m.bottom_inset_end&&!m.pillow_lean,'Arm panel must not be tapered or warped');
+ assert.ok(m.radius_mm<=5&&m.edge_seams.length===2&&m.edge_seams.every(s=>s.axis===1&&s.radius_mm>=4&&s.inset_fraction>=2),'Arm piping must be raised and visible on both side faces');
+ const mesh=engine.smoothUpholsteryVertices(p,[76,120,135,255]);
+ const piping=mesh.filter(v=>v[6][0]<65);
+ for(const sign of [-1,1]){
+  const face=p[1]+(sign>0?p[4]:0),side=piping.filter(v=>Math.abs(v[1]-face)<3);
+  assert.ok(side.length>100,'Missing exposed side piping');
+  for(const axis of [0,2])assert.ok(Math.max(...side.map(v=>v[axis]))-Math.min(...side.map(v=>v[axis]))>p[axis+3]-35,'Piping does not encircle arm panel');
+ }
+}
+assert.ok(read('office-update-loader.js').includes('plainSofa&&this.flattenSofaAtlasPixels'),'Legacy fabric atlas must be flattened');
+assert.ok(read('office-update-loader.js').includes('return source*(.86+.25*max(dot(normalize(n)'),'Blue upholstery must bypass periodic material sampling');
 assert.equal(officeSofa.parts.filter(p=>p[7]?.shape==='smooth_upholstery').length,13,'Missing upholstered and folded textile surfaces');
 
 assert.equal(officeSofa.parts.filter(p=>p[7]?.pillow_softness>0).length,2,'Office sofa must have two stuffed back cushions, not rectangular blocks');

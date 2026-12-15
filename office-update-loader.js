@@ -219,7 +219,7 @@ window.HomeOffice={
    const wood=sharedWood&&await this.loadApprovedWoodFloor(sharedWood);
    if(wood){html=html.replace('</head>','<script type="application/json" id="ht-wood-pixels">'+JSON.stringify(wood)+'</'+'script></head>');}
    else if(sharedWood)console.warn('Home Twin: approved wood floor texture unavailable');
-   const sofaChanged=false; // Office sofa now uses the calibrated photo swatches in the canonical shader.
+   const sofaChanged=plainSofa&&this.flattenSofaAtlasPixels(img.data,c.width,c.height,md.swatches); // Never inherit the repeating legacy upholstery atlas.
    const bathroomChanged=geometryOnlyBath?this.flattenBathroomWallAtlasPixels(img.data,c.width,c.height,md.swatches):[];
    if(geometryOnlyBath&&!bathroomChanged.length)console.warn('Home Twin: no matching legacy wall-ceramic swatch; inspect material atlas names',md.swatches.map(s=>s.material));
    if(!sofaChanged&&!bathroomChanged.length)return html;
@@ -289,7 +289,7 @@ window.HomeOffice={
  },
  async load(key,entry){
   try{
-   const [r,script]=await Promise.all([fetch(new URL('apartment-db.json?v=connected-door-sections-20261215',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=sofa-rectangular-raised-piping-20261215',location.href),{cache:'no-store'})]);
+   const [r,script]=await Promise.all([fetch(new URL('apartment-db.json?v=connected-door-sections-20261215',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=sofa-plain-visible-piping-20261215',location.href),{cache:'no-store'})]);
    if(!r.ok||!script.ok)throw Error('Не загружена единая рабочая база квартиры');
    const db=await r.json();
    // Choose a non-destructive design option from the same canonical apartment.
@@ -453,7 +453,7 @@ vec4 htSofaSample(vec2 uv){
 }
 float htSofaCloth(vec2 uv){return htSofaSample(uv).a;}
 vec3 htSofaPrint(vec2 uv){return htSofaSample(uv).rgb;}
-vec3 htSofaFinish(vec3 col,vec3 source,vec3 p,vec3 n,int id){if(id!=1008)return col;vec3 w=pow(abs(n),vec3(4.0));w/=max(dot(w,vec3(1.0)),.001);if(source.g>source.r*1.12&&source.g>source.b*1.12){vec3 tint=htSofaPrint(p.yz/21.0)*w.x+htSofaPrint(p.xz/21.0)*w.y+htSofaPrint(p.xy/21.0)*w.z;return tint*clamp(length(col)/max(length(source),.01),.45,1.3);}if(source.b<=source.r*1.10||source.g<=source.r*1.10)return col;float t=htSofaCloth(p.yz/1.8)*w.x+htSofaCloth(p.xz/1.8)*w.y+htSofaCloth(p.xy/1.8)*w.z;float lod=1.0-smoothstep(1.0,7.0,max(length(dFdx(p)),length(dFdy(p))));return col*(1.0+t*.55*lod);}
+vec3 htSofaFinish(vec3 col,vec3 source,vec3 p,vec3 n,int id){if(id!=1008)return col;vec3 w=pow(abs(n),vec3(4.0));w/=max(dot(w,vec3(1.0)),.001);if(source.g>source.r*1.12&&source.g>source.b*1.12){vec3 tint=htSofaPrint(p.yz/21.0)*w.x+htSofaPrint(p.xz/21.0)*w.y+htSofaPrint(p.xy/21.0)*w.z;return tint*clamp(length(col)/max(length(source),.01),.45,1.3);}if(source.b<=source.r*1.10||source.g<=source.r*1.10)return col;return source*(.86+.25*max(dot(normalize(n),normalize(vec3(-.4,-.5,.75))),0.0));}
 `;
   return {glsl,pixels};
  },
