@@ -1024,7 +1024,7 @@ function inventoryApartment(db){
   const g=hasBounds(b)?b:null,estimated=g?g[1].slice(0,3).map((v,i)=>round(v-g[0][i])):null;
   const partial=Array.isArray(o.actual_dimensions_mm)&&o.actual_dimensions_mm.length===3&&o.actual_dimensions_mm.some(v=>Number.isFinite(v)&&v>0)?o.actual_dimensions_mm:null;
   const measured=partial&&partial.every(v=>Number.isFinite(v)&&v>0)?partial:null;
-  return {id:source+'-'+o.id,source_id:o.id,name:o.name,category:o.category||'photo_object',room_id:roomId??null,room_status:source==='photo'?'photo_assignment':roomId==null?'unresolved':'calculated_from_footprint',source,geometry_bounds_mm:g,dimensions_mm:measured||estimated,dimensions_status:measured?'measured':estimated?'calculated_unverified':'unknown',photo_refs:photoRefs,photo_match_status:source==='photo'?'visual_estimate_not_verified':'not_verified',actual_dimensions_mm:partial,actual_coordinates_mm:o.actual_coordinates_mm??null};
+  return {id:source+'-'+o.id,source_id:o.id,name:o.name,category:o.category||'photo_object',room_id:roomId??null,room_status:source==='photo'?'photo_assignment':roomId==null?'unresolved':'calculated_from_footprint',source,geometry_bounds_mm:g,dimensions_mm:measured||estimated,dimensions_status:measured?'measured':estimated?'calculated_unverified':'unknown',photo_refs:photoRefs,photo_match_status:source==='photo'?'visual_estimate_not_verified':'not_verified',physical_status:o.status==='planned_not_delivered'||o.physical_delivery_status==='future'?'planned_not_delivered':o.status==='design_option'?'design_option':o.current_model===false?'superseded':'current_working',actual_dimensions_mm:partial,actual_coordinates_mm:o.actual_coordinates_mm??null};
  }
  const items=[];
  for(const o of r.objects){const b=[o.min,o.max];items.push(record(o,b,'archive',classify(b),[]));}
@@ -2690,7 +2690,11 @@ function openDatabase(D,db){
  Object.assign(D,m.base);D.models=[model,model];
  D.user_confirmations={...m.user,rooms:r.rooms.map(({geometry,measurement,working,...x})=>x),known_objects:r.engineering_observations};
  D.engineering={...m.engineering,walls:r.walls.map(w=>w.rings),inferred_walls:r.uncertain_walls,wallgroups:Object.fromEntries(r.elevations.map(e=>[e.id,e.geometry])),windows:r.windows,floors:r.floors,objects:r.objects,room_geometry};
- D.photo_layer={...m.photo,objects:r.photo_objects};D.room_measurements=room_measurements;
+ // Actual-state views share one projection: pending purchases and design
+ // alternatives remain in the canonical database, not in the occupied room.
+ const planned=o=>o.status==='planned_not_delivered'||o.status==='design_option'||o.current_model===false||o.physical_delivery_status==='future';
+ D.photo_layer={...m.photo,objects:r.photo_objects.filter(o=>!planned(o)),planned_objects:r.photo_objects.filter(planned)};
+ D.room_measurements=room_measurements;
  D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
  D.working.surfaces=uniqueRenderTriangles(D.working.surfaces);
  D.working.architectural_plan=architecturalPlan(r);
