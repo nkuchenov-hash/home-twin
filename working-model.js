@@ -340,6 +340,7 @@ function makeDatabase(geom,survey){
  ensureCanonicalRoomFloors(db);
  completeBathroomDetails(db);
  reconstructBathroomDoor(db);
+ reconstructLivingDoor(db);
  completeSharedWoodFloor(db);
  completeEntryBaseboards(db);
  inventoryApartment(db);
@@ -1505,6 +1506,49 @@ function reconstructBathroomDoor(db){
  }
  o.photo_review.reconstruction={source_status:'photo_estimate',geometry_prefix:prefix,leaf_width_mm:W,leaf_height_mm:H,hinge_world_xy_mm:hinge,base_angle_deg:0};
 }
+// Source-derived living door appearance. Canonical opening, swing and leaf bounds are unchanged.
+function reconstructLivingDoor(db){
+ const r=db.records,room=r.rooms.find(q=>q.id===5),d=room?.geometry?.openings?.find(q=>q.id==='living-entry')?.working_detail,p=d?.photo_surface_profile;
+ if(!p)return;
+ const arc=r.plan_features.find(q=>q.entity_id==='living-entry'&&q.kind==='door_swing'),h=arc?.points?.[0],end=arc?.points?.[2],b=d.working_leaf_closed_bounds_mm;
+ if(!h||!end||!b)throw Error('Missing living door canonical geometry');
+ const W=arc.radius_mm,H=b[5]-b[2],Z=b[2],t=b[4]-b[1],u=[(end[0]-h[0])/W,(end[1]-h[1])/W],n=[u[1],-u[0]],k=p.proportions,pre='living-entry-detail-leaf-';
+ const xyz=(x,y,z)=>[h[0]+x*u[0]+y*n[0],h[1]+x*u[1]+y*n[1],Z+z];
+ r.architecture=r.architecture.filter(a=>!a.id.startsWith(pre)&&a.id!=='living-entry-detail-glazing');
+ const ids=[];
+ function put(id,kind,color,triangles){const key=pre+id;ids.push(key);r.architecture.push({id:key,room_id:5,kind,color,triangles,source_status:'photo_proportions_archive_dimensions_not_measured',source_refs:[3438536,3438159],field_verified:false,render_only:true});}
+ const quad=(a,b,c,d)=>[[a,b,c],[a,c,d]];
+ function box(id,x0,x1,z0,z1,y0,y1,mat,kind='frame'){
+  const q=[[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1],[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]].map(a=>xyz(...a));
+  const color=Array.isArray(mat)?mat:[...p.samples[mat].rgb,255],edges=[[0,4,5,1],[3,2,6,7],[0,3,7,4],[1,5,6,2]].flatMap(v=>quad(...v.map(i=>q[i])));
+  if(Array.isArray(mat)){put(id,kind,color,[...edges,...quad(q[0],q[1],q[2],q[3]),...quad(q[4],q[7],q[6],q[5])]);return}
+  put(id+'-edges',kind,color,edges);const sample=p.samples[mat], [nx,ny]=p.grid_size,groups=new Map();
+  for(const y of [y0,y1])for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){
+   const a=x0+(x1-x0)*i/nx,b=x0+(x1-x0)*(i+1)/nx,c=z0+(z1-z0)*j/ny,e=z0+(z1-z0)*(j+1)/ny;
+   const shade=(parseInt(sample.grid[(ny-1-j)*nx+i],16)-7)*1.3;
+   if(!groups.has(shade))groups.set(shade,[]);groups.get(shade).push(...quad(xyz(a,y,c),xyz(b,y,c),xyz(b,y,e),xyz(a,y,e)));
+  }
+  let index=0;for(const [shade,triangles] of groups)put(id+'-texture-'+index++,kind,[...sample.rgb.map(x=>Math.max(0,Math.min(255,Math.round(x+shade)))),255],triangles);
+ }
+ const A=k.hinge_stile*W,B=(1-k.handle_stile)*W,G=B-k.glazing_width*W,C=G-k.glazing_stile*W,L=k.bottom_rail*H,U=(1-k.top_rail)*H,M=k.middle_bottom*H,N=k.middle_top*H;
+ const leaf=(id,x0,x1,z0,z1,mat='panel',y0=-t/2,y1=t/2)=>box(id,x0,x1,z0,z1,y0,y1,mat);
+ leaf('hinge-stile',0,A,0,H,'stile');leaf('handle-stile',B,W,0,H,'stile');
+ leaf('bottom-rail',A,B,0,L);leaf('middle-rail',A,B,M,N);leaf('top-rail',A,B,U,H);
+ for(const [name,lo,hi,count] of [['lower',L,M,k.lower_panels],['upper',N,U,k.upper_panels]]){
+  leaf(name+'-glass-stile',C,G,lo,hi,'stile');
+  for(let i=0;i<count;i++){const a=lo+(hi-lo)*i/count,b=lo+(hi-lo)*(i+1)/count;leaf(name+'-panel-'+i,A,C,a+(i?1:0),b-(i<count-1?1:0),'panel',-t/2+2,t/2-2);if(i<count-1)box(name+'-joint-'+i,A,C,b-1,b+1,-t/2+4,t/2-4,[136,119,105,255]);}
+  box(name+'-glazing',G,B,lo,hi,-2,2,[218,214,205,185],'glass');
+ }
+ const z=Math.min(H-80,p.estimated_hardware_mm.handle_height),x=W-50,metal=[151,145,132,255],projection=p.estimated_hardware_mm.projection;
+ for(const side of [-1,1]){const y=side*t/2,range=(a,b)=>[Math.min(a,b),Math.max(a,b)],label=side<0?'room':'hall';
+  box(label+'-handle-plate',x-24,x+24,z-23,z+23,...range(y,y+side*5),metal);
+  box(label+'-handle-post',x-7,x+7,z-7,z+7,...range(y,y+side*projection),metal);
+  box(label+'-handle-lever',x-105,x+7,z-7,z+7,...range(y+side*(projection-10),y+side*projection),metal);
+ }
+ const frameIds=r.architecture.filter(a=>/^living-entry-detail-(jamb-|head$)/.test(a.id));for(const a of frameIds){a.color=[...p.samples.stile.rgb,255];a.source_status='photo_finish_archive_frame_geometry_not_measured';}
+ d.element_ids=[...frameIds.map(a=>a.id),...ids];
+ d.working_glazing_width_mm=B-G;d.working_glazing_count=2;
+}
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
@@ -1519,6 +1563,7 @@ function openDatabase(D,db){
  syncEntryProjections(db);
  completeBathroomDetails(db);
  reconstructBathroomDoor(db);
+ reconstructLivingDoor(db);
  completeSharedWoodFloor(db);
  completeEntryBaseboards(db);
  inventoryApartment(db);

@@ -711,6 +711,9 @@ function signature() {
  assert.ok(db.meta.skip_asset_ids.includes(57),'Archived living door mesh must not render alongside canonical leaf');
  assert.ok(!r.objects.some(q=>q.id===57),'Superseded living door must not appear in active plan objects');
  const leafParts=r.architecture.filter(q=>q.id.startsWith('living-entry-detail-leaf-')||q.id==='living-entry-detail-glazing');
+ assert.ok(leafParts.some(q=>q.id==='living-entry-detail-leaf-upper-glazing')&&leafParts.some(q=>q.id==='living-entry-detail-leaf-lower-glazing'),'Living door must show two photo-observed panes');
+ assert.ok(leafParts.some(q=>q.id.includes('handle-lever'))&&leafParts.some(q=>q.id.includes('texture-')),'Living door hardware or sampled finish absent');
+ assert.equal(doorDetail.working_glazing_count,2);
  const lp=leafParts.flatMap(q=>q.triangles.flat()),floorZ=living.geometry.ceiling_plane_z_mm-living.geometry.archive_ceiling_height_mm;
  assert.ok(lp.every(p=>p[0]<wardrobe.geometry.bounds[0]&&p[2]>=floorZ),'Open living door collides with wardrobe or finished floor');
  near(Math.max(...lp.map(p=>p[1])),arc.points[2][1],'Open leaf endpoint agrees with plan arc');
