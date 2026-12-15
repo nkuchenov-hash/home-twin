@@ -46,19 +46,6 @@ try{
  await frame.waitForLoadState('domcontentloaded',{timeout:90000});
  const state=()=>frame.evaluate(()=>({ready:document.readyState,nav:typeof window.twinNavigate,working:typeof window.HomeTwinWorking,geometry:!!window.twinGeometry,walk:typeof window.HomeTwinWalk,inspection:!!window.homeTwinInspection,controls:[...document.querySelectorAll('#nav button,#nav a')].map(e=>({label:e.textContent.trim().slice(0,70),title:e.title,aria:e.getAttribute('aria-label')})),canvases:document.querySelectorAll('canvas').length}));
  report.initialState=await state();
- stage='open 3D view';
- const nav=frame.locator('#nav').getByText(/3D|3Д|Трёхмерная/i,{exact:false}).first();
- if(await nav.isVisible())await nav.click();
- else if(await frame.evaluate(()=>typeof window.twinNavigate==='function'))await frame.evaluate(()=>window.twinNavigate('three'));
- else throw Error('3D navigation not found: '+JSON.stringify(await state()));
- stage='wait for production inspector';
- await frame.waitForFunction(()=>!!window.homeTwinInspection,undefined,{timeout:120000});
- report.initializedState=await state();
- stage='inspect production scene';
- const api=await frame.evaluate(()=>({geometry:window.homeTwinInspection.geometry(),methods:Object.keys(window.homeTwinInspection)}));
- assert.equal(api.geometry.revision,db.revision,'Viewer revision differs from checkout');
- for(const method of ['camera','selectRoom','meshes','pixels','capture','pick','materials','overview','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
- report.interfaceOpened=true;
  stage='inspect architectural drawing';
  const planNav=frame.locator('#nav').getByText(/План|Чертёж|Чертеж/i,{exact:false}).first();
  if(await planNav.isVisible()){
@@ -99,9 +86,21 @@ try{
    summary.captureMethod='chromium-compositor';
   }finally{clearTimeout(screenshotDeadline);await cdp.detach();}
   record('architectural-plan',summary);
-  await nav.click();
-  await frame.waitForFunction(()=>!!window.homeTwinInspection,undefined,{timeout:60000});
  }else throw Error('Architectural plan navigation not found');
+ stage='open 3D view';
+ const nav=frame.locator('#nav').getByText(/3D|3Д|Трёхмерная/i,{exact:false}).first();
+ if(await nav.isVisible())await nav.click();
+ else if(await frame.evaluate(()=>typeof window.twinNavigate==='function'))await frame.evaluate(()=>window.twinNavigate('three'));
+ else throw Error('3D navigation not found: '+JSON.stringify(await state()));
+ stage='wait for production inspector';
+ await frame.waitForFunction(()=>!!window.homeTwinInspection,undefined,{timeout:120000});
+ report.initializedState=await state();
+ stage='inspect production scene';
+ const api=await frame.evaluate(()=>({geometry:window.homeTwinInspection.geometry(),methods:Object.keys(window.homeTwinInspection)}));
+ assert.equal(api.geometry.revision,db.revision,'Viewer revision differs from checkout');
+ for(const method of ['camera','selectRoom','meshes','pixels','capture','pick','materials','overview','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
+ report.interfaceOpened=true;
+
  stage='inspect production scene';
  const canvas=frame.locator('canvas').first();await canvas.waitFor({state:'visible'});
  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
