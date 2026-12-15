@@ -2244,7 +2244,7 @@ function syncSharedExteriorWalls(db){
   if(s.room===2)put(pre+s.id+'-inner','wall',rects.filter(q=>q[1]>q[0]&&q[3]>q[2]).flatMap(([a,b,l,h])=>quad(P(a,0,l),P(b,0,l),P(b,0,h),P(a,0,h))),wallColor,{room_id:s.room,parent_window_id:s.id});
    put(pre+s.id+'-outer','wall',rects.filter(q=>q[1]>q[0]&&q[3]>q[2]).flatMap(([a,b,l,h])=>quad(P(a,T,l),P(b,T,l),P(b,T,h),P(a,T,h))),wallColor,{room_id:s.room,parent_window_id:s.id});
   for(const [i,[l,h]] of [[a,lo],[hi,b]].entries()){
-   if(h<=l)continue;const ring=[P(l,oldDepth,0),P(h,oldDepth,0),P(h,T,0),P(l,T,0)].map(p=>p.slice(0,2));ring.push(ring[0]);
+   if(h<=l)continue;const ring=[P(l,0,0),P(h,0,0),P(h,T,0),P(l,T,0)].map(p=>p.slice(0,2));ring.push(ring[0]);
    pier(s.id+'-pier-'+i,ring,s.room,[s.id],z0,z1);
   }
   put(pre+s.id+'-wall-caps','wall',[...quad(P(a,oldDepth,z0),P(b,oldDepth,z0),P(b,T,z0),P(a,T,z0)),...quad(P(a,oldDepth,z1),P(b,oldDepth,z1),P(b,T,z1),P(a,T,z1))],wallColor,{room_id:s.room,parent_window_id:s.id});
@@ -2315,8 +2315,37 @@ function reconcileKitchenEastWall(db){
  r.kitchen_east_wall_audit={inside_plane_mm:x,outside_plane_mm:outerX,section_thickness_mm:outerX-x,junction_y_mm:end,source_refs:[3439640,3439221,3439214,3440211,3435731],field_verified:false};
 }
 
+
+function reconcileMeasuredWallCuts(db){
+ const r=db.records,pre='derived-wall-cut-';
+ r.walls=r.walls.filter(q=>!q.id.startsWith(pre));
+ const points=id=>r.architecture.find(q=>q.id===id&&!q.render_suppressed_by)?.triangles.flat();
+ const range=(p,j)=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))];
+ const add=(id,ring,refs,rooms)=>r.walls.push({id:pre+id,rings:[[...ring,ring[0]]],source_refs:refs,room_ids:rooms,source_status:'calculated_from_existing_opposing_3d_faces',field_verified:false});
+ const a=points('working-face-15'),b=points('face-3438717');
+ if(a&&b){
+  const office=r.rooms.find(q=>q.id===4).working,near=office.anchor[1],far=near+office.length_mm,right=range(b,0)[0],x0=office.anchor[0]+office.near_width_mm,x1=office.anchor[0]+office.far_width_mm;
+  assert(right>x0&&right>x1&&range(b,1)[0]<=near+.02&&range(b,1)[1]>=far-.02,'office shared wall faces');
+  add('office-living',[[x0,near],[right,near],[right,far],[x1,far]],['working-face-15','face-3438717'],[4,5]);
+ }
+ const c=points('face-3434609'),d=points('face-3434586'),e=points('face-3436129');
+ if(c&&d&&e){
+  const [x,X]=range(c,0),y=range(c,1)[0],Y=range(d,1)[0],back=range(d,0)[1],end=range(e,0)[0],endY=range(e,1)[1];
+  assert(Y>y&&X>end&&endY>=Y&&back>=x,'bedroom jamb return');
+  add('bedroom-entry-pier',[[x,y],[X,y],[end,endY],[back,Y],[x,Y]],['face-3434609','face-3434586','face-3436129'],[1,3]);
+ }
+}
 function architecturalPlan(r){
  const records=[...r.walls,...r.uncertain_walls], openings=[...r.windows.map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.points]}))];
+
+ const balcony=r.objects.find(q=>q.id===2&&q.name==='Balkon Kapısı'),sill=r.architecture.find(q=>q.id==='face-3439283'),balconyDoors=[];
+ if(balcony&&sill){
+  const p=sill.triangles.flat(),min=j=>Math.min(...p.map(v=>v[j])),max=j=>Math.max(...p.map(v=>v[j]));
+  const x=min(0),X=max(0),y=min(1),Y=max(1),ring=[[x,y],[X,y],[X,Y],[x,Y]];
+  const [a,b]=balcony.min,[c,d]=balcony.max;
+  balconyDoors.push({id:'balcony-door-2',entity_id:'balcony-door-2',room_id:7,points:ring,closed_leaf:[[a,b],[c,b],[c,d],[a,d]],width_mm:X-x,swing:null,source_object_id:balcony.id,source_status:'archived_door_actual_swing_unconfirmed'});
+  openings.push({id:'balcony-door-2',rings:[ring]});
+ }
  const polygons=records.map(w=>w.rings),holes=openings.map(w=>w.rings);
  const insideRing=(p,ring)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
  const inside=(p,rings)=>rings.reduce((v,ring)=>v!==insideRing(p,ring),false);
@@ -2349,7 +2378,7 @@ function architecturalPlan(r){
   const bounds=external?room.geometry.bounds:[x,y,X,Y], [a,b,c,d]=bounds;
   return [{id:'overall-room-width-'+room.id,room_id:room.id,a:[a,d],b:[c,d],length_mm:c-a,source_status:'calculated_working',axis:0},{id:'overall-room-length-'+room.id,room_id:room.id,a:[a,b],b:[a,d],length_mm:d-b,source_status:'calculated_working',axis:1}];
  });
- return {cut_height_mm:1000,wall_sections:records.map(q=>({id:q.id,rings:q.rings,source_status:q.source_status})),openings,wall_boundary:result,room_dimensions:dims,source:'canonical_runtime_geometry'};
+ return {cut_height_mm:1000,balcony_doors:balconyDoors,wall_sections:records.map(q=>({id:q.id,rings:q.rings,source_status:q.source_status})),openings,wall_boundary:result,room_dimensions:dims,source:'canonical_runtime_geometry'};
 }
 
 function openDatabase(D,db){
@@ -2377,6 +2406,7 @@ function openDatabase(D,db){
  completeEntryBaseboards(db);
  syncSharedExteriorWalls(db);
  reconcileKitchenEastWall(db);
+ reconcileMeasuredWallCuts(db);
  completeCommonBaseboards(db);
  inventoryApartment(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);

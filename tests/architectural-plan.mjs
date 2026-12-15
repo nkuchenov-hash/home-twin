@@ -6,7 +6,9 @@ const db=JSON.parse(read('apartment-db.json')),view={};win.HomeTwinWorking.openD
 const p=view.working.architectural_plan,r=db.records;
 assert.equal(p.source,'canonical_runtime_geometry');
 assert.equal(p.wall_sections.length,r.walls.length+r.uncertain_walls.length);
-assert.equal(p.openings.length,r.windows.length+7);
+assert.equal(p.openings.length,r.windows.length+8);
+assert.equal(p.balcony_doors.length,1);
+assert.equal(p.balcony_doors[0].source_object_id,2);
 assert.equal(new Set(p.room_dimensions.map(d=>d.room_id)).size,r.rooms.length);
 assert.ok(p.room_dimensions.length>=r.rooms.length*2);
 assert.equal(p.room_dimensions.filter(d=>d.room_id===4).length,3);
@@ -22,3 +24,17 @@ for(const w of r.windows.filter(w=>w.working_section)){
 const loader=read('office-update-loader.js');
 assert.ok(loader.includes('canonical-wall-boundary')&&loader.includes('architectural_plan?.room_dimensions'));
 console.log('Canonical architectural plan: unioned wall boundaries, window frame locations, seven doors, all room dimensions passed');
+
+const degrees=new Map();
+for(const e of p.wall_boundary)for(const v of [e.a,e.b]){const k=v.map(x=>Math.round(x*100)).join(',');degrees.set(k,(degrees.get(k)||0)+1);}
+assert.ok([...degrees.values()].every(n=>n%2===0),'Open wall boundary after canonical union');
+for(const id of ['derived-wall-cut-office-living','derived-wall-cut-bedroom-entry-pier'])assert.ok(p.wall_sections.some(w=>w.id===id),'Missing derived section of existing wall '+id);
+const fixture=JSON.parse(read('apartment-db.json')),fview={};
+fixture.records.rooms.find(q=>q.id===4).measurement.exterior_wall_defaults.external_reveal_mm+=10;
+win.HomeTwinWorking.openDatabase(fview,fixture);
+const old=p.wall_sections.find(w=>w.id==='office-envelope-left-pier-0'),changed=fview.working.architectural_plan.wall_sections.find(w=>w.id===old.id);
+const minX=w=>Math.min(...w.rings.flat().map(v=>v[0]));
+assert.ok(Math.abs(minX(old)-minX(changed)-10)<.01,'Changing canonical section must move the plan');
+const mesh=fview.working.surfaces.filter(a=>a.entity_id==='office-envelope-left-pier-0').flatMap(a=>a.pts);
+assert.ok(Math.abs(Math.min(...mesh.map(v=>v[0]))-minX(changed))<.01,'Changing canonical section must move 3D by the same amount');
+console.log('Closed wall outlines and measured-section mutation verified in plan and 3D');

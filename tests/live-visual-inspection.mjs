@@ -59,6 +59,27 @@ try{
  assert.equal(api.geometry.revision,db.revision,'Viewer revision differs from checkout');
  for(const method of ['camera','selectRoom','meshes','pixels','capture','pick','materials','overview','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
  report.interfaceOpened=true;
+ stage='inspect architectural drawing';
+ const planNav=frame.locator('#nav').getByText(/План|Чертёж|Чертеж/i,{exact:false}).first();
+ if(await planNav.isVisible()){
+  await planNav.click();
+  const plan=frame.locator('#plan');await plan.waitFor({state:'visible',timeout:30000});
+  const summary=await frame.evaluate(()=>{
+   const root=document.querySelector('#plan'),p=window.twinGeometry.data.working.architectural_plan;
+   const boundary=root.querySelector('[data-layer="canonical-wall-boundary"]');
+   const doors=[...root.querySelectorAll('[data-door-id]')].map(e=>e.getAttribute('data-door-id'));
+   return {edges:boundary?.querySelectorAll('line').length||0,expectedEdges:p.wall_boundary.length,doors,roomLabels:root.querySelectorAll('.room-label').length,dimensions:root.querySelectorAll('.dim-number').length,viewBox:root.getAttribute('viewBox')};
+  });
+  assert.equal(summary.edges,summary.expectedEdges,'Rendered wall edge count differs from canonical cut');
+  assert.equal(new Set(summary.doors).size,8,'Missing/duplicated door in rendered drawing');
+  assert.equal(summary.roomLabels,9);
+  assert.ok(summary.dimensions>=19,'Missing apartment dimension labels');
+  await plan.screenshot({path:path.join(out,'architectural-plan.png'),timeout:30000});
+  record('architectural-plan',summary);
+  await nav.click();
+  await frame.waitForFunction(()=>!!window.homeTwinInspection,undefined,{timeout:60000});
+ }else throw Error('Architectural plan navigation not found');
+ stage='inspect production scene';
  const canvas=frame.locator('canvas').first();await canvas.waitFor({state:'visible'});
  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
  function saveCapture(name,capture){assert.ok(capture.png.startsWith('data:image/png;base64,'),'Expected real GPU PNG');fs.writeFileSync(path.join(out,name),Buffer.from(capture.png.split(',')[1],'base64'));return {width:capture.width,height:capture.height,pose:capture.pose};}
