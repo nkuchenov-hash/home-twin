@@ -3120,6 +3120,10 @@ function syncLivingCeilingCornice(db){
  const add=(a,b,c,d)=>{const p=[[a,b],[c,b],[c,d],[a,d]],lo=z-depth;for(let i=0;i<4;i++){const q=p[i],r=p[(i+1)%4];faces.push({pts:[[...q,lo],[...r,lo],[...r,z],[...q,z]],color,role:'ceiling_cornice'})}faces.push({pts:p.map(q=>[...q,lo]),color,role:'ceiling_cornice'},{pts:p.map(q=>[...q,z]),color,role:'ceiling_cornice'})};
  add(x0,y0,x1,y0+w);add(x0,y1-w,x1,y1);add(x0,y0+w,x0+w,y1-w);add(x1-w,y0+w,x1,y1-w);
  l.ceiling=faces;l.border_width_mm=w;l.border_width_status=s.border_width_status;
+ // Existing finish is a canonical architectural body, never a lighting option.
+ const id='living-ceiling-cornice';const triangles=faces.filter(f=>f.role==='ceiling_cornice').flatMap(f=>f.pts.slice(1,-1).map((_,i)=>[f.pts[0],f.pts[i+1],f.pts[i+2]]));
+ const arch=db.records.architecture;const item={id,kind:'ceiling_cornice',room_id:5,source_status:'owner_confirmed_approximate_width_profile_depth_unmeasured',color,triangles,material_id:'living-ceiling-cornice-green'};
+ const idx=arch.findIndex(q=>q.id===id);if(idx<0)arch.push(item);else arch[idx]=item;
 }
 
 function openDatabase(D,db){
