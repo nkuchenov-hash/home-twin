@@ -364,3 +364,19 @@ console.log('Living corner regressions: cupboard masonry, facade junction, strai
  assert.ok(Math.abs(r.final_room_area_audit.find(q=>q.room_id===3).mesh_minus_plan_m2)<.000001);
 }
 console.log('Complete corridor wall face chains, clear floor and measured entrance width passed');
+
+// Dimension labels must use physical faces after the common facade and entrance
+// were reconciled; the owner's independent longitudinal measurement is retained.
+{
+ const l=r.rooms.find(q=>q.id===5),w=r.rooms.find(q=>q.id===9),op=l.geometry.openings.find(q=>q.id==='living-entry').working_detail.working_opening_bounds_mm;
+ const lf=r.floors.find(q=>q.id===l.geometry.floor_id),north=Math.max(...lf.rings.flat().map(q=>q[1]));
+ const d=id=>r.measurements.find(q=>q.id===id),near=(a,b)=>assert.ok(Math.abs(a-b)<.001);
+ near(d(-9600).length_mm,north-op[1]);near(d(-9606).length_mm,north-op[4]);near(d(-9614).length_mm,op[4]-op[1]);
+ near(d(-9605).a[1],north);near(d(-9605).b[1],north);
+ near(d(-9607).length_mm,r.elevations.find(q=>q.id==='wall-living-right-near').geometry.width);
+ near(d(-9608).length_mm,r.elevations.find(q=>q.id==='wall-living-right-far').geometry.width);
+ near(d(-9608).b[1],north);near(d(-9609).observed_mm,db.survey.living_main_zone_depth.value_mm);
+ assert.deepEqual(w.geometry.display_bounds,w.geometry.bounds);
+ for(const id of r.living_dimension_projection_audit.updated_ids){const q=d(id);assert.equal(q.observed_mm,null);assert.ok(q.archive_dimension);near(q.length_mm,Math.hypot(q.b[0]-q.a[0],q.b[1]-q.a[1]));}
+}
+console.log('Living dimensions and elevations follow final geometry without replacing survey observations');
