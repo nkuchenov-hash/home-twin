@@ -108,6 +108,13 @@ try{
  assert.equal(api.geometry.revision,db.revision,'Viewer revision differs from checkout');
  for(const method of ['camera','selectRoom','meshes','pixels','capture','pick','materials','overview','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
  report.interfaceOpened=true;
+ stage='verify owner-removed office archive geometry';
+ const officeArchive=await frame.evaluate(()=>{const a=window.homeTwinInspection;a.selectRoom('4');return {archive:a.meshes(22),piano:a.meshes(1010),removed:[1011,1013,1014,14022].flatMap(id=>a.meshes(id))};});
+ const cutoff=db.meta.archive_triangle_exclusions.find(q=>q.asset_id===22).min_world_mm;
+ assert.ok(officeArchive.archive.length&&officeArchive.archive.every(m=>m.max[1]<cutoff+.01),'Archive shelf vertices remain in office: '+JSON.stringify(officeArchive.archive));
+ assert.ok(officeArchive.piano.some(m=>m.visible),'Synthesizer not visible');
+ assert.equal(officeArchive.removed.length,0,'Removed office objects have WebGL buffers');
+ record('office-archive-shelf-exclusion',officeArchive);
 
  stage='inspect production scene';
  const canvas=frame.locator('canvas.ht3-canvas');await canvas.waitFor({state:'visible'});

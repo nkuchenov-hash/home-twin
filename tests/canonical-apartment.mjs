@@ -282,6 +282,13 @@ assert.ok(read('office-update-loader.js').includes('window.HomeTwinWorking.smoot
 // each retained object by identity, not a stale aggregate count.
 const removedOfficeIds=[1011,1013,1014,14022],retainedOfficeIds=[1008,1009,1010,1012,14024,14015,14016,14017,14018,14019,14020,14021,14023];
 for(const id of removedOfficeIds)assert.ok(!photoOffice.some(o=>o.id===id),'Owner-rejected office item restored: '+id);
+const officeArchiveRule=db.meta.archive_triangle_exclusions.find(q=>q.asset_id===22);
+assert.ok(officeArchiveRule&&!geometry.skipObjects.has(22),'Mixed archive group must retain non-office geometry');
+const cut=officeArchiveRule.min_world_mm;
+assert.ok(geometry.dropTriangle([[400,cut+50,0],[500,cut+50,0],[400,cut+50,100]],22),'Office archive shelf triangle retained');
+assert.ok(!geometry.dropTriangle([[100,cut-100,0],[200,cut-100,0],[100,cut-100,100]],22),'Unrelated archive geometry removed');
+assert.ok(!geometry.dropTriangle([[400,cut+50,0],[500,cut+50,0],[400,cut+50,100]],1010),'Synthesizer geometry removed');
+assert.ok(r.objects.find(o=>o.id===22).outline.flat().every(p=>p[1]<=cut),'Archive plan footprint still contains removed portion');
 for(const id of retainedOfficeIds)assert.ok(photoOffice.some(o=>o.id===id&&o.parts?.length),'Retained office item missing or empty: '+id);
 // Architectural plans are not interior decoration inventories. Retain the objects in 3D.
 const planRoles=new Set(['furniture','fixed_equipment','visual_only']);

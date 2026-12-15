@@ -3452,6 +3452,18 @@ function syncLivingCeilingPowerOpening(db){
  l.ceiling=[...sides,...panels,...trim,...walls.map(pts=>({pts,color:[111,106,94,255],role:'ceiling_plane'})),...recess.map(pts=>({pts,color:[39,36,31,255],role:'ceiling_plane'}))];
 }
 
+// Archived multi-room groups can contain removed furniture even when the photo objects are gone.
+// Preserve the original archive record in Git; derive its remaining plan footprint from the same spatial exclusion used by the mesh.
+function applyArchiveExclusions(db){
+ const rules=db.meta.archive_triangle_exclusions||[];
+ for(const q of rules){
+  const o=db.records.objects.find(o=>o.id===q.asset_id);if(!o)continue;
+  const j=q.axis,limit=q.min_world_mm;
+  const clip=ring=>{const out=[];for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length],inside=a[j]<limit,next=b[j]<limit;if(inside)out.push(a);if(inside!==next){const t=(limit-a[j])/(b[j]-a[j]);out.push(a.map((v,k)=>v+(b[k]-v)*t));}}return out;};
+  o.outline=(o.outline||[]).map(clip).filter(r=>r.length>=3);
+  o.max[j]=Math.min(o.max[j],limit);o.source_status='archive_partial_owner_exclusion';
+ }
+}
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  // Runtime derived bodies must be rebuilt from source on every load.
@@ -3501,6 +3513,7 @@ function openDatabase(D,db){
  syncFinalElevationSchedules(db);
  syncLivingCeilingCornice(db);
  syncLivingCeilingPowerOpening(db);
+ applyArchiveExclusions(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
@@ -3529,7 +3542,8 @@ function openDatabase(D,db){
  D.source_records=m.source_records;D.canonical=db;D.root_faces_2018=[];
  const translations=new Map(r.objects.map(o=>[o.id,o.asset_translation_mm||[0,0,0]]));
  const skipObjects=new Set([0,...m.skip_asset_ids]);const point=(p,id)=>{const t=translations.get(id)||[0,0,0];return p.map((v,j)=>v+(t[j]||0));};
- return {data:D,database:db,revision:D.working,skipObjects,point,dropTriangle:()=>false};
+ const dropTriangle=(points,id)=> (m.archive_triangle_exclusions||[]).some(q=>Number(id)===q.asset_id&&points.some(p=>point(p,id)[q.axis]>=q.min_world_mm));
+ return {data:D,database:db,revision:D.working,skipObjects,point,dropTriangle};
 }
 
 // Exterior wall section: a reusable survey-derived record. The unmeasured
