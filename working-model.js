@@ -333,6 +333,7 @@ function makeDatabase(geom,survey){
   records:{rooms,walls,uncertain_walls:uncertain,elevations,windows,floors:E.floors,objects,photo_objects:D.photo_layer.objects,measurements:M.dims,segments:M.segments,context:M.context,faces:M.faces,architecture,engineering_observations:D.user_confirmations.known_objects||[],plan_features:W.plan_features,lighting:W.living_lighting||null},
   meta:{base,user:{...user_confirmations,rooms:undefined,known_objects:undefined},photo:{...photo_layer,objects:undefined},model:{...M,segments:undefined,faces:undefined,dims:undefined,context:undefined},engineering:{...E,walls:undefined,inferred_walls:undefined,wallgroups:undefined,windows:undefined,floors:undefined,objects:undefined,room_geometry:undefined},working:{...W,rooms:undefined,surfaces:undefined,face_measurements:undefined,plan_features:undefined,living_lighting:undefined},skip_asset_ids:[...geom.skipObjects],source_records:source_records||{}}};
  assert(rooms.length>=8&&walls.length>0&&architecture.length>0,'полнота базы');
+ delete db.records.resolved_geometry;
  restoreBathroomFloor(db);
  restoreBathroomPartition(db);
  applyBathroomShaftSurvey(db);
@@ -1280,6 +1281,31 @@ function subtractBox(poly,box){
  }
  return {parts,inside};
 }
+// First migrated geometric bodies: one volume for both horizontal section
+// and rendering mesh. This runtime model is explicitly partial.
+const PLAN_CUT_WORLD_Z_MM=1000;
+function verticalPrismSection(body,z){
+ const [lo,hi]=body.vertical_range_mm;
+ return z>=lo&&z<hi?[[...body.footprint.map(p=>p.slice()),body.footprint[0].slice()]]:[];
+}
+function verticalPrismTriangles(body){
+ const p=body.footprint,[lo,hi]=body.vertical_range_mm;
+ const signed=p.reduce((n,a,i)=>{const b=p[(i+1)%p.length];return n+a[0]*b[1]-b[0]*a[1]},0);
+ assert(p.length>=3&&p.every(q=>q.length===2&&q.every(Number.isFinite))&&Number.isFinite(lo)&&Number.isFinite(hi)&&hi>lo&&Math.abs(signed)>1e-6,'invalid vertical prism '+body.id);
+ const orient=(t,up)=>{const [a,b,c]=t,k=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);return (k>0)===up?t:[a,c,b];};
+ const triangles=[...triangulateFace([p.map(q=>[...q,lo])],[0,0,1]).map(t=>orient(t,false)),...triangulateFace([p.map(q=>[...q,hi])],[0,0,1]).map(t=>orient(t,true))];
+ for(let i=0;i<p.length;i++){
+  const a=p[i],b=p[(i+1)%p.length];if(Math.hypot(b[0]-a[0],b[1]-a[1])<1e-8)continue;
+  const A=[...a,lo],B=[...b,lo],C=[...b,hi],D=[...a,hi];
+  triangles.push(...(signed>0?[[A,B,C],[A,C,D]]:[[A,C,B],[A,D,C]]));
+ }
+ return triangles;
+}
+function prismWallRecord(body,z){
+ const rings=verticalPrismSection(body,z);
+ return rings.length?{id:body.id,rings,source_status:body.source_status,field_verified:false,room_ids:body.room_ids.slice(),vertical_range_mm:body.vertical_range_mm.slice(),resolved_body_id:body.id}:null;
+}
+
 function completeOfficeExterior(db,room){
  const r=db.records,w=room.working,g=room.measurement,t=g?.exterior_wall_defaults;
  if(!t||!w?.end||!w?.side||!w.anchor)return;
@@ -1289,7 +1315,7 @@ function completeOfficeExterior(db,room){
  const updateSection=(section,reveal,external)=>({...section,internal_reveal_mm:reveal,frame_depth_mm:depth,external_reveal_mm:external,wall_thickness_mm:commonT,wall_thickness_status:'derived_equal_wall_working_not_field_measured',external_parameters_status:external===out?t.source_status:'calculated_to_preserve_measured_internal_reveal'});
  g.end_window.section=updateSection(g.end_window.section,g.end_window.inner_wall_to_frame_mm,endOut);
  g.side_window.section=updateSection(g.side_window.section,g.side_window.reveal_mm,out);
- const prefix='office-envelope-',status='calculated_unverified',color=[229,230,224,255],solid=[],walls=[];
+ const prefix='office-envelope-',status='calculated_unverified',color=[229,230,224,255],bodies=[],solid=[],walls=[];
  const sections=[
  {id:'left',axis:1,inside:x0,frame:S.frame_x,outer:outerX,start:near,end:far,niche:S.opening,opening:S.frame,low:S.frame_bottom_z,high:S.head_z},
  {id:'far',axis:0,inside:far,frame:N.frame_y,outer:outerY,start:outerX,end:x0+B,niche:N.niche,opening:N.frame,low:N.frame_bottom_z,high:N.head_z}
@@ -1297,9 +1323,10 @@ function completeOfficeExterior(db,room){
  const crossArea=t=>{const [a,b,c]=t,u=b.map((v,j)=>v-a[j]),v=c.map((n,j)=>n-a[j]);return Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])/2;};
  const fan=p=>p.slice(1,-1).map((q,i)=>[p[0],q,p[i+2]]).filter(t=>crossArea(t)>.00001);
  const prism=(id,ring,lo,hi)=>{
-  const triangles=[...triangulateFace([ring.map(p=>[...p,lo])],[0,0,1]),...triangulateFace([ring.map(p=>[...p,hi])],[0,0,1])];
-  for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length];triangles.push(...fan([[...a,lo],[...b,lo],[...b,hi],[...a,hi]]));}
-  solid.push({id:prefix+id,kind:'wall',room_id:room.id,source_status:status,color,triangles});
+  const body={id:prefix+id,type:'vertical_prism',kind:'wall',room_ids:[room.id],footprint:ring.map(p=>p.slice()),vertical_range_mm:[lo,hi],source_status:status,field_verified:false,source_refs:['records.rooms[id=4].measurement.'+(id.startsWith('left')?'side_window':'end_window'),'records.rooms[id=4].measurement.exterior_wall_defaults','records.rooms[id=4].working.anchor']};
+  bodies.push(body);
+  solid.push({id:body.id,kind:'wall',room_id:room.id,source_status:status,color,triangles:verticalPrismTriangles(body),resolved_body_id:body.id});
+  const section=prismWallRecord(body,PLAN_CUT_WORLD_Z_MM);if(section)walls.push(section);
  };
  for(const s of sections){
   const pos=(u,n)=>s.axis===0?[u,n]:[n,u];
@@ -1307,10 +1334,10 @@ function completeOfficeExterior(db,room){
   assert([a,b,c,d,s.low,s.high,s.outer].every(Number.isFinite)&&s.start<a&&b<s.end&&d>c&&s.high>s.low&&s.low>z&&s.high<z+H,'оконный узел фасада');
   const piers=[[pos(s.start,s.inside),pos(a,s.inside),pos(c,s.frame),pos(c,s.outer),pos(s.start,s.outer)],[pos(b,s.inside),pos(s.end,s.inside),pos(s.end,s.outer),pos(d,s.outer),pos(d,s.frame)]];
   const opening=[pos(a,s.inside),pos(c,s.frame),pos(c,s.outer),pos(d,s.outer),pos(d,s.frame),pos(b,s.inside)];
-  for(let i=0;i<piers.length;i++){const p=piers[i];walls.push({id:prefix+s.id+'-pier-'+i,rings:[[...p,p[0]]],source_status:status,field_verified:false,room_ids:[room.id],vertical_range_mm:[z,z+H]});prism(s.id+'-pier-'+i,p,z,z+H);}
+  for(let i=0;i<piers.length;i++)prism(s.id+'-pier-'+i,piers[i],z,z+H);
   prism(s.id+'-below',opening,z,s.low);prism(s.id+'-above',opening,s.high,z+H);
   const win=r.windows.find(q=>q.frame_line&&q.frame_line.every(p=>Math.abs(p[1-s.axis]-s.frame)<.02)&&Math.abs(Math.min(...q.frame_line.map(p=>p[s.axis]))-c)<.02);
-  if(win){win.rings=[[...opening,opening[0]]];win.exterior_geometry_status=status;win.wall_normal_thickness_mm=Math.abs(s.outer-s.inside);win.section=updateSection(win.section,Math.abs(s.frame-s.inside),s.id==='far'?endOut:out);}
+  if(win){for(const body of bodies.filter(q=>q.id.startsWith(prefix+s.id+'-')))body.window_id=win.id;win.rings=[[...opening,opening[0]]];win.exterior_geometry_status=status;win.wall_normal_thickness_mm=Math.abs(s.outer-s.inside);win.section=updateSection(win.section,Math.abs(s.frame-s.inside),s.id==='far'?endOut:out);}
  }
  const boxes=[[outerX-1,near,x0,far,z-1,z+H+1],[outerX-1,far,x0+B,Math.max(outerY,N.frame_y+depth+out)+1,z-1,z+H+1]];
  // Split source triangles along the exact two local wall strips.
@@ -1335,6 +1362,7 @@ function completeOfficeExterior(db,room){
   return changed?{...a,rings}:a;
  }).filter(a=>a.rings.length);
  r.walls.push(...walls);
+ r.resolved_geometry={schema:1,unit:'mm',scope:'office_envelope_pilot',solids:bodies};
  w.exterior={status,outer_left_x_mm:outerX,outer_end_y_mm:outerY,left_thickness_mm:x0-outerX,end_thickness_mm:outerY-far,reference:'Внутренний контур сохранён; наружные плоскости по расчётной цепочке окон. Сопряжения с соседними участками не подтверждены.'};
  for(const e of r.elevations.filter(q=>q.geometry?.room_id===room.id)){
   const s=sections.find(v=>v.id===e.geometry.side);if(!s)continue;
@@ -2888,7 +2916,13 @@ function fitDoorCasingsAndLeafSections(r){
 }
 
 function architecturalPlan(r){
- const records=[...r.walls,...r.uncertain_walls], openings=[...r.windows.map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.rough_opening||f.points]}))];
+ const bodies=r.resolved_geometry?.solids||[],bodyIds=new Set(bodies.map(b=>b.id));
+ const sectionById=new Map(bodies.map(b=>[b.id,prismWallRecord(b,PLAN_CUT_WORLD_Z_MM)]));
+ // The plan slices migrated bodies directly; legacy records are projections.
+ const legacy=[...r.walls,...r.uncertain_walls],records=legacy.flatMap(w=>bodyIds.has(w.id)?(sectionById.get(w.id)?[sectionById.get(w.id)]:[]):[w]);
+ for(const [id,section] of sectionById)if(section&&!legacy.some(w=>w.id===id))records.push(section);
+ const inactiveWindowIds=new Set(bodies.filter(b=>b.window_id!=null&&(b.id.endsWith('-below')||b.id.endsWith('-above'))&&verticalPrismSection(b,PLAN_CUT_WORLD_Z_MM).length).map(b=>b.window_id));
+ const openings=[...r.windows.filter(w=>!inactiveWindowIds.has(w.id)).map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.rough_opening||f.points]}))];
 
  const balcony=r.objects.find(q=>q.id===2&&q.name==='Balkon Kapısı'),sill=r.architecture.find(q=>q.id==='face-3439283'),balconyDoors=[];
  if(balcony&&sill){
@@ -2970,7 +3004,7 @@ function architecturalPlan(r){
    return [{id:'room-clear-section-'+room.id+'-'+axis,room_id:room.id,a:A,b:B,length_mm:ab[1]-ab[0],source_status:'calculated_working',axis,overview_eligible:true,dimension_kind:'actual_floor_cross_section',display_offset_mm:0}];
   });
  });
- return {cut_height_mm:1000,overhead_edges:overheadEdges,balcony_doors:balconyDoors,wall_sections:records.map(q=>({id:q.id,rings:q.rings,source_status:q.source_status})),openings,wall_boundary:result,room_dimensions:dims,source:'canonical_runtime_geometry'};
+ return {cut_height_mm:PLAN_CUT_WORLD_Z_MM,overhead_edges:overheadEdges,balcony_doors:balconyDoors,wall_sections:records.map(q=>({id:q.id,rings:q.rings,source_status:q.source_status})),openings,wall_boundary:result,room_dimensions:dims,source:'canonical_runtime_geometry'};
 }
 
 
@@ -3145,6 +3179,12 @@ function openDatabase(D,db){
  D.photo_layer={...m.photo,objects:r.photo_objects.filter(o=>!planned(o)),planned_objects:r.photo_objects.filter(planned)};
  D.room_measurements=room_measurements;
  D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
+ // A migrated body may not be independently changed by a legacy transform.
+ for(const body of r.resolved_geometry?.solids||[]){
+  const mesh=r.architecture.find(q=>q.id===body.id),section=r.walls.find(q=>q.id===body.id),expected=prismWallRecord(body,PLAN_CUT_WORLD_Z_MM);
+  assert(mesh&&JSON.stringify(mesh.triangles)===JSON.stringify(verticalPrismTriangles(body)),'legacy transform diverged from resolved body '+body.id);
+  assert(JSON.stringify(section?.rings??null)===JSON.stringify(expected?.rings??null),'legacy section diverged from resolved body '+body.id);
+ }
  D.working.surfaces=uniqueRenderTriangles(D.working.surfaces);
  D.working.architectural_plan=architecturalPlan(r);
  r.wall_floor_intersection_audit=auditWallFloorIntersections(r);
@@ -3484,5 +3524,5 @@ function isHideableFurniture(o){
  if(o.visibility_role!=null)return o.visibility_role==='furniture';
  return o.category==='furniture'||o.plan_role==='furniture';
 }
-window.HomeTwinWorking={entryTileModule,completeEntryBaseboards,entryConstraints,syncEntryProjections,isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
+window.HomeTwinWorking={entryTileModule,completeEntryBaseboards,entryConstraints,syncEntryProjections,isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,verticalPrismSection,verticalPrismTriangles,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
 })();
