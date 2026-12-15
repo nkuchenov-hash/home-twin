@@ -2616,7 +2616,9 @@ function reconcileJunctionCuts(db){
   const x=min(inside,0),y=min(inside,1),Y=max(inside,1),X=min(hall,0),H=max(hall,1),h=min(hall,1),hh=max(hall,0);
   const a=south.rings[0].filter(p=>Math.abs(p[1]-y)<.02&&p[0]<x).sort((a,b)=>b[0]-a[0])[0],b=pier.rings[0].filter(p=>p[0]<hh&&p[1]<h).sort((a,b)=>b[1]-a[1])[0];
   if(a&&b&&X>x&&h<y&&H>=Y){
-   const ring=[a,b,[hh,h],[X,H],[x,Y],[x,y],a];
+   // Preserve the complete finished face at the cut, not its bounding diagonal.
+   const chain=[...new Map(hall.map(p=>[p.slice(0,2).map(v=>v.toFixed(5)).join(','),p.slice(0,2)])).values()].sort((a,b)=>a[1]-b[1]||a[0]-b[0]);
+   const ring=[a,b,...chain,[x,Y],[x,y],a];
    bath.rings=[ring];bath.source_status='calculated_from_existing_bathroom_hall_and_bedroom_pier_faces';bath.source_refs=['face-3436594','face-3436921','face-3436946',pier.id,south.id];
   }
  }
@@ -2754,6 +2756,15 @@ function enforceSurveyedClearSpace(db){
   assert(residual<=.011,'wall occupies surveyed room clear space: '+w.id);
  }
  r.surveyed_clear_space_audit=audit;
+}
+
+// Audit all rooms by exact polygon intersection, not bounding boxes or labels.
+function auditWallFloorIntersections(r){
+ const tri=w=>triangulateFace(w.rings.map(q=>q.map(p=>[...p.slice(0,2),0])),[0,0,1]).map(t=>t.map(p=>p.slice(0,2)));
+ const cut=(p,t)=>{const [a,b,c]=t,cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]),sign=Math.sign(cross(a,b,c));
+  for(let i=0;i<3;i++){const a=t[i],b=t[(i+1)%3],out=[],f=p=>sign*cross(a,b,p);for(let j=0;j<p.length;j++){const v=p[j],w=p[(j+1)%p.length],u=f(v),s=f(w);if(u>=0)out.push(v);if((u>=0)!==(s>=0))out.push(v.map((x,k)=>x+(w[k]-x)*u/(u-s)));}p=out;if(p.length<3)return 0;}return area(p);};
+ const sections=[...r.walls,...r.uncertain_walls].map(w=>({id:w.id,triangles:tri(w)}));
+ return r.rooms.map(q=>{const f=r.floors.find(f=>f.id===q.geometry?.floor_id),ts=f?tri(f):[];const hits=sections.map(w=>({wall_id:w.id,overlap_mm2:w.triangles.reduce((s,t)=>s+ts.reduce((n,u)=>n+cut(t,u),0),0)})).filter(w=>w.overlap_mm2>1).sort((a,b)=>b.overlap_mm2-a.overlap_mm2);return {room_id:q.id,source_status:q.geometry?.source_status,section_overlaps:hits};});
 }
 
 function architecturalPlan(r){
@@ -3013,6 +3024,7 @@ function openDatabase(D,db){
  D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
  D.working.surfaces=uniqueRenderTriangles(D.working.surfaces);
  D.working.architectural_plan=architecturalPlan(r);
+ r.wall_floor_intersection_audit=auditWallFloorIntersections(r);
  D.source_records=m.source_records;D.canonical=db;D.root_faces_2018=[];
  const translations=new Map(r.objects.map(o=>[o.id,o.asset_translation_mm||[0,0,0]]));
  const skipObjects=new Set([0,...m.skip_asset_ids]);const point=(p,id)=>{const t=translations.get(id)||[0,0,0];return p.map((v,j)=>v+(t[j]||0));};
