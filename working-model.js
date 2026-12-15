@@ -342,6 +342,7 @@ function makeDatabase(geom,survey){
  reconstructBathroomDoor(db);
  reconstructLivingDoor(db);
  reconstructBedroomDoor(db);
+ instantiateSharedInteriorDoors(db);
  completeSharedWoodFloor(db);
  completeEntryBaseboards(db);
  inventoryApartment(db);
@@ -1642,8 +1643,18 @@ function reconstructLivingDoor(db){
  d.working_glazing_width_mm=B-G;d.working_glazing_count=2;
 }
 // Bedroom door: original private photo provides materials and proportions; source CAD faces provide the opening.
+function sharedInteriorDoorProfile(db){
+ const r=db.records,bed=db.survey.photo_surveys.find(x=>x.room_id===1)?.door_photo_profile,ref=r.rooms.find(q=>q.id===5)?.geometry?.openings?.find(q=>q.id==='living-entry')?.working_detail?.photo_surface_profile;
+ if(!bed||!ref)return null;
+ // Owner confirmed all interior room doors are the same product. Keep raw photo observations unchanged.
+ // The brighter living-room photo is a provisional colour reference, not a calibrated measurement.
+ const samples={panel:cp(ref.samples.panel),stile:cp(ref.samples.stile),trim:cp(ref.samples.stile)};
+ return {id:'interior-door-common-v1',source_status:'owner_confirmed_same_construction_photo_reference_colour_provisional',reference_room_id:5,grid_size:cp(ref.grid_size),samples,proportions:cp(ref.proportions),upper_panel_count:ref.proportions.upper_panels,lower_panel_count:ref.proportions.lower_panels};
+}
 function reconstructBedroomDoor(db){
- const r=db.records,room=r.rooms.find(x=>x.id===1),p=db.survey.photo_surveys.find(x=>x.room_id===1)?.door_photo_profile;if(!room||!p)return;
+ const r=db.records,room=r.rooms.find(x=>x.id===1),raw=db.survey.photo_surveys.find(x=>x.room_id===1)?.door_photo_profile,shared=sharedInteriorDoorProfile(db);
+ if(!room||!raw)return;
+ const p=shared?{...raw,samples:shared.samples,grid_size:shared.grid_size,proportions:{...raw.proportions,...shared.proportions},observations:{...raw.observations,upper_panel_count:shared.upper_panel_count,lower_panel_count:shared.lower_panel_count}}:raw;
  const ref=p.geometry_refs,pts=id=>r.architecture.find(q=>q.id===id)?.triangles.flat()||[],L=pts(ref.left_jamb),R=pts(ref.right_jamb),T=pts(ref.head),F=pts(ref.threshold);
  assert([L,R,T,F].every(a=>a.length),'Bedroom door source opening absent');
  const left=L[0][0],right=R[0][0],near=Math.min(...L.map(v=>v[1])),far=Math.max(...R.map(v=>v[1])),floor=F[0][2],top=T[0][2],m=p.working_dimensions_mm,k=p.proportions,t=m.leaf_thickness,j=m.jamb_width,trim=m.trim_width;
@@ -1692,6 +1703,48 @@ function reconstructBedroomDoor(db){
  r.plan_features=r.plan_features.filter(q=>q.entity_id!=='bedroom-entry');
  r.plan_features.push({kind:'door_leaf',entity_id:'bedroom-entry',room_id:1,points:[[hinge[0],near],[free[0],near],[free[0],near+t],[hinge[0],near+t]],status:'archive_opening_photo_estimated_leaf'},{kind:'door_swing',entity_id:'bedroom-entry',room_id:1,points:[hinge,free,swingEnd],radius_mm:W,sweep:1,status:'photo_inferred_direction_schematic_angle',rendered_state:'closed'});
 }
+// Instantiate one photo-derived leaf mesh at each existing opening, never change measured opening geometry.
+function instantiateSharedInteriorDoors(db){
+ const r=db.records,profile=sharedInteriorDoorProfile(db),bed=r.rooms.find(q=>q.id===1)?.geometry?.openings?.find(q=>q.id==='bedroom-entry');
+ if(!profile||!bed)return;
+ const sourcePrefix='bedroom-entry-detail-leaf-',source=r.architecture.filter(a=>a.id.startsWith(sourcePrefix)),base=r.plan_features.find(f=>f.entity_id==='bedroom-entry'&&f.kind==='door_swing');
+ if(!source.length||!base)return;
+ const [W,T,H]=bed.working_leaf_dimensions_mm,raw=db.survey.photo_surveys.find(q=>q.room_id===1).door_photo_profile;
+ const floor=bed.working_opening_bounds_mm[2]+raw.working_dimensions_mm.clearance_bottom,hinge=base.points[0],sourceProjection=raw.working_dimensions_mm.handle_projection;
+ const unit=(a,b)=>{const d=b.map((v,i)=>v-a[i]),l=Math.hypot(...d);return d.map(v=>v/l)};
+ const mid=(a,b)=>a.map((v,i)=>(v+b[i])/2);
+ const targets=[];
+ const living=r.rooms.find(q=>q.id===5)?.geometry?.openings?.find(q=>q.id==='living-entry')?.working_detail,ls=r.plan_features.find(f=>f.entity_id==='living-entry'&&f.kind==='door_swing');
+ if(living&&ls){const b=living.working_leaf_closed_bounds_mm,u=unit(ls.points[0],ls.points[2]),n=[u[1],-u[0]],t=b[4]-b[1];targets.push({id:'living-entry',room:5,prefix:'living-entry-detail-leaf-',origin:ls.points[0].map((v,i)=>v-n[i]*t/2),u,n,w:ls.radius_mm,t,h:b[5]-b[2],z:b[2],projection:living.photo_surface_profile.estimated_hardware_mm.projection,match:a=>/^living-entry-detail-(leaf-|glazing)/.test(a.id),detail:living});}
+ const bath=r.rooms.find(q=>q.id===2),bo=bath?.geometry?.openings?.find(q=>q.kind==='door'&&q.side==='entrance'),obj=r.objects.find(q=>q.id===63),bp=obj?.photo_review?.surface_profile,br=obj?.photo_review?.reconstruction;
+ if(bo?.swing&&bp&&br){const h=bo.swing.hinge_world_xy_mm,u=unit(h,bo.swing.free_edge_closed_world_xy_mm),m=bp.working_estimates_mm;targets.push({id:'bathroom-door-63',room:2,prefix:'bath-door-photo-leaf-',origin:h,u,n:[1,0],w:br.leaf_width_mm,t:m.leaf_thickness,h:br.leaf_height_mm,z:bath.geometry.ceiling.world_z_mm-bath.geometry.ceiling.height_mm+m.clearance_bottom,projection:m.handle_projection,match:a=>a.id.startsWith('bath-door-photo-leaf-')});}
+ const office=r.rooms.find(q=>q.id===4),ol=office?.working?.door?.leaf,os=r.plan_features.find(f=>f.entity_id==='office-detail-door'&&f.kind==='door_swing');
+ if(ol?.mesh_plan_ring?.length===4&&os){const ring=ol.mesh_plan_ring,opened=ol.position==='open_calculated_reference',a=opened?mid(ring[0],ring[1]):os.points[0],b=opened?mid(ring[2],ring[3]):os.points[1],u=unit(a,b),n=[u[1],-u[0]],t=ol.thickness_mm;
+ const off=Math.min(...ring.map(p=>(p[0]-a[0])*n[0]+(p[1]-a[1])*n[1]));
+ targets.push({id:'office-detail-door',room:4,prefix:'office-detail-door-shared-',origin:a.map((v,i)=>v+n[i]*off),u,n,w:os.radius_mm,t,h:ol.height_mm,z:ol.bottom_z_mm,projection:ol.swing?.working_handle_estimate?.projection_from_leaf_face_mm??sourceProjection,match:a=>/^office-detail-door-|^office-photo-finish-door-/.test(a.id)});}
+ for(const d of targets){
+  assert([d.w,d.t,d.h,d.z,...d.origin,...d.u,...d.n].every(Number.isFinite)&&d.w>0&&d.t>0&&d.h>0,'Interior door instance '+d.id);
+  const old=r.architecture.filter(d.match),oldIds=new Set(old.map(a=>a.id));
+  const map=p=>{const x=(hinge[0]-p[0])/W*d.w,sy=p[1]-hinge[1],ratio=d.projection/sourceProjection,y=sy<0?sy*ratio:sy>T?d.t+(sy-T)*ratio:sy/T*d.t,z=(p[2]-floor)/H*d.h+d.z;return [d.origin[0]+d.u[0]*x+d.n[0]*y,d.origin[1]+d.u[1]*x+d.n[1]*y,z];};
+  const items=source.map(a=>({...a,id:d.prefix+a.id.slice(sourcePrefix.length),room_id:d.room,parent_opening_id:d.id,material_id:profile.id,source_status:profile.source_status,triangles:a.triangles.map(tri=>tri.map(map))}));
+  r.architecture=[...r.architecture.filter(a=>!oldIds.has(a.id)),...items];
+  if(d.detail)d.detail.element_ids=[...d.detail.element_ids.filter(id=>!oldIds.has(id)),...items.map(a=>a.id)];
+ }
+ // Frame finishes use the same reference as the leaf; preserve each opening and trim dimensions.
+ for(const a of r.architecture){
+  if(a.id.startsWith('bedroom-entry-detail-')||/^(living-entry-detail-|bath-door-photo-|office-detail-door-)/.test(a.id))a.material_id=profile.id;
+  if(/^living-entry-detail-(jamb-|head$)/.test(a.id))a.color=[...profile.samples.stile.rgb,255];
+  if(/^bath-door-photo-(frame|trim)-/.test(a.id)){
+   const rawSample=bp?.samples,role=a.id.includes('trim-')?'trim':a.id.includes('frame-head')?'panel':'stile';
+   const oldSample=rawSample?.[role],newSample=profile.samples[role];if(oldSample&&newSample)a.color=[...a.color.slice(0,3).map((v,i)=>Math.max(0,Math.min(255,newSample.rgb[i]+v-oldSample.rgb[i]))),a.color[3]??255];
+  }
+ }
+ if(office?.working?.door?.outer&&office.working.anchor){
+  const [a,b]=office.working.door.outer,y=office.working.anchor[1];
+  for(const f of r.architecture)if(f.kind==='trim'&&f.id.startsWith('working-face-')&&f.triangles.flat().every(p=>Math.abs(p[1]-y)<.01&&p[0]>=a-.01&&p[0]<=b+.01)){f.color=[...profile.samples.trim.rgb,255];f.material_id=profile.id;}
+ }
+ r.interior_door_template={...profile,instances:[{id:'bedroom-entry',room:1},...targets.map(d=>({id:d.id,room:d.room}))],pending_rooms:[6,7],scope:'interior room doors only; entrance excluded'};
+}
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
@@ -1709,6 +1762,7 @@ function openDatabase(D,db){
  reconstructBathroomDoor(db);
  reconstructLivingDoor(db);
  reconstructBedroomDoor(db);
+ instantiateSharedInteriorDoors(db);
  completeSharedWoodFloor(db);
  completeEntryBaseboards(db);
  inventoryApartment(db);
