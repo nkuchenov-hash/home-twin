@@ -163,7 +163,7 @@ window.HomeOffice={
  },
  async load(key,entry){
   try{
-   const [r,script]=await Promise.all([fetch(new URL('apartment-db.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=office-sofa-canonical-20261215-r3',location.href),{cache:'no-store'})]);
+   const [r,script]=await Promise.all([fetch(new URL('apartment-db.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=sofa-seams-20261215-r4',location.href),{cache:'no-store'})]);
    if(!r.ok||!script.ok)throw Error('Не загружена единая рабочая база квартиры');
    const db=await r.json();
    // Choose a non-destructive design option from the same canonical apartment.
