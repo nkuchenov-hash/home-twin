@@ -2914,6 +2914,8 @@ function smoothUpholsteryVertices(q,color){
      const panelSpan=1-(meta.arm_taper_mm||0)/q[4];f[1]=side>0?shift+panelSpan*v:(1-panelSpan-shift)+panelSpan*v;
      const a=(meta.arm_front_inset_mm||0)*t/q[3],b=(meta.arm_rear_inset_mm||0)*t/q[3];
      f[0]=a+(1-a-b)*u;f[2]=z-(meta.arm_front_drop_mm||0)/q[5]*(1-u)*z*z;
+     // A thin sewn side panel: retain a vertical centre plane, soften the broad face and form the fuller upper upholstered edge.
+     if(meta.arm_sewn_profile){const lower=meta.arm_lower_thickness_ratio??.76,fullness=lower+(1-lower)*Math.pow(Math.max(0,z),3);const face=1-.07*Math.pow(Math.abs(2*u-1),4);f[1]=.5+(f[1]-.5)*fullness*face;}
     }
     if(meta.pillow_lean){const k=meta.pillow_lean;f[0]=k*z+(1-k)*u;}
     if(meta.seat_wrinkle_mm){
