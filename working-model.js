@@ -1982,6 +1982,19 @@ function instantiateSharedInteriorDoors(db){
   const hx=x1-j-m.side_clearance,fx=x0+j+m.side_clearance,y=y0;
   const detail={id,kind:'door',actual_door_presence:true,source_status:'owner_confirmed_door_archive_passage_working_dimensions',source_refs:['face-3436838','face-3439614'],working_opening_bounds_mm:[x0,y0,z0,x1,y1,top],archive_passage_top_mm:Math.max(...all.map(p=>p[2])),working_leaf_dimensions_mm:[w,t,h],actual_leaf_dimensions_mm:null,working_glazing_count:2,working_rendered_state:'closed',actual_opening_direction:null,actual_hinge_side:null,working_hinge_side:'right_from_corridor_provisional',field_verified:false,element_ids:[]};
   kitchen.geometry.openings=[...(kitchen.geometry.openings||[]).filter(q=>q.id!==id),detail];
+  // The archival kitchen passage has no lintel below ceiling level. The owner
+  // confirmed a real door here. Close the void above its estimated rough opening
+  // with the actual adjacent wall planes and finishes, rather than a giant door jamb.
+  r.architecture=r.architecture.filter(a=>a.id!=='kitchen-entry-wall-lintel');
+  const ceiling=detail.archive_passage_top_mm;
+  if(ceiling>top+.01){
+   const q=[[x0,y0,top],[x1,y0,top],[x1,y1,top],[x0,y1,top],[x0,y0,ceiling],[x1,y0,ceiling],[x1,y1,ceiling],[x0,y1,ceiling]];
+   const ts=[[0,1,5,4],[3,7,6,2],[0,3,2,1]].flatMap(([a,b,c,d])=>[[q[a],q[b],q[c]],[q[a],q[c],q[d]]]);
+   const hallColor=r.architecture.find(a=>a.id==='face-3437265')?.color??[229,230,224,255];
+   const kitchenColor=r.architecture.find(a=>a.id==='face-3440163')?.color??hallColor;
+   r.architecture.push({id:'kitchen-entry-wall-lintel',kind:'wall',room_id:7,parent_opening_id:id,color:hallColor,triangle_colors:[hallColor,hallColor,kitchenColor,kitchenColor,[235,233,226,255],[235,233,226,255]],triangles:ts,source_status:'owner_confirmed_door_missing_archived_lintel_working_height',field_verified:false,render_only:true});
+   detail.lintel={id:'kitchen-entry-wall-lintel',working_bounds_mm:[x0,y0,top,x1,y1,ceiling],height_status:'derived_from_unmeasured_kitchen_door_height'};
+  }
   r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix));
   const frameSource=r.architecture.filter(a=>a.id.startsWith('bedroom-entry-detail-')&&!a.id.startsWith(sourcePrefix)),bb=bed.working_opening_bounds_mm;
   const transform=p=>[x0+(p[0]-bb[0])/(bb[3]-bb[0])*(x1-x0),y0+(p[1]-bb[1])/(bb[4]-bb[1])*(y1-y0),z0+(p[2]-bb[2])/(bb[5]-bb[2])*(top-z0)];
