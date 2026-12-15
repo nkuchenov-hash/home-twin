@@ -2070,7 +2070,14 @@ function anchorWardrobeToLivingCorner(db){
  if(reference?.kind!=='living_room_interior_corner_left_of_door')return;
  const findFace=id=>r.architecture.find(q=>q.id===id);
  const side=findFace('face-3439785');
- const [cornerX, , , origin]=bounds(side.triangles.flat());
+ // The back of the built-in cupboard is a material boundary, not the
+ // owner-identified dimension datum. Solve the measured longitudinal chain
+ // against the common facade while preserving the separately measured cupboard.
+ const [cornerX,sideFront, ,cupboardBack]=bounds(side.triangles.flat());
+ const depth=db.survey.living_main_zone_depth,office=r.rooms.find(q=>q.id===4)?.working?.exterior;
+ const north=office?office.outer_end_y_mm-office.end_thickness_mm:null;
+ const origin=depth&&Number.isFinite(north)?north-depth.value_mm-survey.length_mm:cupboardBack;
+ assert(origin>=sideFront-.01&&origin<=cupboardBack+.01,'solved wardrobe dimension datum outside existing side return');
  const w=wardrobe.working,[x,oldOrigin,z]=w.anchor,far=origin+survey.length_mm;
  const oldFar=wardrobe.geometry.bounds[3],newJamb=far-survey.external_wall_to_opening_mm-survey.opening_width_mm;
  const oldNearPier=Math.min(...r.uncertain_walls.find(q=>q.id==='unverified-section-1').rings[0].map(p=>p[1]));
@@ -2140,6 +2147,9 @@ function anchorWardrobeToLivingCorner(db){
  cabinet.clearance_between_units_mm=gap;
  cabinet.clearance_between_cabinet_projections_mm+=delta;
  cabinet.working_recess_mm=[newJamb-nearCabinet.plan_rings[0][2][1],farCabinet.plan_rings[0][0][1]-otherJamb];
+ cabinet.clearance_between_units_status='calculated_from_final_cabinet_footprints';
+ cabinet.entry_clear_between_cabinet_bodies_mm=Math.min(survey.opening_width_mm,gap);
+ cabinet.entry_alignment_status='calculated_from_final_jambs_and_cabinet_footprints_not_field_verified';
  cabinet.internal_length_model_mm=farCabinet.plan_rings[0][2][1]-finish;
  cabinet.internal_length_shortfall_to_strict_lower_bound_mm=Math.max(0,cabinet.owner_entry_constraint.minimum_internal_length_exclusive_mm-cabinet.internal_length_model_mm);
  a.wardrobe_cabinets=JSON.parse(JSON.stringify(cabinet));
@@ -2148,11 +2158,14 @@ function anchorWardrobeToLivingCorner(db){
  w.anchor=[x,origin,z];
  w.contour=[[x,origin],[x+survey.width_mm,origin],[x+survey.width_mm,far],[x,far]];
  w.clear_floor_contour=r.floors.find(q=>q.id===wardrobe.geometry.floor_id).rings[0].slice(0,-1);
- w.assumptions.anchor_reference='living_room_left_interior_corner_at_cupboard_side_return';
- w.anchor_reconciliation={previous_y_mm:oldOrigin,corrected_y_mm:origin,shift_y_mm:origin-oldOrigin,source_ref:side.id,status:'owner_confirmed_reference_working_world_coordinate'};
+ w.assumptions.anchor_reference=depth?'solved_owner_depth_chain_provisional_corner_on_cupboard_side':'living_room_left_interior_corner_at_cupboard_side_return';
+ w.anchor_reconciliation={previous_y_mm:oldOrigin,corrected_y_mm:origin,shift_y_mm:origin-oldOrigin,source_ref:side.id,status:depth?'solved_from_two_owner_lengths_absolute_corner_unverified':'owner_confirmed_reference_working_world_coordinate'};
  const left=r.elevations.find(q=>q.id==='wardrobe-left'),right=r.elevations.find(q=>q.id==='wardrobe-right');
  const elevation=(a,b)=>[[[a,0],[b,0],[b,survey.height_mm],[a,survey.height_mm]]];
- left.geometry.rings=[elevation(0,newJamb-origin),elevation(otherJamb-origin,survey.length_mm)];
+ // The dimension datum is not the start of the actual new partition.
+ const physicalNearStart=bounds(r.uncertain_walls.find(q=>q.id==='unverified-section-1').rings[0])[1];
+ left.geometry.rings=[elevation(physicalNearStart-origin,newJamb-origin),elevation(otherJamb-origin,survey.length_mm)];
+ left.geometry.dimension_datum_offset_to_physical_pier_mm=physicalNearStart-origin;
  left.geometry.width=right.geometry.width=survey.length_mm;
  right.geometry.rings=[elevation(0,survey.length_mm)];
  const sofa=r.photo_objects.find(q=>q.id===15006&&q.status==='planned_not_delivered');
@@ -2182,7 +2195,7 @@ function anchorWardrobeToLivingCorner(db){
   lighting.supplementary_surfaces=lighting.supplementary_surfaces.map(mapFace);
   lighting.supplementary_fixtures=lighting.supplementary_fixtures.map(mapFixture);
  }
- a.wardrobe_length_reference={kind:reference.kind,corner_world_xy_mm:[cornerX,origin],source_ref:side.id,field_verified:false};
+ a.wardrobe_length_reference={kind:reference.kind,corner_world_xy_mm:[cornerX,origin],source_ref:side.id,field_verified:false,physical_corner_verified:false,source_status:depth?'solved_from_two_owner_lengths_not_archive_cupboard_back':'archive_cupboard_back',cupboard_back_y_mm:cupboardBack,reference_to_cupboard_back_mm:cupboardBack-origin,source_observation_ids:[depth?.id,survey.id].filter(Boolean)};
 }
 
 function reconcileEntryFloor(db){
