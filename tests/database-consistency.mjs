@@ -16,11 +16,15 @@ assert.equal(new Set(segmentKeys).size,segmentKeys.length,'Duplicate physical se
 for(const room of r.rooms){const f=r.floors.find(q=>q.id===room.geometry?.floor_id);assert.ok(f?.rings?.length,'Missing room floor: '+room.id);for(const ring of f.rings){assert.ok(ring.length>=4&&ring.every(pt=>pt.length===2&&pt.every(Number.isFinite)),'Invalid floor ring: '+room.id);assert.ok(Math.hypot(ring[0][0]-ring.at(-1)[0],ring[0][1]-ring.at(-1)[1])<.001,'Open floor ring: '+room.id)}const actual=f.rings.reduce((a,q,i)=>a+(i?-1:1)*area(q),0);assert.ok(actual>0,'Invalid floor area: '+room.id);report('floor-area-'+room.id,actual,f.area,p.area_tolerance_m2,'m2');report('room-clear-area-'+room.id,actual,room.geometry.area_type==='external_envelope'?room.geometry.clear_floor_area_m2:room.geometry.area_m2,p.area_tolerance_m2,'m2')}
 for(const d of r.measurements.filter(q=>q.observed_mm!=null)){const actual=Math.hypot(...d.a.map((v,j)=>v-d.b[j]));report('dimension-'+d.id,actual,d.observed_mm,p.linear_tolerance_mm,'mm')}
 const e=db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone'),m=e.owner_measurements_mm,f=r.floor_finishes.find(q=>q.id==='entrance-wood-look-tile'),room=r.rooms.find(q=>q.id===3),floor=r.floors.find(q=>q.id===room.geometry.floor_id);
-const expected=m.transition_clear_width_between_baseboards+2*m.baseboard_projection;
+const c=win.HomeTwinWorking.entryConstraints(db),expected=c.width;
+report('entry-cut-position',f.working_transition_x_mm,c.cut,p.linear_tolerance_mm,'mm');
+report('entry-survey-cut-position',e.floor.transition.working_world_x_mm,c.cut,p.linear_tolerance_mm,'mm');
+for(const [id,width] of [['34',room.measurement.upper_entrance_recess.width_mm],['75',room.measurement.upper_entrance_recess.width_mm],['37',room.measurement.upper_entrance_recess.recess_depth_right_mm]])report('entry-elevation-'+id,r.elevations.find(q=>q.id===id).geometry.width,width,p.linear_tolerance_mm,'mm');
+for(const [id,width] of [[3435117,room.measurement.upper_entrance_recess.width_mm],[3435178,room.measurement.upper_entrance_recess.recess_depth_right_mm]])report('entry-plan-segment-'+id,r.segments.find(q=>q.id===id).length,width,p.linear_tolerance_mm,'mm');
 report('entry-survey-wall-width',e.floor.entry_clear_width_mm,expected,p.linear_tolerance_mm,'mm');
 report('entry-finish-wall-width',f.transition_wall_width_mm,expected,p.linear_tolerance_mm,'mm');
 report('entry-room-wall-width',room.measurement.entrance_zone.entry_width_mm,expected,p.linear_tolerance_mm,'mm');
-report('entry-transition-wall-width',spanAt(floor.rings[0],f.working_transition_x_mm),expected,p.linear_tolerance_mm,'mm');
+report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm');
 const a=room.measurement.upper_entrance_recess;
 report('entry-recess-width',a.design_candidate.anchor.world_x_left-Math.min(...floor.rings[0].filter(q=>Math.abs(q[1]-a.design_candidate.anchor.world_y_back)<.01).map(q=>q[0])),a.width_mm,p.linear_tolerance_mm,'mm');
 for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.conflicts||[]){issues.push({id:'room-audit-'+room.id+'-'+JSON.stringify(conflict),residual:Infinity,unit:'mm'})}

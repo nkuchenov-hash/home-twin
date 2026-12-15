@@ -343,6 +343,55 @@ function makeDatabase(geom,survey){
  inventoryApartment(db);
  return cp(db);
 }
+
+// Owner measurements and world-coordinate geometry share one calculation.
+function entryConstraints(db){
+ const r=db.records,e=db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone'),m=e?.owner_measurements_mm;
+ if(!m)return null;
+ const room=r.rooms.find(q=>q.id===3),floor=r.floors.find(q=>q.id===room.geometry.floor_id);
+ const anchor=e.coordinate_reference.working_world_anchor_mm,dir=e.coordinate_reference.working_world_direction;
+ const cut=anchor[0]+dir[0]*m.floor_transition_from_corner,clear=m.transition_clear_width_between_baseboards,baseboard=m.baseboard_projection;
+ assert([cut,clear,baseboard].every(Number.isFinite)&&clear>0&&baseboard>=0,'entrance observations');
+ const ys=floor.rings[0].slice(0,-1).flatMap((a,i)=>{const b=floor.rings[0][i+1];return (a[0]<=cut&&b[0]>cut||b[0]<=cut&&a[0]>cut)?[a[1]+(b[1]-a[1])*(cut-a[0])/(b[0]-a[0])]:[]}).sort((a,b)=>a-b);
+ assert(ys.length===2,'entrance cross-section must have two boundaries');
+ const width=clear+2*baseboard,actual=ys[1]-ys[0];
+ return {cut,clear,baseboard,width,actual,residual:actual-width,near:ys[0]+baseboard,far:ys[0]+baseboard+clear,measured_target_wall_points:[[cut,ys[0]],[cut,ys[0]+width]],actual_wall_points:ys.map(y=>[cut,y]),world_anchor_status:e.coordinate_reference.working_anchor_status};
+}
+function syncEntryProjections(db){
+ const r=db.records,a=r.rooms.find(q=>q.id===3)?.measurement?.upper_entrance_recess;
+ if(!a?.design_candidate?.anchor)return;
+ const ids=[3435117,3435161,3435178,3435854,3435868],get=id=>r.architecture.find(q=>q.id==='face-'+id)?.triangles;
+ if(!ids.every(id=>get(id)?.length))return;
+ // Split shared triangle edges at collinear vertices; keep only boundary edges.
+ function outline(tris,axis,reverse=false){
+  const vertices=new Map(),edges=new Map(),key=p=>p.map(v=>Math.round(v*1e6)/1e6).join(',');
+  const pts=tris.flat().map(p=>[p[axis],p[2]]),lo=Math.min(...pts.map(p=>p[0])),hi=Math.max(...pts.map(p=>p[0]));
+  const ts=tris.map(t=>t.map(p=>[reverse?hi-p[axis]:p[axis]-lo,p[2]]));
+  for(const p of ts.flat())vertices.set(key(p),p);
+  for(const t of ts)for(let i=0;i<3;i++){
+   const p=t[i],q=t[(i+1)%3],dx=q[0]-p[0],dy=q[1]-p[1],l=dx*dx+dy*dy;if(l<1e-12)continue;
+   const cuts=[...vertices].map(([k,v])=>({k,t:((v[0]-p[0])*dx+(v[1]-p[1])*dy)/l,cross:Math.abs((v[0]-p[0])*dy-(v[1]-p[1])*dx)/Math.sqrt(l)})).filter(v=>v.cross<1e-6&&v.t>=-1e-9&&v.t<=1+1e-9).sort((a,b)=>a.t-b.t);
+   for(let j=1;j<cuts.length;j++){const pair=[cuts[j-1].k,cuts[j].k].sort(),k=pair.join('|');if(pair[0]===pair[1])continue;if(edges.has(k))edges.delete(k);else edges.set(k,pair);}
+  }
+  const rings=[];
+  while(edges.size){const [k,pair]=edges.entries().next().value;edges.delete(k);const chain=[...pair];
+   while(chain.at(-1)!==chain[0]){const next=[...edges].find(([,e])=>e.includes(chain.at(-1)));assert(next,'open projected wall boundary');edges.delete(next[0]);chain.push(next[1].find(v=>v!==chain.at(-1)));assert(chain.length<=vertices.size+1,'invalid projected wall boundary');}
+   rings.push(chain.map(k=>vertices.get(k)));
+  }
+  return {rings,width:hi-lo,height:Math.max(...pts.map(p=>p[1]))-Math.min(...pts.map(p=>p[1]))};
+ }
+ for(const [id,axis,rev] of [[3435117,0,false],[3435161,0,true],[3435178,1,false],[3435854,1,true]]){
+  const tris=get(id),pts=tris.flat(),seg=r.segments.find(q=>q.id===id),face=r.faces.find(q=>q.id===id);
+  if(seg){const low=pts.reduce((a,b)=>b[axis]<a[axis]?b:a),high=pts.reduce((a,b)=>b[axis]>a[axis]?b:a);seg.a=low.slice(0,2);seg.b=high.slice(0,2);seg.length=Math.hypot(...seg.a.map((v,i)=>v-seg.b[i]));seg.source_status='derived_from_canonical_3d_face';}
+  if(face){face.loops=outline(tris,axis,rev).rings.map(q=>q.slice(0,-1));face.source_status='derived_from_canonical_3d_face';}
+ }
+ for(const [id,group,axis,offsetSign] of [['34',[3435117,3435868],0,-1],['75',[3435117,3435868],0,-1],['36',[3435161],0,-1],['37',[3435178],1,-1],['74',[3435854],1,1]]){
+  const e=r.elevations.find(q=>q.id===id),tris=group.flatMap(get);if(!e)continue;
+  const p=outline(tris,axis),other=1-axis;
+  e.geometry.rings=[p.rings];e.geometry.width=p.width;e.geometry.height=p.height;e.geometry.plane_offset=offsetSign*tris[0][0][other];e.geometry.source_status='derived_from_canonical_3d_face_projection';
+ }
+}
+
 // One apartment-wide material and a fixed world-coordinate plank grid.
 // The geometry remains the canonical floor contour, including holes.
 function completeSharedWoodFloor(db){
@@ -369,7 +418,7 @@ function completeSharedWoodFloor(db){
   if(!ts.length)continue;
   const entry=room.id===3?(r.floor_finishes||[]).find(q=>q.id==='entrance-wood-look-tile'):null;
   if(entry&&Number.isFinite(entry.working_transition_x_mm)){
-   const cut=entry.working_transition_x_mm;
+   const constraint=entryConstraints(db),cut=constraint.cut;
    const split=(sign)=>ts.flatMap(tri=>{const p=clip(tri.map(v=>v.slice(0,2)),0,cut,sign),out=[];for(let k=1;k+1<p.length;k++)out.push([p[0],p[k],p[k+1]].map(v=>[...v,z0]));return out;});
    const tileTs=split(1);ts=split(-1);
    const [tw,tl]=[entry.actual_dimensions_mm[1],entry.actual_dimensions_mm[0]],g=entry.working_joint_mm;
@@ -383,9 +432,7 @@ function completeSharedWoodFloor(db){
    }
    // The physical threshold spans the measured clear distance between skirting boards.
    // Do not silently stretch it to the old SketchUp floor contour.
-   const hits=floor.rings[0].slice(0,-1).flatMap((a,i)=>{const b=floor.rings[0][i+1];return (a[0]<=cut&&b[0]>cut||b[0]<=cut&&a[0]>cut)?[a[1]+(b[1]-a[1])*(cut-a[0])/(b[0]-a[0])]:[];}).sort((a,b)=>a-b);
-   const clear=entry.transition_clear_width_mm,baseboard=entry.transition_baseboard_projection_mm;
-   const near=hits[0]+baseboard,far=near+clear;
+   const {clear,near,far}=constraint;
    for(const tri of tileTs){let p=tri.map(v=>v.slice(0,2));p=clip(p,0,cut+entry.working_transition_strip_width_mm,-1);if(Number.isFinite(near)&&Number.isFinite(far)&&clear>0){p=clip(p,1,near,1);p=clip(p,1,far,-1);}emit(p,strip,z0+2);}
    const layer=(id,color,triangles)=>({id:'entrance-tile-floor-'+id,room_id:3,kind:'finish',parent_floor_id:floor.id,material_id:entry.id,source_status:entry.source_status,field_verified:false,render_only:true,color,triangles});
    if(grout.length)r.architecture.push(layer('grout',entry.joint_color,grout));
@@ -1342,6 +1389,7 @@ function openDatabase(D,db){
  removeUnsupportedWardrobeLining(db);
  ensureCanonicalRoomFloors(db);
  reconcileEntryFloor(db);
+ syncEntryProjections(db);
  completeBathroomDetails(db);
  completeSharedWoodFloor(db);
  inventoryApartment(db);
@@ -1577,5 +1625,5 @@ function isHideableFurniture(o){
  if(o.visibility_role!=null)return o.visibility_role==='furniture';
  return o.category==='furniture'||o.plan_role==='furniture';
 }
-window.HomeTwinWorking={isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
+window.HomeTwinWorking={entryConstraints,syncEntryProjections,isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
 })();
