@@ -2286,6 +2286,35 @@ function syncSharedExteriorWalls(db){
 
 // Derived architectural cut: union the canonical wall sections, not their individual outlines.
 // Split every crossing before classifying each edge against the occupied material.
+
+ // The kitchen east wall's archive section stops 90 mm short of the next
+ // section, although its outer CAD face and the kitchen floor continue.
+ // Rebuild this junction from those actual canonical coordinates.
+function reconcileKitchenEastWall(db){
+ const r=db.records,room=r.rooms.find(q=>q.id===7),floor=r.floors.find(q=>q.id===room.geometry.floor_id);
+ const face=id=>r.architecture.find(q=>q.id===id),old=face('face-3439640'),outer=face('face-3439221'),cap=face('face-3439214'),next=face('face-3440211');
+ const wall=r.walls.find(q=>q.id==='wall-section-2'),inferred=r.uncertain_walls.find(q=>q.source_face===3435731);
+ if(!floor||!old||!outer||!cap||!next||!wall||!inferred)return;
+ const pts=a=>a.triangles.flat(),min=(p,i)=>Math.min(...p.map(v=>v[i])),max=(p,i)=>Math.max(...p.map(v=>v[i]));
+ const x=max(floor.rings.flat(),0),start=min(floor.rings.flat(),1),end=min(pts(next),1),outerX=max(pts(outer),0),oldEnd=max(pts(old),1);
+ const z0=min(pts(old),2),z1=max(pts(old),2);
+ assert(outerX>x&&end>start&&Math.abs(min(pts(next),0)-x)<.02&&Math.abs(max(pts(outer),1)-end)<.02,'kitchen east wall archival constraints');
+ const quad=(A,B,C,D)=>[[A,B,C],[A,C,D]];
+ old.triangles=quad([x,start,z0],[x,end,z0],[x,end,z1],[x,start,z1]);
+ old.source_status='derived_from_kitchen_floor_and_adjacent_archive_face';old.field_verified=false;
+ // The old end face is internal to the continuous wall, not an exposed wall end.
+ cap.render_suppressed_by='kitchen-east-continuous-wall';
+ wall.rings=wall.rings.map(ring=>ring.map(p=>Math.abs(p[1]-oldEnd)<.02?[p[0]>outerX-1?outerX:x,end]:p[1]>=start-.01&&Math.abs(p[0]-10864.357352)<.02?[x,p[1]]:p));
+ wall.source_status='derived_from_kitchen_floor_and_adjacent_archive_face';
+ const skinId='kitchen-east-outer-skin';
+ r.architecture=r.architecture.filter(q=>q.id!==skinId);
+ const upper=max(floor.rings.flat(),1);
+ // The missing outside surface is bounded by the existing roof-cap inference
+ // and the interior kitchen face. Do not extend it into the balcony.
+ r.architecture.push({id:skinId,kind:'wall',room_id:7,triangles:quad([outerX,end,z0],[outerX,upper,z0],[outerX,upper,z1],[outerX,end,z1]),color:outer.color,source_refs:[3435731,3439221,3440211],source_status:'calculated_from_archive_cap_and_room_floor',field_verified:false});
+ r.kitchen_east_wall_audit={inside_plane_mm:x,outside_plane_mm:outerX,section_thickness_mm:outerX-x,junction_y_mm:end,source_refs:[3439640,3439221,3439214,3440211,3435731],field_verified:false};
+}
+
 function architecturalPlan(r){
  const records=[...r.walls,...r.uncertain_walls], openings=[...r.windows.map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.points]}))];
  const polygons=records.map(w=>w.rings),holes=openings.map(w=>w.rings);
@@ -2316,6 +2345,7 @@ function architecturalPlan(r){
   const min=j=>Math.min(...ring.map(p=>p[j])),max=j=>Math.max(...ring.map(p=>p[j]));
   const x=min(0),X=max(0),y=min(1),Y=max(1);
   const rec=room.measurement,external=room.geometry.area_type==='external_envelope';
+  if(room.id===4||room.id===9){const labels=room.id===4?['Ширина у входа','Ширина у окна','Длина']:['Ширина','Длина'];const known=r.measurements.filter(d=>d.room_id===room.id&&labels.includes(d.label)&&d.a&&d.b);if(known.length===labels.length)return known.map(d=>({...d,axis:Math.abs(d.b[0]-d.a[0])>=Math.abs(d.b[1]-d.a[1])?0:1}));}
   const bounds=external?room.geometry.bounds:[x,y,X,Y], [a,b,c,d]=bounds;
   return [{id:'overall-room-width-'+room.id,room_id:room.id,a:[a,d],b:[c,d],length_mm:c-a,source_status:'calculated_working',axis:0},{id:'overall-room-length-'+room.id,room_id:room.id,a:[a,b],b:[a,d],length_mm:d-b,source_status:'calculated_working',axis:1}];
  });
@@ -2346,6 +2376,7 @@ function openDatabase(D,db){
  completeDoorwayFloorTransitions(db);
  completeEntryBaseboards(db);
  syncSharedExteriorWalls(db);
+ reconcileKitchenEastWall(db);
  completeCommonBaseboards(db);
  inventoryApartment(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
