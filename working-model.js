@@ -2773,12 +2773,13 @@ function sewnBackCushionVertices(q,color){
 function smoothUpholsteryVertices(q,color){
  if(q[7]?.sewn_back_cushion)return sewnBackCushionVertices(q,color);
  const h=q.slice(3,6).map(v=>v/2),c=q.slice(0,3).map((v,i)=>v+h[i]),meta=q[7]||{};
- const r=Math.max(.1,Math.min(meta.radius_mm||25,...h.map(v=>v*.96))),core=h.map(v=>v-r);
- const samples=h.map(v=>[-v,-v+r*.2,-v+r*.4,-v+r*.6,-v+r*.8,-v+r,...((meta.pillow_softness||meta.backrest_front_profile||meta.arm_panel_side||meta.seat_wrinkle_mm||meta.decorative_softness||meta.cloth_fold)?Array.from({length:meta.seat_wrinkle_mm?39:19},(_,i)=>-v+r+(2*v-2*r)*(i+1)/(meta.seat_wrinkle_mm?40:20)):[]),v-r,v-r*.8,v-r*.6,v-r*.4,v-r*.2,v]);
+ const r=Math.max(.1,Math.min(meta.radius_mm||25,...h.map(v=>v*.96))),radii=h.map((v,i)=>Math.max(.1,Math.min(v*.96,meta.radius_xyz_mm?.[i]??r))),core=h.map((v,i)=>v-radii[i]);
+ const samples=h.map((v,i)=>{const r=radii[i];return [-v,-v+r*.2,-v+r*.4,-v+r*.6,-v+r*.8,-v+r,...((meta.pillow_softness||meta.backrest_front_profile||meta.arm_panel_side||meta.seat_wrinkle_mm||meta.decorative_softness||meta.cloth_fold)?Array.from({length:meta.seat_wrinkle_mm?39:19},(_,i)=>-v+r+(2*v-2*r)*(i+1)/(meta.seat_wrinkle_mm?40:20)):[]),v-r,v-r*.8,v-r*.6,v-r*.4,v-r*.2,v]});
  const a=meta.bottom_inset_start||0,b=meta.bottom_inset_end||0,out=[];
  const make=(axis,sign,u,v)=>{const p=[0,0,0];p[axis]=sign*h[axis];p[(axis+1)%3]=u;p[(axis+2)%3]=v;
-  const inner=p.map((t,i)=>clamp(t,-core[i],core[i])),delta=p.map((t,i)=>t-inner[i]),len=Math.hypot(...delta),n=delta.map(t=>t/len);
-  const pos=inner.map((t,i)=>t+r*n[i]+c[i]);
+  const inner=p.map((t,i)=>clamp(t,-core[i],core[i])),delta=p.map((t,i)=>(t-inner[i])/radii[i]),len=Math.hypot(...delta)||1,dir=delta.map(t=>t/len),n=dir.map((t,i)=>t/radii[i]);
+  const normalLength=Math.hypot(...n)||1;for(let i=0;i<3;i++)n[i]/=normalLength;
+  const pos=inner.map((t,i)=>t+radii[i]*dir[i]+c[i]);
   // Stuffed cushion: softly bulged center, thinner sewn perimeter and lifted corners.
   if(meta.pillow_softness){
    const u=clamp((pos[1]-c[1])/h[1],-1,1),v=clamp((pos[2]-c[2])/h[2],-1,1);
@@ -2845,7 +2846,7 @@ function smoothUpholsteryVertices(q,color){
  for(const seam of meta.edge_seams||[]){
   const axis=seam.axis,sign=seam.sign,U=(axis+1)%3,V=(axis+2)%3;
   const radius=seam.radius_mm||2.4, inset=seam.inset_fraction??.32;
-  const u=h[U]-Math.max(radius*.5,r*inset),v=h[V]-Math.max(radius*.5,r*inset);
+  const u=h[U]-Math.max(radius*.5,radii[U]*inset),v=h[V]-Math.max(radius*.5,radii[V]*inset);
   if(u<=0||v<=0)continue;
   const corners=[[-u,-v],[u,-v],[u,v],[-u,v]],path=[];
   for(let k=0;k<4;k++){
