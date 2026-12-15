@@ -40,9 +40,11 @@ try {
   const root=document.querySelector('#plan'), features=window.twinGeometry.data.working.plan_features;
   return {doors:[...root.querySelectorAll('[data-door-id]')].map(e=>{
    const b=e.getBoundingClientRect(),s=getComputedStyle(e);
-   return {id:e.getAttribute('data-door-id'),visible:b.width>0&&b.height>0&&s.visibility!=='hidden'&&s.display!=='none',arcs:e.querySelectorAll('path[d*=" A"]').length};
+   return {id:e.getAttribute('data-door-id'),visible:b.width>0&&b.height>0&&s.visibility!=='hidden'&&s.display!=='none',arcs:e.querySelectorAll('path[d*=" A"]').length,openLeaves:e.querySelectorAll('[data-door-part="open-leaf"]').length,closedLeaves:e.querySelectorAll('[data-door-part="closed-leaf"]').length,jambs:e.querySelectorAll('[data-door-part="jamb"]').length};
   }), kitchen:features.find(f=>f.entity_id==='kitchen-entry'&&f.kind==='door_opening_symbol')?.swing?.status, entrance:features.find(f=>f.entity_id==='entrance-main-door'&&f.kind==='door_opening_symbol')?.swing?.status};
  });
+ fs.writeFileSync(out+'/door-report.json',JSON.stringify(result,null,2));
+ await page.screenshot({path:out+'/door-plan.png',animations:'disabled',timeout:30000});
  const browserHashes=Object.fromEntries(await Promise.all(assets.map(async n=>[n,loaded[n]?await loaded[n]:'not loaded'])));
  assert.deepEqual(browserHashes,expectedHashes,'Browser actually loaded a different revision');
  result.assetSha256=browserHashes;
@@ -62,6 +64,7 @@ try {
  await page.screenshot({path:out+'/plan.png',animations:'disabled',timeout:30000});
  assert.deepEqual(result.doors.map(d=>d.id).sort(),expected);
  assert.ok(result.doors.every(d=>d.visible),'Hidden door');
+ for(const d of result.doors){assert.equal(d.jambs,2,'Door must have two frame jambs: '+d.id);assert.equal(d.openLeaves+d.closedLeaves,1,'Door must have exactly one leaf: '+d.id);assert.equal(d.arcs,d.openLeaves,'Only swinging doors have an arc: '+d.id);if(d.id!=='balcony-door-2')assert.equal(d.openLeaves,1,'Swing door must not show a closed duplicate: '+d.id);}
  assert.equal(result.kitchen,'owner_confirmed_inward_right_schematic_angle');
  assert.equal(result.entrance,'owner_confirmed_outward_right_schematic_angle');
  for(const id of ['kitchen-entry','entrance-main-door'])assert.ok(result.doors.find(d=>d.id===id).arcs>0,'Missing swing arc '+id);
