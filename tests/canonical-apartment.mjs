@@ -809,6 +809,9 @@ const entrySurvey=db.records.rooms.find(q=>q.id===3).measurement?.upper_entrance
 if(entrySurvey?.lighting?.led_project){
  const {entryLightingProject,directLux:entryLux}=await import('../lighting-preview.mjs');
  const project=entryLightingProject(entrySurvey),fixtures=project.designs.strip.fixtures;
+ const cabinet=db.records.photo_objects.find(q=>q.id===13120),slats=cabinet.parts.filter(p=>p[7]?.shape==='louver_slat');
+ if(entrySurvey.design_candidate.door_catalog.slat_profile){assert.equal(slats.length,30);assert.ok(slats.every(p=>p[4]<=20&&p[5]>26),'Louvers must fit the catalog frame and overlap in front projection');assert.ok(loader.includes("meta?.shape==='louver_slat'"),'Shared 3D must use inclined slat geometry');}
+ for(const id of entrySurvey.visible_utility_object_ids||[])assert.ok(db.records.photo_objects.some(q=>q.id===id&&q.category!=='furniture'),'Visible utility must be independent: '+id);
  assert.equal(fixtures.length,8);
  assert.ok(Math.abs(fixtures.reduce((s,f)=>s+f.flux_lm,0)-508.5)<.001,'Entry strip flux distribution');
  assert.ok(entryLux(fixtures[0],[fixtures[0].x,fixtures[0].y,fixtures[0].z-500])>0,'LED must emit light below cabinet');
