@@ -333,7 +333,6 @@ function makeDatabase(geom,survey){
   records:{rooms,walls,uncertain_walls:uncertain,elevations,windows,floors:E.floors,objects,photo_objects:D.photo_layer.objects,measurements:M.dims,segments:M.segments,context:M.context,faces:M.faces,architecture,engineering_observations:D.user_confirmations.known_objects||[],plan_features:W.plan_features,lighting:W.living_lighting||null},
   meta:{base,user:{...user_confirmations,rooms:undefined,known_objects:undefined},photo:{...photo_layer,objects:undefined},model:{...M,segments:undefined,faces:undefined,dims:undefined,context:undefined},engineering:{...E,walls:undefined,inferred_walls:undefined,wallgroups:undefined,windows:undefined,floors:undefined,objects:undefined,room_geometry:undefined},working:{...W,rooms:undefined,surfaces:undefined,face_measurements:undefined,plan_features:undefined,living_lighting:undefined},skip_asset_ids:[...geom.skipObjects],source_records:source_records||{}}};
  assert(rooms.length>=8&&walls.length>0&&architecture.length>0,'полнота базы');
- delete db.records.resolved_geometry;
  restoreBathroomFloor(db);
  restoreBathroomPartition(db);
  applyBathroomShaftSurvey(db);
@@ -3125,6 +3124,8 @@ function syncLivingCeilingCornice(db){
 
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
+ // Runtime derived bodies must be rebuilt from source on every load.
+ delete db.records.resolved_geometry;
  restoreBathroomFloor(db);
  restoreBathroomPartition(db);
  applyBathroomShaftSurvey(db);
