@@ -22,3 +22,10 @@ close(op.top_mm-op.bottom_mm,ms.hatch_dimensions_mm.height);
 close(o(1032).preview_bounds[0][2]-z,op.bottom_mm);
 assert.equal(ms.hatch_recess_geometry.actual_depth_mm,null);
 console.log('Bathroom measured assembly: baseline, idempotence and mutation passed');
+
+const dimension=(key)=>d.derived_dimensions.find(q=>q.entity==='bathroom-'+key);
+assert.equal(d.derived_dimensions.find(q=>q.entity==='room-2'&&q.label==='Высота потолка').value_mm,r.rooms.find(q=>q.id===2).geometry.ceiling.height_mm);
+for(const key of ['countertop-top','countertop-thickness','hatch-width','hatch-height','hatch-offset']){const row=dimension(key);assert.equal(row.status,'confirmed');close(row.residual_mm,0);}
+assert.equal(dimension('hatch-depth').value_mm,null);
+assert.equal(dimension('hatch-depth-working').status,'calculated_unverified');
+for(const key of ['tub-toilet','tub-vanity','toilet-vanity','radiator-sill']){const row=dimension(key);assert.ok(row.value_mm>0);assert.equal(row.status,'calculated_unverified');}

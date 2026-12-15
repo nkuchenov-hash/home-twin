@@ -995,7 +995,7 @@ function officeMeasurementAudit(db){
 function calculateDatabase(db){
  const r=db.records,out=[],add=(entity,label,value,verified=false,method='геометрия')=>out.push({entity,label,value_mm:value==null?null:Math.round(value*100)/100,status:value==null?'unknown':verified?'confirmed':'calculated_unverified',method});
  for(const w of [...r.walls,...r.uncertain_walls]){const p=w.rings[0],b=bounds(p);add(w.id,'Габарит X',b[2]-b[0]);add(w.id,'Габарит Y',b[3]-b[1]);for(let i=0;i<p.length-1;i++)add(w.id,'Грань '+(i+1),Math.hypot(p[i+1][0]-p[i][0],p[i+1][1]-p[i][1]));if(w.vertical_range_mm)add(w.id,'Высота',w.vertical_range_mm[1]-w.vertical_range_mm[0]);}
- for(const room of r.rooms){const b=room.geometry?.bounds;if(b){add('room-'+room.id,'Габарит X',b[2]-b[0]);add('room-'+room.id,'Габарит Y',b[3]-b[1]);}add('room-'+room.id,'Высота потолка',room.ceiling_actual_mm??room.nominal_ceiling_mm,room.ceiling_actual_mm!=null);}
+ for(const room of r.rooms){const b=room.geometry?.bounds;if(b){add('room-'+room.id,'Габарит X',b[2]-b[0]);add('room-'+room.id,'Габарит Y',b[3]-b[1]);}add('room-'+room.id,'Высота потолка',room.geometry?.ceiling?.height_mm??room.ceiling_actual_mm??room.nominal_ceiling_mm,room.ceiling_actual_mm!=null,room.geometry?.ceiling?'рабочая геометрия потолка':'обмер / номинальная высота');}
  for(const w of r.windows){add('window-'+w.id,'Ширина',w.width,w.field_verified);add('window-'+w.id,'Глубина',w.frame_depth_mm??w.depth,w.field_verified&&w.frame_depth_mm!=null);if(w.section){for(const [label,key] of [['Внутренний откос','internal_reveal_mm'],['Толщина оконного блока','frame_depth_mm'],['Наружный откос','external_reveal_mm'],['Толщина стены по цепочке','wall_thickness_mm']])add('window-'+w.id,label,w.section[key],false,key==='wall_thickness_mm'?'расчёт по типовому узлу':'типовой узел / индивидуальный обмер');}}
  for(const room of r.rooms){const w=room.working;if(!w?.door?.leaf)continue;const id='room-'+room.id;
  add(id,'Потолок: отметка от пола',w.ceiling?.height_mm??null,room.measurement?.plan?.finished_ceiling_mm!=null,'обмер / расчёт');
@@ -1018,6 +1018,33 @@ function calculateDatabase(db){
  for(const e of r.elevations){const w=e.geometry;add('elevation-'+e.id,'Ширина развёртки',w.width);add('elevation-'+e.id,'Высота развёртки',w.height);}
  for(const s of r.segments)add('segment-'+s.id,'Длина отрезка',Math.hypot(...s.a.map((v,i)=>v-s.b[i])),s.source_status==='measured','координаты концов');
  const entry=db.survey.photo_surveys?.find(q=>q.feature_id==='apartment-entrance-zone');if(entry){const m=entry.owner_measurements_mm||{};for(const [id,label,v] of [['entry-floor-transition','От угла стены до порожка',m.floor_transition_from_corner],['entry-transition-clear-width','Между плинтусами',m.transition_clear_width_between_baseboards],['entry-baseboard-projection','Толщина плинтуса',m.baseboard_projection],['entry-floor-tile-length','Длина плитки прихожей',entry.floor.tile_dimensions_mm?.[0]],['entry-floor-tile-width','Ширина плитки прихожей',entry.floor.tile_dimensions_mm?.[1]]])if(Number.isFinite(v))add(id,label,v,true,'обмер владельца');if(Number.isFinite(entry.floor.entry_clear_width_mm))add('entry-transition-wall-width','Между стенами по линии порожка',entry.floor.entry_clear_width_mm,false,'расчёт по обмеру плинтусов');}
+ // Bathroom engineering dimensions: distinguish observed constraints from
+ // model-only separations. A bounding-envelope gap is not a certified aisle.
+ const bath=r.rooms.find(o=>o.id===2),shaft=r.bathroom_shaft_survey,bo=id=>r.photo_objects.find(o=>o.id===id)?.preview_bounds,tub=r.objects.find(o=>o.id===1);
+ if(bath?.geometry?.ceiling&&shaft&&tub&&[1015,1018,1020,1022,1023,1031,1032].every(id=>bo(id))){
+  const z=bath.geometry.ceiling.world_z_mm-bath.geometry.ceiling.height_mm;
+  const opening=k=>bath.geometry.openings.find(q=>q.kind===k);
+  const rec=(id,label,v,obs=null,method='расчёт по рабочей геометрии, не обмер')=>{
+   add('bathroom-'+id,label,v,Number.isFinite(obs)&&Math.abs(v-obs)<.01,method);
+   Object.assign(out.at(-1),{observed_mm:obs,calculated_mm:v,residual_mm:Number.isFinite(obs)&&Number.isFinite(v)?v-obs:null});
+  };
+  const m=shaft.countertop_measurement_mm,h=shaft.hatch_dimensions_mm,rel=shaft.hatch_countertop_relation;
+  const ct=bo(1020),op=opening('service_hatch');
+  rec('countertop-top','Верх столешницы от пола',ct[1][2]-z,m.top_above_finished_floor,'обмер владельца / рабочая геометрия');
+  rec('countertop-thickness','Толщина столешницы',ct[1][2]-ct[0][2],m.thickness,'обмер владельца / рабочая геометрия');
+  rec('hatch-width','Ширина ревизионного проёма',op.end_mm-op.start_mm,h.width,'обмер владельца / развёртка');
+  rec('hatch-height','Высота ревизионного проёма',op.top_mm-op.bottom_mm,h.height,'обмер владельца / развёртка');
+  rec('hatch-offset','Верх проёма выше столешницы',op.top_mm-(ct[1][2]-z),rel.exact_offset_mm,'обмер владельца / развёртка');
+  rec('hatch-depth','Фактическая глубина ревизионной ниши',shaft.hatch_recess_geometry.actual_depth_mm,null,'обмер отсутствует');
+  rec('hatch-depth-working','Рабочая глубина ревизионной ниши',shaft.hatch_recess_geometry.working_depth_mm,null,'оценка, не обмер');
+  for(const kind of ['door','window']){const o=opening(kind),n=kind==='door'?'Дверной проём':'Оконный проём';if(o){rec(kind+'-width',n+': ширина',o.end_mm-o.start_mm);rec(kind+'-height',n+': высота',o.top_mm-o.bottom_mm);rec(kind+'-bottom',n+': низ от пола',o.bottom_mm);}}
+  const gap=(id,label,a,b,axis)=>rec(id,label,b[0][axis]-a[1][axis],null,'расстояние между габаритными плоскостями модели; не ширина прохода');
+  gap('tub-toilet','Ванна — унитаз: расстояние по Y',[tub.min,tub.max],bo(1018),1);
+  gap('tub-vanity','Ванна — тумба: расстояние по Y',[tub.min,tub.max],bo(1015),1);
+  gap('toilet-vanity','Унитаз — тумба: расстояние по X',bo(1018),bo(1015),0);
+  gap('radiator-sill','Радиатор — подоконник: расстояние по Z',bo(1023),bo(1022),2);
+  rec('vanity-bottom','Низ тумбы от пола',bo(1015)[0][2]-z);
+ }
  out.push(...officeMeasurementAudit(db));
  return out;
 }
