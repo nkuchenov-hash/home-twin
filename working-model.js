@@ -520,21 +520,34 @@ function completeSharedWoodFloor(db){
    groups.forEach((g,i)=>{if(g.length)r.architecture.push(layer('tile-'+i,entry.colors[i],g));});
    if(strip.length)r.architecture.push(layer('threshold',entry.threshold_color,strip));
   }
-  base.color=f.joint_color;
-  const [x0,y0,x1,y1]=bounds(floor.rings.flat()),z=z0+.8,groups=f.colors.map(()=>[]);
+  // Dry-room planks and joints form a single non-overlapping flat finish.
+  // Keep the structural floor for plan/measurement use, not as a second render layer.
+  const flat=!entry;
+  if(flat)base.render_suppressed_by=f.id;
+  else base.color=f.joint_color;
+  const [x0,y0,x1,y1]=bounds(floor.rings.flat()),z=z0+(flat?0:.8),groups=f.colors.map(()=>[]),joints=[];
+  const emitRect=(rect,target)=>{
+   if(rect[1]-rect[0]<1e-8||rect[3]-rect[2]<1e-8)return;
+   for(const tri of ts){
+    let p=tri.map(v=>v.slice(0,2));p=clip(p,0,rect[0],1);p=clip(p,0,rect[1],-1);p=clip(p,1,rect[2],1);p=clip(p,1,rect[3],-1);
+    for(let k=1;k+1<p.length;k++){const a=p[0],b=p[k],c=p[k+1],A=Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]));
+     if(A>1e-8)target.push([a,b,c].map(q=>[q[0],q[1],z]));
+    }
+   }
+  };
   for(let i=Math.floor((x0-ox)/w);ox+i*w<x1;i++){
    const x=ox+i*w,phase=oy-mod(i,3)*L/3;
    for(let j=Math.floor((y0-phase)/L);phase+j*L<y1;j++){
     const y=phase+j*L,rect=[Math.max(x0,x+g/2),Math.min(x1,x+w-g/2),Math.max(y0,y+g/2),Math.min(y1,y+L-g/2)];
-    if(rect[1]-rect[0]<.1||rect[3]-rect[2]<.1)continue;
-    for(const tri of ts){
-     let p=tri.map(v=>v.slice(0,2));p=clip(p,0,rect[0],1);p=clip(p,0,rect[1],-1);p=clip(p,1,rect[2],1);p=clip(p,1,rect[3],-1);
-     for(let k=1;k+1<p.length;k++){const a=p[0],b=p[k],c=p[k+1],A=Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]));
-      if(A>.02)groups[mod(i*7+j*11,groups.length)].push([a,b,c].map(q=>[q[0],q[1],z]));
-     }
+    if(flat&&g>0){
+     // Partition each complete module into four joint strips and its central plank.
+     const a=x,b=x+w,c=y,d=y+L,h=g/2;
+     for(const strip of [[a,a+h,c,d],[b-h,b,c,d],[a+h,b-h,c,c+h],[a+h,b-h,d-h,d]])emitRect(strip,joints);
     }
+    emitRect(rect,groups[mod(i*7+j*11,groups.length)]);
    }
   }
+  if(joints.length)r.architecture.push({id:prefix+room.id+'-joints',room_id:room.id,kind:'finish',parent_floor_id:floor.id,material_id:f.id,source_status:f.source_status,source_refs:f.source_refs,field_verified:false,render_only:true,color:f.joint_color,triangles:joints});
   for(let i=0;i<groups.length;i++)if(groups[i].length)r.architecture.push({id:prefix+room.id+'-'+i,room_id:room.id,kind:'finish',parent_floor_id:floor.id,material_id:f.id,source_status:f.source_status,source_refs:f.source_refs,field_verified:false,render_only:true,color:f.colors[i],triangles:groups[i]});
  }
 }
@@ -1776,7 +1789,7 @@ function openDatabase(D,db){
  D.user_confirmations={...m.user,rooms:r.rooms.map(({geometry,measurement,working,...x})=>x),known_objects:r.engineering_observations};
  D.engineering={...m.engineering,walls:r.walls.map(w=>w.rings),inferred_walls:r.uncertain_walls,wallgroups:Object.fromEntries(r.elevations.map(e=>[e.id,e.geometry])),windows:r.windows,floors:r.floors,objects:r.objects,room_geometry};
  D.photo_layer={...m.photo,objects:r.photo_objects};D.room_measurements=room_measurements;
- D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
+ D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
  D.working.surfaces=uniqueRenderTriangles(D.working.surfaces);
  D.source_records=m.source_records;D.canonical=db;D.root_faces_2018=[];
  const translations=new Map(r.objects.map(o=>[o.id,o.asset_translation_mm||[0,0,0]]));
