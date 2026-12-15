@@ -1736,6 +1736,29 @@ function instantiateSharedInteriorDoors(db){
  if(ol?.mesh_plan_ring?.length===4&&os){const ring=ol.mesh_plan_ring,opened=ol.position==='open_calculated_reference',a=opened?mid(ring[0],ring[1]):os.points[0],b=opened?mid(ring[2],ring[3]):os.points[1],u=unit(a,b),n=[u[1],-u[0]],t=ol.thickness_mm;
  const off=Math.min(...ring.map(p=>(p[0]-a[0])*n[0]+(p[1]-a[1])*n[1]));
  targets.push({id:'office-detail-door',room:4,prefix:'office-detail-door-shared-',origin:a.map((v,i)=>v+n[i]*off),u,n,w:os.radius_mm,t,h:ol.height_mm,z:ol.bottom_z_mm,projection:ol.swing?.working_handle_estimate?.projection_from_leaf_face_mm??sourceProjection,match:a=>/^office-detail-door-|^office-photo-finish-door-/.test(a.id)});}
+ // Shower: the archive includes three explicit jamb/head faces, not a guessed wall gap.
+ const shower=r.rooms.find(q=>q.id===6),archPts=id=>r.architecture.find(a=>a.id===id)?.triangles.flat()||[];
+ const shLeft=archPts('face-3437297'),shRight=archPts('face-3437286'),shHead=archPts('face-3437107');
+ if(shower&&[shLeft,shRight,shHead].every(p=>p.length)){
+  const all=[...shLeft,...shRight,...shHead],x0=Math.min(...all.map(p=>p[0])),x1=Math.max(...all.map(p=>p[0])),y0=Math.min(...all.map(p=>p[1])),y1=Math.max(...all.map(p=>p[1])),z0=Math.min(...all.map(p=>p[2])),z1=Math.max(...all.map(p=>p[2]));
+  const m=raw.working_dimensions_mm,j=m.jamb_width,t=ol?.thickness_mm??T,w=y1-y0-2*j-2*m.side_clearance,h=z1-z0-j-m.clearance_top-m.clearance_bottom;
+  const hy=y1-j-m.side_clearance,hy0=y0+j+m.side_clearance,x=x0+Math.max(0,(x1-x0-t)/2),z=z0+m.clearance_bottom,id='shower-entry',prefix='shower-entry-detail-';
+  const detail={id,kind:'door',source_status:'archive_opening_owner_confirmed_common_door_type_working_leaf_not_measured',source_refs:['face-3437297','face-3437286','face-3437107'],working_opening_bounds_mm:[x0,y0,z0,x1,y1,z1],working_leaf_dimensions_mm:[w,t,h],actual_leaf_dimensions_mm:null,working_glazing_count:2,working_rendered_state:'closed',actual_opening_direction:null,actual_hinge_side:null,field_verified:false,element_ids:[]};
+  shower.geometry.openings=[...(shower.geometry.openings||[]).filter(q=>q.id!==id),detail];
+  r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix));
+  const frameSource=r.architecture.filter(a=>a.id.startsWith('bedroom-entry-detail-')&&!a.id.startsWith(sourcePrefix)),bb=bed.working_opening_bounds_mm;
+  const transform=p=>[x0+(p[1]-bb[1])/(bb[4]-bb[1])*(x1-x0),y0+(p[0]-bb[0])/(bb[3]-bb[0])*(y1-y0),z0+(p[2]-bb[2])/(bb[5]-bb[2])*(z1-z0)];
+  for(const a of frameSource){const key=prefix+a.id.slice('bedroom-entry-detail-'.length);r.architecture.push({...a,id:key,room_id:6,parent_opening_id:id,material_id:profile.id,source_status:detail.source_status,triangles:a.triangles.map(tri=>tri.map(transform))});detail.element_ids.push(key);}
+  targets.push({id,room:6,prefix:prefix+'leaf-',origin:[x,hy],u:[0,-1],n:[1,0],w,t,h,z,projection:sourceProjection,match:a=>a.id.startsWith(prefix+'leaf-'),detail});
+  r.plan_features=r.plan_features.filter(f=>f.entity_id!==id);
+  r.plan_features.push({kind:'door_leaf',entity_id:id,room_id:6,points:[[x,hy],[x,hy0],[x+t,hy0],[x+t,hy]],status:'archive_opening_working_leaf_hinge_not_confirmed'});
+ }
+ // Kitchen has an archive full-height passage; never manufacture a lintel or a door without evidence.
+ const kitchen=r.rooms.find(q=>q.id===7),kh=archPts('face-3436838'),kj=archPts('face-3439614');
+ if(kitchen&&kh.length&&kj.length){
+  const all=[...kh,...kj],id='kitchen-entry',b=[0,1,2].map(i=>Math.min(...all.map(p=>p[i]))).concat([0,1,2].map(i=>Math.max(...all.map(p=>p[i]))));
+  kitchen.geometry.openings=[...(kitchen.geometry.openings||[]).filter(q=>q.id!==id),{id,kind:'passage',source_status:'archive_full_height_passage_door_presence_unconfirmed',source_refs:['face-3436838','face-3439614'],working_opening_bounds_mm:b,actual_door_presence:null,field_verified:false}];
+ }
  for(const d of targets){
   assert([d.w,d.t,d.h,d.z,...d.origin,...d.u,...d.n].every(Number.isFinite)&&d.w>0&&d.t>0&&d.h>0,'Interior door instance '+d.id);
   const old=r.architecture.filter(d.match),oldIds=new Set(old.map(a=>a.id));
@@ -1757,7 +1780,7 @@ function instantiateSharedInteriorDoors(db){
   const [a,b]=office.working.door.outer,y=office.working.anchor[1];
   for(const f of r.architecture)if(f.kind==='trim'&&f.id.startsWith('working-face-')&&f.triangles.flat().every(p=>Math.abs(p[1]-y)<.01&&p[0]>=a-.01&&p[0]<=b+.01)){f.color=[...profile.samples.trim.rgb,255];f.material_id=profile.id;}
  }
- r.interior_door_template={...profile,instances:[{id:'bedroom-entry',room:1},...targets.map(d=>({id:d.id,room:d.room}))],pending_rooms:[6,7],scope:'interior room doors only; entrance excluded'};
+ r.interior_door_template={...profile,instances:[{id:'bedroom-entry',room:1},...targets.map(d=>({id:d.id,room:d.room}))],pending_rooms:targets.some(d=>d.room===6)?[7]:[6,7],scope:'interior room doors only; entrance excluded'};
 }
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
