@@ -1023,7 +1023,7 @@ assert.ok(loader.includes("d.width+' × '+d.depth"),'Sofa nominal dimensions mis
 const fixtureSource="for(const o of ph.objects){if(o.render_suppressed_by)continue;const verts=o.parts.flatMap(q=>partVertices(q,o))";
 const fixturePatched=materialWindow.HomeOffice.patchFixtureMeshes(fixtureSource);
 assert.ok(fixturePatched.includes('function meshFixture(q,o,i)'),'Fixture mesh generator not installed');
-assert.ok(fixturePatched.includes("for(const o of ph.objects){if(o.render_suppressed_by)continue;const verts=o.parts.flatMap((q,i)=>meshFixture(q,o,i))"),'Photo shapes are ignored or suppressed parts are restored');
+assert.ok(fixturePatched.includes("for(const o of ph.objects){if(o.render_suppressed_by)continue;const verts=window.htImportedMeshVertices?.(o)||o.parts.flatMap((q,i)=>meshFixture(q,o,i))"),'Photo shapes are ignored or suppressed parts are restored');
 assert.throws(()=>materialWindow.HomeOffice.patchFixtureMeshes('incompatible renderer'),/fixture geometry source/);
 const fixtureBody=fixturePatched.slice(0,fixturePatched.indexOf('for(const o of ph.objects)'));
 const fixtureMesh=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(()=>[255,255,255,255],()=>[]);
