@@ -189,7 +189,8 @@
    active=true;btn.textContent='Обзор';btn.setAttribute('aria-pressed','true');dirty=false;draw();
    return {pose:{...pose,pos:[...pose.pos]},viewport:[canvas.width,canvas.height],batches:layouts.length,glError:gl.getError()};
   }
-  return {get active(){return active},request,stop,inspect};
+  function inspectDoor(id,open){setup();const d=doors.find(x=>x.id===id);if(!d)throw Error('Missing movable door: '+id);d.angle=d.target=open?d.delta:0;draw();return {id,angle:d.angle,endpoint:doorEnd(d),glError:gl.getError(),batches:layouts.filter(l=>l.b.walkGroup?.startsWith('door:'+id)).length};}
+  return {get active(){return active},request,stop,inspect,inspectDoor};
  }
  const api={mount,navigation,entrance,axes,pointer,layout,surfaceGroup,doorsFromRecords,doorEnd,pickDoor,furnitureCollision,markArchiveUpload,captureUpload,bathroomDoor,splitDoorMesh};if(typeof module!=='undefined'&&module.exports)module.exports=api;else global.HomeTwinWalk=api;
 })(typeof window!=='undefined'?window:globalThis);
