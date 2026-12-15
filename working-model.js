@@ -1451,6 +1451,7 @@ function openDatabase(D,db){
  reconcileEntryFloor(db);
  syncEntryProjections(db);
  completeBathroomDetails(db);
+ reconstructBathroomDoor(db);
  completeSharedWoodFloor(db);
  inventoryApartment(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
