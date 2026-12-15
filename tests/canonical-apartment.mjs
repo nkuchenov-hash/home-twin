@@ -49,7 +49,8 @@ const r = db.records;
   assert.equal(entrySymbol.width_mm,840);assert.equal(entrySymbol.swing.status,'owner_confirmed_outward_right_schematic_angle');
   assert.equal(entrySymbol.swing.radius_mm,840);assert.ok(entrySymbol.swing.points[2][0]>entrySymbol.swing.points[0][0]);
   assert.ok(Math.max(...entrySymbol.points.map(p=>p[0]))-Math.min(...entrySymbol.points.map(p=>p[0]))>80,'Entrance symbol must include the recessed frame');
-  assert.ok(read('office-update-loader.js').includes("f.entity_id==='kitchen-entry'"),'Kitchen closed door must remain distinguishable on plan');
+  assert.ok(read('office-update-loader.js').includes("'data-door-part':'open-leaf'"),'Plan must draw a single open leaf');
+  for(const f of symbols){assert.equal(f.jambs.length,2,'Missing individual door frame '+f.entity_id);assert.ok(f.jambs.every(j=>j.length===4&&j.flat().every(Number.isFinite)));}
   assert.match(read('office-update-loader.js'),/doorLayer\(g\);\\n if\(\$\('diff'\)\.checked\)/,'Door plan layer must render independently of conflict toggle');
   console.log('PASS: six individually fitted door openings, stops and preserved office measurements');
  }
