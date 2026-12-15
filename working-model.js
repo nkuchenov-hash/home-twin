@@ -1710,7 +1710,9 @@ function reconstructBedroomDoor(db){
  for(const zz of [H*.16,H*.84])leaf('hinge-'+Math.round(zz),0,7,zz-30,zz+30,metal,-4,4);
  box('jamb-left',left,left+j,near,far,floor,top,'stile','frame');box('jamb-right',right-j,right,near,far,floor,top,'stile','frame');box('jamb-head',left+j,right-j,near,far,top-j,top,'stile','frame');
  for(const [side,y0,y1] of [['room',near-m.trim_projection,near],['hall',far,far+m.trim_projection]]){
-  box('trim-'+side+'-left',left-trim,left+j,y0,y1,floor,top+trim,'trim','trim');box('trim-'+side+'-right',right-j,right+trim,y0,y1,floor,top+trim,'trim','trim');box('trim-'+side+'-head',left+j,right-j,y0,y1,top-j,top+trim,'trim','trim');
+  // Embed each architrave back by 1 mm into the jamb rather than drawing coplanar contact faces.
+  const a=side==='hall'?y0-1:y0,b=side==='room'?y1+1:y1;
+  box('trim-'+side+'-left',left-trim,left+j,a,b,floor,top+trim,'trim','trim');box('trim-'+side+'-right',right-j,right+trim,a,b,floor,top+trim,'trim','trim');box('trim-'+side+'-head',left+j,right-j,a,b,top-j,top+trim,'trim','trim');
  }
  const detail={id:'bedroom-entry',kind:'door',source_status:'photo_reviewed_archive_opening',working_opening_bounds_mm:[left,near,floor,right,far,top],working_leaf_dimensions_mm:[W,t,H],actual_leaf_dimensions_mm:null,hinge_side_from_bedroom:'right',actual_opening_direction:null,working_opening_direction:'inward_photo_inferred',working_glazing_count:2,working_rendered_state:'closed',element_ids:ids,field_verified:false};
  room.geometry.openings=[...(room.geometry.openings||[]).filter(q=>q.id!=='bedroom-entry'),detail];
@@ -1788,13 +1790,16 @@ function instantiateSharedInteriorDoors(db){
  }
  if(bo?.swing&&bp&&br){
   const h=bo.swing.hinge_world_xy_mm,w=br.leaf_width_mm,zz=bath.geometry.ceiling.world_z_mm-bath.geometry.ceiling.height_mm,t=bp.working_estimates_mm;
-  frameSpecs.push({id:'bathroom-door-63',room:2,prefix:'bath-door-shared-frame-',axis:1,inner:[h[1]-w,h[1]],outer:[h[1]-w-t.trim_width,h[1]+t.trim_width],wall:[h[0],obj.max[0]],floor:zz,head:zz+bo.top_mm,top:zz+bo.top_mm+t.trim_width,match:a=>/^bath-door-photo-(frame|trim)-|^bath-door-shared-frame-/.test(a.id)});
+  frameSpecs.push({id:'bathroom-door-63',room:2,prefix:'bath-door-shared-frame-',axis:1,inner:[h[1]-w,h[1]],outer:[h[1]-w-t.trim_width,h[1]+t.trim_width],wall:[h[0],Math.max(...archPts('face-3436814').map(p=>p[0]))],floor:zz,head:zz+bo.top_mm,top:zz+bo.top_mm+t.trim_width,match:a=>/^bath-door-photo-(frame|trim)-|^bath-door-shared-frame-/.test(a.id)});
  }
  if(office?.working?.door?.outer&&office.working.anchor){
   const w=office.working,od=w.door,[a,b]=od.outer,y=w.anchor[1],z=w.anchor[2];
   const corridor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3)?.geometry?.floor_id);
   const candidates=(corridor?.rings||[]).flat().filter(p=>p[0]>=a-.01&&p[0]<=b+.01&&p[1]<y&&y-p[1]<250).map(p=>p[1]);
   const far=candidates.length?Math.max(...candidates):y-od.leaf.thickness_mm;
+  // The old closed archive leaf was classified as architecture on both sides of the measured opening.
+  // Retain its source records but never draw these two solid infill faces over the new door.
+  for(const a0 of r.architecture)if(['face-3438897','face-3438929'].includes(a0.id))a0.render_suppressed_by='office-detail-door';
   // Preserve the measured planar trim records for drawings, suppress them only in the 3D scene.
   for(const a0 of r.architecture)if(a0.kind==='trim'&&a0.id.startsWith('working-face-')&&a0.triangles.flat().every(p=>Math.abs(p[1]-y)<.01&&p[0]>=a-.01&&p[0]<=b+.01))a0.render_suppressed_by='office-entry-shared-frame';
   frameSpecs.push({id:'office-detail-door',room:4,prefix:'office-entry-shared-frame-',axis:0,inner:od.inner,outer:od.outer,wall:[far,y],floor:z,head:z+od.height_mm,top:z+od.outer_trim_height_mm,match:a=>a.id.startsWith('office-entry-shared-frame-')});
