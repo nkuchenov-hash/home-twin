@@ -37,6 +37,7 @@ try {
   const A=p[0],B=p[1],L=Math.hypot(B[0]-A[0],B[1]-A[1]),tx=(B[0]-A[0])/L,ty=(B[1]-A[1])/L,nx=-ty,ny=tx;
   const z=room.geometry.ceiling.world_z_mm-room.geometry.ceiling.height_mm;
   const pose={pos:[(A[0]+B[0])/2+nx*950,(A[1]+B[1])/2+ny*950,z+1500],yaw:Math.atan2(-ny,-nx),pitch:0,fov:57};
+  window.inspectCanonicalOrtho=()=>{const state=camera.inspect({...pose,orthoHeight:1500}),p1=camera.pickPixel(canvas.width*.42,canvas.height*.52),p2=camera.pickPixel(canvas.width*.58,canvas.height*.52);return {state,p1,p2,expectedMm:canvas.width*.16*1500/canvas.height,pixels:camera.inspectPixels()};};
   window.inspectCanonicalDoor=()=>{const s=room.geometry.openings.find(q=>q.kind==='door').swing,h=s.hinge_world_xy_mm,f=s.free_edge_closed_world_xy_mm;return camera.inspect({pos:[h[0]-1150,(h[1]+f[1])/2,z+1100],yaw:0,pitch:0,fov:65})};
   const state=camera.inspect(pose),pixels=new Uint8Array(canvas.width*canvas.height*4);gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
   const runs=(axis,fixed)=>{let ranges=[],start=-1,N=axis==='x'?canvas.width:canvas.height;for(let i=0;i<N;i++){const x=axis==='x'?i:fixed,y=axis==='x'?fixed:i,j=4*(y*canvas.width+x),dark=Math.max(pixels[j],pixels[j+1],pixels[j+2])<110;if(dark&&start<0)start=i;if(!dark&&start>=0){ranges.push([start,i-1]);start=-1}}return ranges.filter(q=>q[1]-q[0]<10).map(q=>(q[0]+q[1])/2)};
@@ -51,7 +52,7 @@ try {
  fs.writeFileSync('inspection-output/report.json',JSON.stringify({result,errors,liveChecked:!!liveFrame},null,2));
  // A tightly cropped non-personal tile sample also travels via CI logs for automated image retrieval.
  const shot=await page.screenshot({clip:{x:310,y:220,width:380,height:340},type:'jpeg',quality:70});
- console.log('TILE_CROP_JPEG_BASE64 '+shot.toString('base64'));
+ // Do not publish image bytes to job logs.
  assert.equal(result.state.glError,0);
  assert.ok(result.horizontal&&result.vertical,'No measurable grout grid in actual WebGL pixels');
  assert.ok(Math.abs(result.ratio-result.expected)<.08,'Rendered tile ratio differs from measured module: '+JSON.stringify(result));
@@ -61,5 +62,15 @@ try {
  await page.locator('canvas').screenshot({path:'inspection-output/bath-door-canonical.png'});
  console.log('BATH_DOOR_CANONICAL_CAMERA '+JSON.stringify(doorState));
 
+ const ortho=await page.evaluate(()=>window.inspectCanonicalOrtho());
+ assert.equal(ortho.state.glError,0);
+ assert.equal(ortho.state.pose.orthoHeight,1500);
+ assert.ok(ortho.p1&&ortho.p2,'Orthographic ruler must hit actual triangles');
+ const distance=Math.hypot(...ortho.p1.pointMm.map((v,i)=>v-ortho.p2.pointMm[i]));
+ assert.ok(Math.abs(distance-ortho.expectedMm)<2,'Orthographic ruler differs from known projected distance: '+distance);
+ assert.ok(ortho.pixels.lines.hs.length>=3&&ortho.pixels.lines.vs.length>=3,'Orthographic render grout grid missing');
+ await page.locator('canvas').screenshot({path:'inspection-output/bath-wall-orthographic.png'});
+ fs.writeFileSync('inspection-output/orthographic-ruler.json',JSON.stringify({...ortho,distanceMm:distance},null,2));
+ console.log('PASS orthographic projection and actual surface ruler '+JSON.stringify({distanceMm:distance,expectedMm:ortho.expectedMm}));
  console.log('PASS production camera + actual canonical geometry pixel proportions');
 }finally{await browser.close()}

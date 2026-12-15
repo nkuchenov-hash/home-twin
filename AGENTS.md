@@ -26,3 +26,7 @@
 - Check the current main SHA before every write; commit database and dependent code/tests together, use compare-and-swap updates and reconcile concurrent changes instead of overwriting them.
 
 - Entrance plan segment lengths and wall elevations must be derived from canonical world-coordinate architectural faces, not the archived SketchUp outline. The threshold is calculated from the owner-observed corner distance and clear span by `entryConstraints`; its measured target and actual wall intersections must remain distinguishable until placement is resolved.
+
+## Visual release acceptance
+- Never equate the canonical diagnostic canvas with the actual Home Twin interface. `live-release-gate` must open the real decrypted interface, use the shared production buffers, and pass approved photograph and regression checks. Missing credentials or references are blockers, never successful skips.
+- Prepare changes on a separate branch and open a PR. Do not merge or push release changes to main until strict canonical and live visual checks for that exact candidate pass. GitHub Pages branch deployment is not itself a gate; require the visual and canonical checks in repository protection settings. Never commit passwords or fabricate reference approval.

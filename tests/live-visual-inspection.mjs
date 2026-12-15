@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {chromium} from 'playwright';
+import {checkReference,within} from './visual-reference.mjs';
+const root=path.resolve(fileURLToPath(new URL('../',import.meta.url)));
+const out=path.join(root,'live-inspection-output');
+fs.mkdirSync(out,{recursive:true});
+const db=JSON.parse(fs.readFileSync(path.join(root,'apartment-db.json'),'utf8'));
+const report={revision:db.revision,commit:process.env.GITHUB_SHA||null,liveChecked:false,checks:[],errors:[],photoMatch:'not-verified',referenceBaseline:'not-verified'};
+let browser,server,page,frame;
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml'};
+function record(name,detail){report.checks.push({name,detail});}
+function medianPitch(a){const d=a.slice(1).map((v,i)=>v-a[i]).filter(v=>v>20).sort((a,b)=>a-b);return d.length?d[Math.floor(d.length/2)]:null;}
+try{
+ const password=process.env.HOME_TWIN_PASSWORD;
+ assert.ok(password,'BLOCKED: HOME_TWIN_PASSWORD is not configured; encrypted production interface cannot be opened. No fallback is accepted.');
+ server=http.createServer((req,res)=>{try{
+  const pathname=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
+  const rel=pathname==='/'?'index.html':pathname.slice(1),file=path.resolve(root,rel);
+  if(!file.startsWith(root+path.sep)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return;}
+  res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});fs.createReadStream(file).pipe(res);
+ }catch{res.writeHead(404);res.end();}});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const url=process.env.HOME_TWIN_INSPECTION_URL||('http://127.0.0.1:'+server.address().port+'/');
+ report.url=url;
+ browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ page=await browser.newPage({viewport:{width:1440,height:1000},deviceScaleFactor:1});
+ page.on('pageerror',e=>report.errors.push(e.message));
+ await page.goto(url,{waitUntil:'domcontentloaded'});
+ await page.locator('#password').fill(password);await page.locator('#unlock button').click();
+ const iframe=page.locator('iframe[title="Home Twin"]');await iframe.waitFor({timeout:60000});
+ frame=await (await iframe.elementHandle()).contentFrame();assert.ok(frame);
+ await frame.waitForFunction(()=>typeof window.twinNavigate==='function',{timeout:60000});
+ await frame.evaluate(()=>window.twinNavigate('three'));
+ await frame.waitForFunction(()=>!!window.homeTwinInspection,{timeout:60000});
+ const api=await frame.evaluate(()=>({geometry:window.homeTwinInspection.geometry(),methods:Object.keys(window.homeTwinInspection)}));
+ assert.equal(api.geometry.revision,db.revision,'Viewer revision differs from checkout');
+ for(const method of ['camera','selectRoom','meshes','pixels','pick','materials','overview','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
+ report.interfaceOpened=true;
+ const canvas=frame.locator('canvas.ht3-canvas');await canvas.waitFor({state:'visible'});
+ await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ const roomList=await frame.evaluate(()=>{const r=window.twinGeometry.database.records;return r.rooms.flatMap(room=>{const p=r.floors.find(x=>x.id===room.geometry?.floor_id)?.rings?.[0],c=room.geometry?.ceiling;if(!p||!c)return[];const a=p[0],b=p[1],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!L)return[];const nx=-(b[1]-a[1])/L,ny=(b[0]-a[0])/L,z=c.world_z_mm-c.height_mm;return [{id:room.id,name:room.name,pose:{pos:[(a[0]+b[0])/2+nx*950,(a[1]+b[1])/2+ny*950,z+1500],yaw:Math.atan2(-ny,-nx),pitch:0,fov:57}}];});});
+ assert.ok(roomList.length>=5,'Expected actual apartment rooms');
+ for(const room of roomList){
+  const result=await frame.evaluate(({id,pose})=>{const a=window.homeTwinInspection;a.selectRoom(id);return {state:a.camera(pose),selected:a.geometry().room};},room);
+  assert.equal(String(result.selected),String(room.id));assert.equal(result.state.glError,0);assert.ok(result.state.batches>0);
+  await canvas.screenshot({path:path.join(out,'room-'+room.id+'.png')});
+  record('room-'+room.id,result);
+ }
+ const bath=roomList.find(x=>Number(x.id)===2);assert.ok(bath);
+ const atlas=await frame.evaluate(id=>{const a=window.homeTwinInspection;a.overview(id);return a.materials();},bath.id);
+ await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ await canvas.screenshot({path:path.join(out,'bath-overview-materials.png')});
+ fs.writeFileSync(path.join(out,'materials.json'),JSON.stringify(atlas,null,2));
+ record('material-inspector',{swatches:atlas.swatches.length,atlasPresent:atlas.atlasPresent,mode:atlas.mode});
+ const measured=await frame.evaluate(({id,pose})=>{const a=window.homeTwinInspection;a.selectRoom(id);const state=a.camera({...pose,orthoHeight:1500});return {state,pixels:a.pixels()};},bath);
+ assert.equal(measured.state.glError,0);assert.equal(measured.state.pose.orthoHeight,1500);
+ await canvas.screenshot({path:path.join(out,'bath-orthographic.png')});
+ const horizontal=medianPitch(measured.pixels.lines.hs),vertical=medianPitch(measured.pixels.lines.vs),ratio=horizontal&&vertical?horizontal/vertical:null;
+ record('bath-tile-pixels',{horizontal,vertical,ratio,expected:183/118,pose:measured.state.pose});
+ const meshes=await frame.evaluate(()=>window.homeTwinInspection.meshes());
+ assert.ok(meshes.length>0&&meshes.every(m=>m.dimensionsMm.every(Number.isFinite)));
+ fs.writeFileSync(path.join(out,'render-meshes.json'),JSON.stringify(meshes,null,2));
+ const visible=meshes.find(m=>m.visible&&Number(m.id)>=1000&&Number(m.id)<900000);
+ assert.ok(visible,'No addressable furniture/fixture mesh found');
+ const toggle=await frame.evaluate(id=>{const a=window.homeTwinInspection;try{return {hidden:a.hide(id,true),visibleAfterHide:a.meshes(id).some(x=>x.visible),restored:a.hide(id,false)===false};}finally{a.hide(id,false);}},visible.id);
+ assert.deepEqual(toggle,{hidden:true,visibleAfterHide:false,restored:true});record('mesh-hide-restore',{id:visible.id,...toggle});
+ assert.equal(await frame.evaluate(()=>window.homeTwinInspection.distance([0,0,0],[180,115,0])),Math.hypot(180,115));
+ record('distance-mm','3D point distance');
+ const hits=await frame.evaluate(()=>{const a=window.homeTwinInspection,v=a.viewport();return [a.pick(v.width*.45,v.height*.5),a.pick(v.width*.55,v.height*.5)];});
+ assert.ok(hits.every(x=>x&&x.pointMm.every(Number.isFinite)),'No actual surface under ruler points');
+ record('surface-ruler',{hits,distanceMm:Math.hypot(...hits[0].pointMm.map((x,i)=>x-hits[1].pointMm[i]))});
+ report.liveChecked=true;
+ assert.ok(horizontal&&vertical,'No measurable grout grid on production canvas');
+ assert.ok(Math.abs(ratio-183/118)<.08,'Production tile ratio differs from measured module');
+ assert.deepEqual(report.errors,[]);
+ report.geometryGate='passed';
+ // An automatic geometry pass is not approval of uncalibrated photo appearance.
+ const reference=path.join(root,'inspection-references','manifest.json');
+ if(!fs.existsSync(reference))throw Error('BLOCKED: no approved photographic reference manifest; cannot certify appearance or publish');
+ const manifest=JSON.parse(fs.readFileSync(reference,'utf8'));
+ assert.ok(Array.isArray(manifest.views)&&manifest.views.length,'No approved reference views');
+ const results=[];
+ for(const view of manifest.views){
+  assert.ok(['photo','baseline'].includes(view.kind),'Invalid reference kind');
+  assert.ok(roomList.some(r=>String(r.id)===String(view.roomId)),'Unknown room for reference');
+  assert.ok(/^[a-zA-Z0-9_-]+$/.test(view.id),'Invalid reference id');
+  assert.ok(view.pose&&view.pose.pos,'Explicit calibrated camera pose required');
+  assert.ok(!results.some(r=>r.id===view.id),'Duplicate reference id');
+  await frame.evaluate(({roomId,pose})=>{const a=window.homeTwinInspection;a.selectRoom(roomId);const s=a.camera(pose);if(s.glError)throw Error('WebGL error');},view);
+  const actualPath=path.join(out,'reference-'+view.id+'.png');
+  await canvas.screenshot({path:actualPath});
+  const metrics=checkReference({actualPath,referencePath:within(path.dirname(reference),view.file),view});
+  results.push({id:view.id,kind:view.kind,roomId:view.roomId,source:view.source,...metrics});
+ }
+ report.referenceResults=results;
+ const complete=kind=>roomList.every(room=>results.some(x=>x.kind===kind&&String(x.roomId)===String(room.id)&&x.passed))&&results.filter(x=>x.kind===kind).every(x=>x.passed);
+ report.photoMatch=complete('photo')?'passed':'failed-or-incomplete';
+ report.referenceBaseline=complete('baseline')?'passed':'failed-or-incomplete';
+ assert.equal(report.photoMatch,'passed','Photographic comparisons failed or are missing');
+ assert.equal(report.referenceBaseline,'passed','Version regression comparisons failed or are missing');
+}catch(e){
+ report.failure=e.message;console.error(e.message);
+ if(frame)await frame.locator('canvas.ht3-canvas').screenshot({path:path.join(out,'failure.png'),timeout:3000}).catch(()=>{});
+ process.exitCode=1;
+}finally{
+ fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));
+ console.log('INSPECTION '+JSON.stringify({revision:report.revision,liveChecked:report.liveChecked,geometryGate:report.geometryGate||'not-passed',photoMatch:report.photoMatch,failure:report.failure||null}));
+ if(browser)await browser.close();if(server)await new Promise(resolve=>server.close(resolve));
+}
