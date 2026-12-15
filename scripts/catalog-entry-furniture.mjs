@@ -44,7 +44,7 @@ for(let i=0;i<3;i++){
 }
 v.facade_parts=doors;v.catalog=catalog;v.status='catalog_based_design_not_for_cutting';v.material='18 mm plywood; 28 mm pine seat; 6 mm sealed backing; 3 catalog horizontal louver doors';
 v.catalog_fit={opening_width_mm:bw,door_side_clearance_mm:(bw-494)/2,door_top_clearance_mm:3,door_bottom_clearance_mm:2,front_reserve_mm:6,shoe_orientation:'300 mm shoes along width; pair width and tray usable internal dimensions unmeasured',hinge_sweep:'not verified'};
-for(const d of doors){const P=d.parts;assert.equal(Math.max(...P.map(q=>q.x+q.w))-Math.min(...P.map(q=>q.x)),494);assert.equal(Math.max(...P.map(q=>q.z+q.h))-Math.min(...P.map(q=>q.z)),467);}
+for(const d of doors){const P=d.parts;assert.ok(Math.abs(Math.max(...P.map(q=>q.x+q.w))-Math.min(...P.map(q=>q.x))-494)<1e-8);assert.ok(Math.abs(Math.max(...P.map(q=>q.z+q.h))-Math.min(...P.map(q=>q.z))-467)<1e-8);}
 assert.ok(v.parts.every(q=>q.w>0&&q.dep>0&&q.h>0&&q.x>=0&&q.x+q.w<=1610.001&&q.y+q.dep<=300.001&&q.z+q.h<=540.001));
 const cut=(q,mat,dim)=>({name:q.name,material:mat,dimensions_mm:dim.map(x=>Math.round(x*10)/10)});
 const lowerCuts=v.parts.filter(q=>['plywood18','plywood6','seat'].includes(q.stock)).map(q=>cut(q,q.stock,[q.w,q.dep,q.h]));
