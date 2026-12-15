@@ -32,11 +32,30 @@ window.HomeOffice={
   }
   return changed;
  },
+ // Extract a single wood-grain sample from the existing photographic atlas.
+ extractSharedWoodPixels(pixels,width,height,swatches){
+  const valid=s=>Number.isInteger(s.index)&&s.index>=0&&s.index<swatches.length;
+  const wood=swatches.find(s=>valid(s)&&s.material==='oak_floor')||swatches.find(s=>valid(s)&&/floor|parquet|plank/i.test(s.material)&&/oak|wood|parquet/i.test(s.material)&&!/bath|tile|entrance|balcony|kitchen/i.test(s.material));
+  if(!wood||pixels.length!==width*height*4)return null;
+  const x0=Math.round(wood.index*width/swatches.length),x1=Math.round((wood.index+1)*width/swatches.length),W=x1-x0,H=height;
+  if(W<8||H<8)return null;
+  const lum=(x,y)=>{const i=4*(y*width+x);return .299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2]};
+  let dx=0,dy=0;for(let y=2;y<H-2;y++)for(let x=x0+2;x<x1-2;x++){dx+=Math.abs(lum(x+1,y)-lum(x-1,y));dy+=Math.abs(lum(x,y+1)-lum(x,y-1));}
+  const rotate=dy>dx,across=rotate?H:W,along=rotate?W:H;
+  const a0=Math.floor(across*.32),a1=Math.max(a0+1,Math.floor(across*.68)),b0=Math.floor(along*.10),b1=Math.max(b0+1,Math.floor(along*.90));
+  const w=Math.min(128,a1-a0),h=Math.min(256,b1-b0),data=[];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const a=a0+Math.min(a1-a0-1,Math.floor((x+.5)*(a1-a0)/w)),b=b0+Math.min(b1-b0-1,Math.floor((y+.5)*(b1-b0)/h));
+   const i=4*((rotate?a:b)*width+x0+(rotate?b:a));data.push(pixels[i],pixels[i+1],pixels[i+2],255);
+  }
+  return {material:wood.material,width:w,height:h,data};
+ },
  async prepareMaterials(html,state){
   const sofa=state.db.records.photo_objects.find(o=>o.id===1008&&Number(o.room)===4);
   const plainSofa=sofa?.upholstery_material?.pattern==='none';
   const geometryOnlyBath=state.db.records.bathroom_tile_profile?.render_texture_policy==='canonical_geometry_only';
-  if(!plainSofa&&!geometryOnlyBath)return html;
+  const sharedWood=state.db.records.floor_finishes?.find(f=>f.id==='apartment-shared-wood-floor');
+  if(!plainSofa&&!geometryOnlyBath&&!sharedWood)return html;
   const re=/<script\b[^>]*\bid=(["'])material-data\1[^>]*>([\s\S]*?)<\/script>/i;
   const m=html.match(re);
   if(!m){console.warn('Home Twin: original material atlas unavailable');return html}
@@ -46,6 +65,9 @@ window.HomeOffice={
    const c=document.createElement('canvas');c.width=atlas.naturalWidth;c.height=atlas.naturalHeight;
    const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(atlas,0,0);
    const img=ctx.getImageData(0,0,c.width,c.height);
+   const wood=sharedWood&&this.extractSharedWoodPixels(img.data,c.width,c.height,md.swatches);
+   if(wood){wood.grid=[...sharedWood.origin_xy_mm,sharedWood.plank_width_mm,sharedWood.plank_length_mm];html=html.replace('</head>','<script type="application/json" id="ht-wood-pixels">'+JSON.stringify(wood)+'</'+'script></head>');}
+   else if(sharedWood)console.warn('Home Twin: original wood swatch not found',md.swatches.map(s=>s.material));
    const sofaChanged=plainSofa&&this.flattenSofaAtlasPixels(img.data,c.width,c.height,md.swatches);
    const bathroomChanged=geometryOnlyBath?this.flattenBathroomWallAtlasPixels(img.data,c.width,c.height,md.swatches):[];
    if(geometryOnlyBath&&!bathroomChanged.length)console.warn('Home Twin: no matching legacy wall-ceramic swatch; inspect material atlas names',md.swatches.map(s=>s.material));
@@ -56,7 +78,7 @@ window.HomeOffice={
  },
  async load(key,entry){
   try{
-   const [r,script]=await Promise.all([fetch(new URL('apartment-db.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=shared-floor-20261215-r1',location.href),{cache:'no-store'})]);
+   const [r,script]=await Promise.all([fetch(new URL('apartment-db.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=shared-floor-20261215-r2',location.href),{cache:'no-store'})]);
    if(!r.ok||!script.ok)throw Error('Не загружена единая рабочая база квартиры');
    const db=await r.json();
    if(db.schema!=='home-twin-apartment'||db.version!==1||db.unit!=='mm'||!db.records||!db.survey)throw Error('Неверная схема базы');
@@ -114,7 +136,7 @@ window.HomeOffice={
   replace("const batches=[];for(const [id,chunks] of groups){let opaque=0","const batches=[];for(const [id,chunks] of groups){if(geom.skipObjects.has(id))continue;let opaque=0");
   replace("for(let k=0;k<z.nt;k++){const rgba=new Uint8Array(decompressed,z.co+k*4,4)","for(let k=0;k<z.nt;k++){if(id===0){const points=[];for(let j=0;j<3;j++){const vi=v.getUint32(z.to+k*12+j*4,true);if(vi>=z.nv)throw Error('Индекс вершины');const pos=z.vo+vi*12;points.push([v.getInt32(pos,true)/10,v.getInt32(pos+4,true)/10,v.getInt32(pos+8,true)/10])}if(geom.dropTriangle(points))continue;}const rgba=new Uint8Array(decompressed,z.co+k*4,4)");
   replace("for(const [data,n,t] of [[opa,opaque,false],[tra,transparent,true]])if(n)","for(const [data,n,t] of [[opa,oi/12,false],[tra,ti/12,true]])if(n&&(!window.HomeTwinWalk||window.HomeTwinWalk.markArchiveUpload(gl,id)))");
-  replace("const ph=geom.data.photo_layer;const visualFloors=","for(const transparent of [false,true]){const grouped=new Map();for(const face of geom.data.working.surfaces){if(((face.color?.[3]??255)<255)!==transparent)continue;const key=window.HomeTwinWalk?.surfaceGroup(face)||'main';const doorPart=/^(?:office-detail-door-|office-photo-finish-door-|living-entry-detail-|bath-door-photo-|bedroom-entry-detail-|shower-entry-detail-|kitchen-entry-detail-)/.test(face.entity_id||'')||face.material_id==='interior-door-common-v1';const sharedFloor=/^shared-wood-floor-/.test(face.entity_id||'');const group=/^bathroom-photo-floor-/.test(face.entity_id||'')?'bathroom-floor':sharedFloor?'shared-floor':doorPart&&!key.startsWith('door:')?'frame:'+key:key;if(!grouped.has(group))grouped.set(group,[]);const canonicalTriangles=grouped.get(group);for(let k=1;k+1<face.pts.length;k++)for(const p of [face.pts[0],face.pts[k],face.pts[k+1]])canonicalTriangles.push({p,c:face.color})}for(const [walkGroup,canonicalTriangles] of grouped){if(!canonicalTriangles.length)continue;const arr=new ArrayBuffer(canonicalTriangles.length*16),f=new Float32Array(arr),b=new Uint8Array(arr);canonicalTriangles.forEach((v,k)=>{f.set(v.p,k*4);b.set(v.c,k*16+12)});const buf=gl.createBuffer();buffers.push(buf);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,arr,gl.STATIC_DRAW);batches.push({id:0,buf,n:canonicalTriangles.length,t:transparent,canonical:true,walkGroup,overviewDoor:/^(door|frame):/.test(walkGroup),sharedFloor:walkGroup==='shared-floor',bathroomFloor:walkGroup==='bathroom-floor'})}}const ph=geom.data.photo_layer;const visualFloors=");
+  replace("const ph=geom.data.photo_layer;const visualFloors=","for(const transparent of [false,true]){const grouped=new Map();for(const face of geom.data.working.surfaces){if(((face.color?.[3]??255)<255)!==transparent)continue;const key=window.HomeTwinWalk?.surfaceGroup(face)||'main';const doorPart=/^(?:office-detail-door-|office-photo-finish-door-|living-entry-detail-|bath-door-photo-|bedroom-entry-detail-|shower-entry-detail-|kitchen-entry-detail-)/.test(face.entity_id||'')||face.material_id==='interior-door-common-v1';const sharedFloor=/^shared-wood-floor-/.test(face.entity_id||'');const group=/^bathroom-photo-floor-/.test(face.entity_id||'')?'bathroom-floor':sharedFloor?(/-joints$/.test(face.entity_id)?'shared-floor-joints':'shared-floor'):doorPart&&!key.startsWith('door:')?'frame:'+key:key;if(!grouped.has(group))grouped.set(group,[]);const canonicalTriangles=grouped.get(group);for(let k=1;k+1<face.pts.length;k++)for(const p of [face.pts[0],face.pts[k],face.pts[k+1]])canonicalTriangles.push({p,c:face.color})}for(const [walkGroup,canonicalTriangles] of grouped){if(!canonicalTriangles.length)continue;const arr=new ArrayBuffer(canonicalTriangles.length*16),f=new Float32Array(arr),b=new Uint8Array(arr);canonicalTriangles.forEach((v,k)=>{f.set(v.p,k*4);b.set(v.c,k*16+12)});const buf=gl.createBuffer();buffers.push(buf);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,arr,gl.STATIC_DRAW);batches.push({id:0,buf,n:canonicalTriangles.length,t:transparent,canonical:true,walkGroup,overviewDoor:/^(door|frame):/.test(walkGroup),sharedFloor:walkGroup.startsWith('shared-floor'),bathroomFloor:walkGroup==='bathroom-floor'})}}const ph=geom.data.photo_layer;const visualFloors=");
   replace("for(const o of meta.objects)sel.append(new Option(o.name.slice(0,100),String(o.id)))","for(const o of meta.objects)if(!geom.skipObjects.has(o.id))sel.append(new Option(o.name.slice(0,100),String(o.id)))");
   replace("const mn=meta.bounds[0],mx=meta.bounds[1],mid=mn.map((x,j)=>(x+mx[j])/2)","const mn=meta.bounds[0].slice(),mx=meta.bounds[1].slice();for(const face of geom.data.working.surfaces)for(const p of face.pts)for(let j=0;j<3;j++){mn[j]=Math.min(mn[j],p[j]);mx[j]=Math.max(mx[j],p[j])}const mid=mn.map((x,j)=>(x+mx[j])/2)");
   replace("roomBounds=g?g.bounds.map((v,j)=>v+(j<2?-180:180))","roomBounds=g?(g.display_bounds||g.bounds).map((v,j)=>v+(j<2?-180:180))");
@@ -187,12 +209,16 @@ window.HomeOffice={
   // Keep reconstructed door materials in the legacy overview.
   // Override only the uniforms of the canonical door draw, then restore them.
   // First-person renderer is an external script and does not go through this patch.
+  const floorRuntime = "<script>\nwindow.htWoodFloor=(function(){\n const node=document.getElementById('ht-wood-pixels'),src=node?JSON.parse(node.textContent):null,cache=new WeakMap();\n const declaration='uniform int htFloorMode;uniform sampler2D htFloorTexture;uniform vec4 htFloorGrid;';\n function glsl(is2){return declaration+'vec3 htFloorColor(vec3 p,vec3 joint){if(htFloorMode!=2)return joint;vec2 q=(p.xy-htFloorGrid.xy)/htFloorGrid.zw;float i=floor(q.x);q.y+=mod(i,3.0)/3.0;float j=floor(q.y);vec2 uv=fract(q);if(mod(i+j,2.0)>0.5)uv.x=1.0-uv.x;if(mod(j,2.0)>0.5)uv.y=1.0-uv.y;return '+(is2?'texture':'texture2D')+'(htFloorTexture,uv).rgb;}';}\n function patchShader(code){if(!/\\bout\\s+vec4\\s+outColor\\s*;/.test(code)||!code.includes('vec3 base=')||!code.includes('void main()'))return code;code=code.replace('void main()',glsl(true)+'void main()');const i=code.lastIndexOf('}');return code.slice(0,i)+'if(htFloorMode>0&&!clay&&!chosen){outColor.rgb=htFloorColor(world,color.rgb)*clamp(light,0.65,1.15);}'+code.slice(i);}\n function bind(gl,program,group){\n  const loc=gl.getUniformLocation(program,'htFloorMode');if(loc===null)return ()=>{};\n  const before=gl.getUniform(program,loc);const mode=group==='shared-floor'&&src?2:group==='shared-floor'||group==='shared-floor-joints'?1:0;gl.uniform1i(loc,mode);\n  if(mode!==2)return ()=>gl.uniform1i(loc,before);\n  const unit=Math.max(0,gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS)-1),active=gl.getParameter(gl.ACTIVE_TEXTURE);gl.activeTexture(gl.TEXTURE0+unit);const prev=gl.getParameter(gl.TEXTURE_BINDING_2D);\n  let tex=cache.get(gl);if(!tex){tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,src.width,src.height,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(src.data));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);if(typeof gl.texStorage2D==='function'){gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);}cache.set(gl,tex);}else gl.bindTexture(gl.TEXTURE_2D,tex);\n  const sampler=gl.getUniformLocation(program,'htFloorTexture'),grid=gl.getUniformLocation(program,'htFloorGrid');gl.uniform1i(sampler,unit);gl.uniform4fv(grid,src.grid);\n  return ()=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,prev);gl.activeTexture(active);gl.uniform1i(loc,before);};\n }\n return {glsl,patchShader,bind,source:src?{material:src.material,width:src.width,height:src.height}:null};\n})();\nwindow.htWoodShaderSource=(gl,s,code)=>gl.shaderSource(s,window.htWoodFloor.patchShader(code));\n</script>";
+  html=html.replace(/\bgl\.shaderSource\s*\(/g,'window.htWoodShaderSource(gl,');
+  replace('</head>',floorRuntime+'</head>');
   const overviewDrawSource = `<script>
 window.htOverviewDraw=function(gl,b,...args){
  if(!b?.canonical||(!b.overviewDoor&&!b.sharedFloor&&!b.bathroomFloor))return gl.drawArrays(...args);
  const program=gl.getParameter(gl.CURRENT_PROGRAM);
  if(!program)return gl.drawArrays(...args);
  const changes=[];
+ const restoreFloor=b.sharedFloor?window.htWoodFloor.bind(gl,program,b.walkGroup):()=>{};
  function set(name,value){const loc=gl.getUniformLocation(program,name);if(loc===null)return;const old=gl.getUniform(program,loc);changes.push([loc,old]);gl.uniform1i(loc,value);}
  const clay=gl.getUniformLocation(program,'clay');
  try{
@@ -202,7 +228,7 @@ window.htOverviewDraw=function(gl,b,...args){
   if(b.bathroomFloor)set('canonicalBathFloor',1);
   if(clay===null||!gl.getUniform(program,clay))set('actual',1);
   return gl.drawArrays(...args);
- }finally{for(let i=changes.length-1;i>=0;i--)gl.uniform1i(changes[i][0],changes[i][1]);}
+ }finally{restoreFloor();for(let i=changes.length-1;i>=0;i--)gl.uniform1i(changes[i][0],changes[i][1]);}
 };
 </script>`;
   html=html.replace(/\bgl\.drawArrays\s*\(/g,"window.htOverviewDraw(gl,typeof b==='undefined'?null:b,");
