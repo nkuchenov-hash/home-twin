@@ -1,0 +1,25 @@
+name: Capture three actual entrance furniture options
+on:
+  push:
+    branches: [design/entry-catalog-screenshots]
+    paths: ['.github/workflows/entry-catalog-screenshots.yml','tests/capture-entry-options.mjs']
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Capture actual Home Twin WebGL
+        env:
+          HOME_TWIN_PASSWORD: ${{ secrets.HOME_TWIN_PASSWORD }}
+        run: node tests/capture-entry-options.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: entry-project-screenshots
+          path: entry-screenshots/
+          retention-days: 7
