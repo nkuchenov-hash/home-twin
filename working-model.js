@@ -2347,6 +2347,29 @@ function reconcileMeasuredWallCuts(db){
   add('bedroom-entry-pier',[[x,y],[X,y],[end,endY],[back,Y],[x,Y]],['face-3434609','face-3434586','face-3436129'],[1,3]);
  }
 }
+// Join the two reconstructed facade piers across the office/living partition.
+function reconcileNorthFacadeJunction(db){
+ const r=db.records,id='shared-north-office-living-junction';
+ const left=r.walls.find(q=>q.id==='office-envelope-far-pier-1'),right=r.walls.find(q=>q.id==='shared-exterior-3437783-pier-0');
+ const leftMesh=r.architecture.find(q=>q.id===left?.id),rightMesh=r.architecture.find(q=>q.id==='shared-exterior-3437783-outer');
+ if(!left||!right||!leftMesh||!rightMesh)return;
+ const a=left.rings[0],b=right.rings[0],x=Math.max(...a.map(p=>p[0])),X=Math.min(...b.map(p=>p[0]));
+ const edge=(ring,u)=>ring.filter(p=>Math.abs(p[0]-u)<.001).map(p=>p[1]);
+ const l=edge(a,x),rr=edge(b,X);
+ if(!l.length||!rr.length||X<=x)return;
+ const lo=Math.min(...l),hi=Math.max(...l),Lo=Math.min(...rr),Hi=Math.max(...rr);
+ const p=[x,lo],q=[X,Lo],u=[X,Hi],v=[x,hi],ring=[p,q,u,v,p];
+ const zs=[...leftMesh.triangles.flat(),...rightMesh.triangles.flat()].map(p=>p[2]);
+ const z0=Math.min(...zs),z1=Math.min(Math.max(...leftMesh.triangles.flat().map(p=>p[2])),Math.max(...rightMesh.triangles.flat().map(p=>p[2])));
+ const meta={source_refs:[left.id,right.id],source_status:'calculated_from_adjacent_facade_piers_owner_confirmed_no_gap',field_verified:false};
+ r.walls=r.walls.filter(q=>q.id!==id);
+ r.walls.push({id,rings:[ring],room_ids:[4,5],...meta});
+ r.architecture=r.architecture.filter(q=>q.id!==id);
+ const quad=(a,b,c,d)=>[[a,b,c],[a,c,d]],at=(p,z)=>[...p,z];
+ // Only the exposed exterior and horizontal caps; do not duplicate shared jamb faces.
+ r.architecture.push({id,kind:'wall',triangles:[...quad(at(v,z0),at(u,z0),at(u,z1),at(v,z1)),...quad(at(p,z1),at(q,z1),at(u,z1),at(v,z1)),...quad(at(v,z0),at(u,z0),at(q,z0),at(p,z0))],color:rightMesh.color,...meta});
+ r.north_facade_junction_audit={id,width_mm:X-x,adjacent_outer_plane_delta_mm:Hi-hi,source_refs:meta.source_refs,field_verified:false};
+}
 function architecturalPlan(r){
  const records=[...r.walls,...r.uncertain_walls], openings=[...r.windows.map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.points]}))];
 
@@ -2419,6 +2442,7 @@ function openDatabase(D,db){
  syncSharedExteriorWalls(db);
  reconcileKitchenEastWall(db);
  reconcileMeasuredWallCuts(db);
+ reconcileNorthFacadeJunction(db);
  completeCommonBaseboards(db);
  inventoryApartment(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
