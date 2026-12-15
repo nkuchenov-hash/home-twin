@@ -255,3 +255,25 @@ console.log('Living entrance front is coplanar in plan and 3D');
   assert.equal(fit.bedroom.field_verified,false);
  }
  console.log('Living and bedroom door return fit passed');
+
+
+// Every final room participates in the same exact wall-floor intersection audit.
+// Confirmed clear office space is a hard invariant, including after a survey change.
+{
+ const report=r.wall_floor_intersection_audit;
+ assert.equal(report.length,r.rooms.length);
+ assert.equal(new Set(report.map(q=>q.room_id)).size,r.rooms.length);
+ assert.equal(report.find(q=>q.room_id===4).section_overlaps.length,0,'Archived masonry enters the measured office');
+ assert.ok(!report.find(q=>q.room_id===3).section_overlaps.some(q=>q.wall_id==='wall-section-11'&&q.overlap_mm2>10),'Junction must preserve the entire measured face chain');
+ assert.ok(r.surveyed_clear_space_audit.sections.some(q=>q.id==='wall-section-6'),'Office archive regression fixture must exercise the cut');
+ const office=r.rooms.find(q=>q.id===4);
+ assert.equal(office.working.near_width_mm,office.measurement.plan.near_width_mm);
+ assert.equal(office.working.far_width_mm,office.measurement.plan.far_width_mm);
+ // A changed surveyed contour must be revalidated, not merely redraw a cached cut.
+ const fixture=JSON.parse(read('apartment-db.json')),changed={};
+ const measured=fixture.records.rooms.find(q=>q.id===4).measurement;
+ measured.exterior_wall_defaults.external_reveal_mm+=10;
+ win.HomeTwinWorking.openDatabase(changed,fixture);
+ assert.equal(fixture.records.wall_floor_intersection_audit.find(q=>q.room_id===4).section_overlaps.length,0);
+}
+console.log('Exact all-room wall-floor intersections, surveyed office clearance and full corridor junction checked');
