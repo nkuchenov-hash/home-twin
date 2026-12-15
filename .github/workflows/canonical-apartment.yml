@@ -18,4 +18,5 @@ jobs:
       - name: Reject every canonical database contradiction (strict)
         run: node tests/database-consistency.mjs --strict
       - name: Validate first-person navigation across the apartment
+        if: ${{ always() }}
         run: node tests/walk-camera.mjs
