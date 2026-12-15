@@ -29,6 +29,16 @@ for(const s of t.windows){const w=r.windows.find(w=>w.id===s.id),q=w.working_sec
 }
 assert.deepEqual(r.windows.filter(w=>[3439242,3439253].includes(w.id)),baseline.records.windows.filter(w=>[3439242,3439253].includes(w.id)));
 assert.deepEqual(r.floors.map(f=>[f.id,f.rings]),baseline.records.floors.map(f=>[f.id,f.rings]));
+ // The common source face and the floor must match at full precision, not
+ // merely be within the 0.01 mm comparison threshold used by older tests.
+ {
+  const bed=r.rooms.find(q=>q.id===1),floor=r.floors.find(q=>q.id===bed.geometry.floor_id);
+  const x=r.architecture.find(q=>q.id==='face-3434520').triangles[0][0][0];
+  assert.equal(Math.min(...floor.rings.flat().map(p=>p[0])),x);
+  assert.equal(r.windows.find(q=>q.id===3435302).working_section.inside_plane_mm,x);
+  assert.ok(!r.wall_floor_intersection_audit.find(q=>q.room_id===1).section_overlaps.some(q=>q.wall_id.startsWith('shared-exterior-3435302-pier-')),'Bedroom west masonry enters clear floor');
+ }
+
 // All six external window sections share the same structural thickness.
 const office=r.rooms.find(q=>q.id===4),T=office.working.exterior.left_thickness_mm;
 near(office.working.exterior.end_thickness_mm,T);

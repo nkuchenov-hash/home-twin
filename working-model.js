@@ -2861,6 +2861,24 @@ function reconcileLivingNorthPartition(db){
  }
 }
 
+// The bedroom's old engineering polygon was transcribed at lower precision
+// than the actual shifted archive surfaces. Use the already common west face,
+// including in the archive comparison mode where the window template is absent.
+function deriveBedroomWestFloorPlane(db){
+ const r=db.records,room=r.rooms.find(q=>q.id===1),floor=r.floors.find(q=>q.id===room?.geometry?.floor_id);
+ const ids=['face-3434482','face-3434520','face-3434537'],faces=ids.map(id=>r.architecture.find(q=>q.id===id)),base=r.architecture.find(q=>q.id==='face-'+floor?.id);
+ if(!floor||!base||faces.some(q=>!q?.triangles?.length))return;
+ const pts=faces.flatMap(q=>q.triangles.flat()),x=pts[0][0],old=Math.min(...floor.rings.flat().map(p=>p[0]));
+ assert(pts.every(p=>Math.abs(p[0]-x)<1e-8)&&Math.abs(Math.min(...base.triangles.flat().map(p=>p[0]))-x)<1e-8,'bedroom physical west face and floor mesh');
+ assert(Math.abs(old-x)<.01,'bedroom west floor requires physical reconciliation, not precision substitution');
+ // Other coordinates and all measured dimensions remain untouched.
+ floor.rings=floor.rings.map(ring=>ring.map(p=>p[0]===old?[x,p[1],...p.slice(2)]:p));
+ floor.area=floor.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);
+ room.geometry.bounds=bounds(floor.rings.flat());room.geometry.area_m2=floor.area;
+ floor.west_plane_source_refs=[...ids,base.id];
+ r.bedroom_west_floor_plane_audit={inside_plane_mm:x,source_refs:floor.west_plane_source_refs,field_verified:false};
+}
+
 function reconcileBedroomEastPartition(db){
  const r=db.records,room=r.rooms.find(q=>q.id===1),floor=r.floors.find(q=>q.id===room.geometry?.floor_id);
  const inner=r.segments.find(q=>q.id===3436091),outer=r.segments.find(q=>q.id===3438369),spec=r.exterior_wall_template?.windows.find(q=>q.id===3435245);
@@ -3506,6 +3524,7 @@ function openDatabase(D,db){
  instantiateSharedInteriorDoors(db);
  alignLivingEntranceFront(db);
  reconcileBedroomEastPartition(db);
+ deriveBedroomWestFloorPlane(db);
  reconcileLivingNorthPartition(db);
  reconcileLivingStraightCorner(db);
  reconcileCorridorFaceChains(db);
