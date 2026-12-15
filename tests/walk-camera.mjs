@@ -73,3 +73,20 @@ assert.equal(surfaceGroup({entity_id:'kitchen-entry-shared-frame-jamb-left-edges
 kitchen.angle=kitchen.delta;
 assert.ok(Math.hypot(...doorEnd(kitchen).map((v,i)=>v-kitchenPlan.swing.points[2][i]))<.01);
 console.log('Kitchen door follows the owner-confirmed plan swing; the frame stays fixed');
+
+ 
+// Hold either Shift to sprint without changing diagonal speed or collision handling.
+const {movementDelta}=require('../walk-camera.js');
+const speedKeys=new Set(['KeyW']);
+const magnitude=(k,yaw=0)=>Math.hypot(...movementDelta(k,yaw,.04));
+assert.ok(Math.abs(magnitude(speedKeys)-50)<1e-8);
+speedKeys.add('ShiftLeft');
+assert.ok(Math.abs(magnitude(speedKeys)-120)<1e-8);
+speedKeys.add('ShiftRight');speedKeys.delete('ShiftLeft');
+assert.ok(Math.abs(magnitude(speedKeys)-120)<1e-8);
+speedKeys.add('KeyD');assert.ok(Math.abs(magnitude(speedKeys,1.3)-120)<1e-8);
+speedKeys.delete('ShiftRight');assert.ok(Math.abs(magnitude(speedKeys)-50)<1e-8);
+assert.deepEqual(movementDelta(new Set(['ShiftLeft']),0,.04),[0,0]);
+const sprintPose=preset.pos.slice();for(let i=0;i<60;i++)nav.move(sprintPose,...movementDelta(new Set(['KeyW','ShiftLeft']),preset.yaw,.05));
+assert.ok(nav.valid(...sprintPose.slice(0,2))&&sprintPose[1]>anchor.world_y_back+100,'Sprint must not tunnel through entrance wall');
+console.log('Hold Shift sprint: both modifiers, release, normalized diagonal and wall collision');

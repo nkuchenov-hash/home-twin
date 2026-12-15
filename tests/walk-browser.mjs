@@ -79,6 +79,26 @@ try {
  });
  assert.deepEqual(captures,{identical:true,png:true},'Synchronous capture must preserve the rendered WebGL frame');
 
+ // Drive the real keyboard handlers with deterministic animation timestamps.
+ const movement=await page.evaluate(()=>{
+  const {controller}=window.walkTest,oldRAF=window.requestAnimationFrame,oldCancel=window.cancelAnimationFrame;
+  const pending=new Map();let seq=0,time=1000;
+  window.requestAnimationFrame=fn=>{pending.set(++seq,fn);return seq};
+  window.cancelAnimationFrame=id=>pending.delete(id);
+  const event=(type,code)=>window.dispatchEvent(new KeyboardEvent(type,{code,bubbles:true,cancelable:true}));
+  const step=()=>{time+=40;const callbacks=[...pending.values()];pending.clear();callbacks.forEach(fn=>fn(time))};
+  const pos=()=>controller.captureFrame({reuseRenderedFrame:true}).pose.pos[1];
+  try{
+   controller.inspect({pos:[2000,3000,1600],yaw:-Math.PI/2,pitch:0,fov:70});
+   event('keydown','KeyW');step();let y=pos();step();const walk=y-pos();
+   event('keydown','ShiftLeft');y=pos();step();const run=y-pos();
+   event('keydown','ShiftRight');event('keyup','ShiftLeft');y=pos();step();const right=y-pos();
+   event('keyup','ShiftRight');y=pos();step();const released=y-pos();
+   window.dispatchEvent(new Event('blur'));y=pos();step();const blurred=y-pos();
+   return {walk,run,right,released,blurred};
+  }finally{window.requestAnimationFrame=oldRAF;window.cancelAnimationFrame=oldCancel;}
+ });
+ for(const [key,expected] of Object.entries({walk:50,run:120,right:120,released:50,blurred:0}))assert.ok(Math.abs(movement[key]-expected)<.01,key+' movement: '+JSON.stringify(movement));
  await page.getByRole('button',{name:'Обзор',exact:true}).click();
  assert.equal(await page.evaluate(()=>window.walkTest.controller.active),false);
  console.log('PASS actual WebGL pixels, packed and float attributes, overview switch',JSON.stringify(result));
