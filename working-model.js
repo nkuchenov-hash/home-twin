@@ -2615,6 +2615,39 @@ function alignLivingEntranceFront(db){
  r.living_entrance_front_audit={source_status:'owner_confirmed_coplanarity_archive_absolute_anchor_provisional',front_y_mm:target,old_left_front_y_mm:old,old_step_mm:-delta,door_translation_mm:dy,wardrobe_reference_plane_y_mm:r.rooms.find(q=>q.id===9).working.anchor[1],wardrobe_reference_status:'preserved_measured_envelope_archive_reference_not_equated_to_finished_facade',field_verified:false};
 }
 
+// Final area registry: derive from the final room polygons and independently
+// measure their structural floor meshes. Preserve all survey/archival values.
+function reconcileFinalRoomAreas(db){
+ const r=db.records,records=[];
+ const net=f=>f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);
+ const meshArea=a=>a?.triangles?.reduce((n,t)=>n+area(t)/1e6,0)??null;
+ for(const room of r.rooms){
+  const g=room.geometry,f=r.floors.find(q=>q.id===g?.floor_id);
+  if(!f?.rings?.length)continue;
+  const clear=net(f),structural=r.architecture.find(q=>q.id==='floor-room-'+room.id)||r.architecture.find(q=>q.id==='face-'+f.id)||(room.id===4?r.architecture.find(q=>q.id==='working-face-0'&&q.kind==='floor'):null);
+  const ceiling=r.architecture.find(q=>q.id==='ceiling-room-'+room.id);
+  f.area=clear;
+  if(g.area_type==='external_envelope'){
+   g.clear_floor_area_m2=clear;
+   if(room.working)room.working.clear_floor_area_m2=clear;
+  }else g.area_m2=clear;
+  const mesh=meshArea(structural),ceilingArea=meshArea(ceiling);
+  records.push({room_id:room.id,floor_id:f.id,plan_m2:clear,floor_mesh_m2:mesh,ceiling_mesh_m2:ceilingArea,mesh_minus_plan_m2:mesh==null?null:mesh-clear,ceiling_minus_plan_m2:ceilingArea==null?null:ceilingArea-clear,source_status:'calculated_from_final_geometry_not_field_verified'});
+ }
+ r.final_room_area_audit=records;
+ const audit=r.living_wardrobe_geometry_audit;
+ if(audit){
+  for(const [id,key] of [[3,'corridor'],[5,'living'],[9,'wardrobe']]){
+   const q=records.find(q=>q.room_id===id);
+   if(!q)continue;
+   audit.areas_m2[id===9?'wardrobe_clear':key]=q.plan_m2;
+   audit.area_checks[key+'_plan_m2']=q.plan_m2;
+   audit.area_checks[key+'_floor_3d_m2']=q.floor_mesh_m2;
+   if(q.ceiling_mesh_m2!=null)audit.area_checks[key+'_ceiling_3d_m2']=q.ceiling_mesh_m2;
+  }
+ }
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
@@ -2647,6 +2680,7 @@ function openDatabase(D,db){
  reconcileNorthFacadeJunction(db);
  reconcileJunctionCuts(db);
  completeCommonBaseboards(db);
+ reconcileFinalRoomAreas(db);
  inventoryApartment(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
