@@ -45,6 +45,11 @@ const r = db.records;
   for(const f of symbols){assert.equal(f.points.length,4);assert.equal(f.closed_leaf.length,4);assert.ok(f.width_mm>0);}
   for(const id of [63,81,86]){assert.ok(geometry.skipObjects.has(id),'Legacy door still rendered: '+id);assert.equal(r.objects.find(o=>o.id===id).current_model,false,'Legacy door outline still on plan: '+id);}
   assert.equal(symbols.find(f=>f.entity_id==='kitchen-entry').swing,null,'Kitchen hinge/swing remains unconfirmed');
+  const entrySymbol=symbols.find(f=>f.entity_id==='entrance-main-door');
+  assert.equal(entrySymbol.width_mm,840);assert.equal(entrySymbol.swing.status,'owner_confirmed_outward_right_schematic_angle');
+  assert.equal(entrySymbol.swing.radius_mm,840);assert.ok(entrySymbol.swing.points[2][0]>entrySymbol.swing.points[0][0]);
+  assert.ok(Math.max(...entrySymbol.points.map(p=>p[0]))-Math.min(...entrySymbol.points.map(p=>p[0]))>80,'Entrance symbol must include the recessed frame');
+  assert.ok(read('office-update-loader.js').includes("f.entity_id==='kitchen-entry'"),'Kitchen closed door must remain distinguishable on plan');
   assert.match(read('office-update-loader.js'),/doorLayer\(g\);\\n if\(\$\('diff'\)\.checked\)/,'Door plan layer must render independently of conflict toggle');
   console.log('PASS: six individually fitted door openings, stops and preserved office measurements');
  }
