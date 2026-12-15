@@ -492,7 +492,19 @@ function completeCommonBaseboards(db){
  if(entry){const old=Math.min(...entry.triangles.flat().map(q=>q[2]));entry.triangles=entry.triangles.map(tr=>tr.map(q=>[q[0],q[1],q[2]+z-old]));entry.color=p.color;entry.material_id=p.id;}
  const masks=[];
  const push=(b,pad=margin)=>{if(b?.length===6&&b.every(Number.isFinite))masks.push([b[0]-pad,b[1]-pad,b[3]+pad,b[4]+pad]);};
- for(const a of r.rooms)for(const o of a.geometry?.openings||[])if(o.kind==='door')push(o.working_opening_bounds_mm??o.working_detail?.working_opening_bounds_mm);
+ let livingPassage=null;
+ for(const a of r.rooms)for(const o of a.geometry?.openings||[])if(o.kind==='door'){
+  const b=o.working_opening_bounds_mm??o.working_detail?.working_opening_bounds_mm;
+  if(o.id==='living-entry'&&b?.length===6){
+   livingPassage=b;
+   // The recess has real side walls. Mask only the actual frame and the open
+   // cross-section, never the entire depth of the passage.
+   const trim=r.architecture.filter(q=>q.id.startsWith('living-entry-shared-frame-trim-')&&q.id.endsWith('-edges')).flatMap(q=>q.triangles.flat());
+   const low=trim.length?Math.min(...trim.map(q=>q[1])):b[1]-margin,high=trim.length?Math.max(...trim.map(q=>q[1])):b[1]+margin;
+   masks.push([b[0]-margin,low,b[3]+margin,high]);
+   masks.push([b[0]-margin,b[4]-.1,b[3]+margin,b[4]+.1]);
+  }else push(b);
+ }
  const office=room(4)?.working;
  if(office?.door?.outer&&office.anchor)push([office.door.outer[0],office.anchor[1]-180,z,office.door.outer[1],office.anchor[1],z+2100],0);
  const bath=room(2)?.geometry?.openings?.find(q=>q.kind==='door')?.swing;
@@ -525,7 +537,7 @@ function completeCommonBaseboards(db){
  if(entry?.runs?.length){
   const runs=[],triangles=[],quad=(a,b,c,d)=>triangles.push([a,b,c],[a,c,d]);
   for(const old of entry.runs){
-   const {a,b,normal:n}=old,entryT=old.projection_mm,entryH=entry.working_height_mm,L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<.1)continue;
+   const {a,b,normal:n}=old,entryT=old.projection_mm,entryH=h,L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<.1)continue;
    const u=[(b[0]-a[0])/L,(b[1]-a[1])/L];
    let ranges=[[0,L]];for(const m of masks){const q=interval(a,u,L,m);if(q)ranges=clip(ranges,...q);}
    for(const [lo,hi] of ranges){
@@ -536,7 +548,7 @@ function completeCommonBaseboards(db){
     runs.push({...old,a:A,b:B,length_mm:hi-lo,projection_mm:entryT});
    }
   }
-  entry.runs=runs;entry.triangles=triangles;
+  entry.runs=runs;entry.triangles=triangles;entry.working_height_mm=h;
  }
  for(const id of p.room_ids){
   const f=floor(id),ring=f?.rings?.[0];if(!ring?.length)continue;
@@ -548,6 +560,16 @@ function completeCommonBaseboards(db){
    const u=[(b[0]-a[0])/L,(b[1]-a[1])/L],n=[-u[1]*sign,u[0]*sign];
    let ranges=[[0,L]];
    for(const mask of masks){const q=interval(a,u,L,mask);if(q)ranges=clip(ranges,...q);}
+   if(id===3&&livingPassage&&Math.abs(u[0])<.001&&[livingPassage[0],livingPassage[3]].some(x=>Math.abs(a[0]-x)<5)&&Math.min(a[1],b[1])>=livingPassage[1]-1&&Math.max(a[1],b[1])<=livingPassage[4]+1){
+    // Retain only recess side intervals backed by an actual canonical wall.
+    const supports=[];
+    for(const w of r.walls)for(const rr of w.rings||[])for(let j=0;j<rr.length;j++){
+     const A=rr[j],B=rr[(j+1)%rr.length];if(Math.abs(A[0]-a[0])>5||Math.abs(B[0]-a[0])>5||Math.abs(A[1]-B[1])<.1)continue;
+     const x=(A[1]-a[1])/u[1],y=(B[1]-a[1])/u[1];supports.push([Math.min(x,y),Math.max(x,y)]);
+    }
+    const merged=[];for(const s of supports.sort((a,b)=>a[0]-b[0])){const prev=merged.at(-1);if(prev&&s[0]<=prev[1]+.01)prev[1]=Math.max(prev[1],s[1]);else merged.push(s);}
+    ranges=ranges.flatMap(([l,k])=>merged.map(([x,y])=>[Math.max(l,x),Math.min(k,y)]).filter(([x,y])=>y-x>2));
+   }
    // The wardrobe opening is an unobstructed passage, not a wall to cover.
    if((id===5||id===9)&&Math.abs(a[0]-5166.475316)<2&&Math.abs(b[0]-5166.475316)<2){
     const wr=room(9)?.measurement,opening=wr?.opening_width_mm;
@@ -569,7 +591,7 @@ function completeCommonBaseboards(db){
   }
   if(triangles.length)r.architecture.push({id:'common-baseboard-'+id,room_id:id,kind:'finish',material_id:p.id,source_status:'owner_scope_photo_profile_working_wall_contour',source_refs:p.source_refs,field_verified:false,render_only:true,color:p.color,triangles,runs,working_height_mm:h});
  }
- p.geometry_audit={room_ids:r.architecture.filter(a=>a.id.startsWith('common-baseboard-')).map(a=>a.room_id),excluded_room_ids:p.absent_room_ids,kitchen_status:'separate_photo_missing',coverage_status:'working_floor_contour_openings_clipped_not_field_verified'};
+ p.geometry_audit={room_ids:r.architecture.filter(a=>a.id.startsWith('common-baseboard-')).map(a=>a.room_id),excluded_room_ids:p.absent_room_ids,kitchen_status:p.kitchen?.present===false?'owner_excluded':'separate_photo_missing',coverage_status:'working_floor_contour_openings_clipped_not_field_verified'};
 }
 
 function completeSharedWoodFloor(db){

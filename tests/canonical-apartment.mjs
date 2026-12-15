@@ -1092,6 +1092,15 @@ const baseboards=r.architecture.find(q=>q.id==='entrance-photo-baseboards');
 assert.ok(baseboards?.triangles.length&&baseboards.runs.length>=4,'Missing photo-observed skirting boards');
 assert.ok(baseboards.runs.every(q=>q.projection_mm===15),'Skirting depth must use owner measurement');
 assert.equal(entryFinish.baseboard.actual_height_mm,null,'Do not certify estimated skirting height');
+{
+ const std=r.baseboard_standard,boards=r.architecture.filter(q=>q.id.startsWith('common-baseboard-')||q.id==='entrance-photo-baseboards');
+ assert.deepEqual(std.room_ids,[1,3,4,5,9]);assert.deepEqual(std.absent_room_ids,[2,6,7,8]);
+ assert.ok(boards.every(q=>q.working_height_mm===80&&Math.abs(Math.max(...q.triangles.flat().map(p=>p[2]))-Math.min(...q.triangles.flat().map(p=>p[2]))-80)<.001),'Skirting height must be 80 mm in actual meshes');
+ assert.ok(std.room_ids.every(id=>boards.some(q=>q.room_id===id))&&boards.every(q=>std.room_ids.includes(q.room_id)),'Incorrect skirting room scope');
+ const passage=r.rooms.find(q=>q.id===5).geometry.openings.find(q=>q.id==='living-entry').working_detail.working_opening_bounds_mm;
+ const mid=passage[1]+400,side=(x)=>boards.filter(q=>q.room_id===3).flatMap(q=>q.runs).some(q=>Math.abs(q.a[0]-x)<5&&Math.abs(q.b[0]-x)<5&&Math.min(q.a[1],q.b[1])<mid&&Math.max(q.a[1],q.b[1])>mid);
+ assert.ok(side(passage[0])&&side(passage[3]),'Living entrance recess side skirting missing');
+}
 const threshold=r.architecture.find(q=>q.id==='entrance-tile-floor-threshold');
 assert.ok(threshold?.triangles.length,'Measured entrance threshold not generated');
 const thresholdY=threshold.triangles.flat().map(p=>p[1]);
