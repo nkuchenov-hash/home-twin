@@ -170,7 +170,14 @@ try{
    const candidates=[];for(let i=1;i<12;i++)for(let j=1;j<12;j++){const p=[bb[0]+(bb[2]-bb[0])*i/12,bb[1]+(bb[3]-bb[1])*j/12];if(!valid(p))continue;const clearance=Math.min(...edges.map(({a,b,L})=>{const t=Math.max(0,Math.min(1,((p[0]-a[0])*(b[0]-a[0])+(p[1]-a[1])*(b[1]-a[1]))/(L*L)));return Math.hypot(p[0]-a[0]-t*(b[0]-a[0]),p[1]-a[1]-t*(b[1]-a[1]));}));candidates.push({p,clearance});}
    candidates.sort((a,b)=>b.clearance-a.clearance);const center=candidates[0]?.p;
    for(const {a,b,L,i} of edges){const nx=sign*-(b[1]-a[1])/L,ny=sign*(b[0]-a[0])/L;
-    for(const d of [950,700,450,250]){const p=[(a[0]+b[0])/2+nx*d,(a[1]+b[1])/2+ny*d];if(inside(p,ring)&&!floor.rings.slice(1).some(q=>inside(p,q)))return {id:room.id,name:room.name,edge:i,floorZSource:pair?'geometry':'archive walk default',pose:{pos:[...p,z+1500],yaw:Math.atan2(-ny,-nx),pitch:0,fov:57},views:[0,1,2,3].map(k=>({pos:[...(center||p),z+1450],yaw:Math.atan2(-ny,-nx)+Math.PI*k/2,pitch:-.12,fov:85}))};}
+    for(const d of [950,700,450,250]){const p=[(a[0]+b[0])/2+nx*d,(a[1]+b[1])/2+ny*d];if(valid(p)){
+     const towardCenter=center?center.map((value,axis)=>value-p[axis]):[nx,ny];
+     const inward=Math.hypot(...towardCenter)>100?Math.atan2(towardCenter[1],towardCenter[0]):Math.atan2(ny,nx);
+     return {id:room.id,name:room.name,edge:i,floorZSource:pair?'geometry':'archive walk default',
+      pose:{pos:[...p,z+1500],yaw:Math.atan2(-ny,-nx),pitch:0,fov:57},
+      primaryPose:{pos:[...p,z+1450],yaw:inward,pitch:-.13,fov:78},
+      views:[0,1,2,3].map(k=>({pos:[...(center||p),z+1450],yaw:Math.atan2(-ny,-nx)+Math.PI*k/2,pitch:-.12,fov:85}))};
+    }}
    }
    throw Error('No interior camera pose for room '+room.id);
   });
@@ -180,7 +187,7 @@ try{
  for(const room of roomList){
   stage='room '+room.id+' '+room.name;
   console.log('INSPECTION_STAGE '+stage);
-  const result=await frame.evaluate(({id,pose})=>{const a=window.homeTwinInspection;a.selectRoom(id);return {state:a.camera(pose),selected:a.geometry().room,capture:a.capture({reuseRenderedFrame:true})};},room);
+  const result=await frame.evaluate(({id,primaryPose})=>{const a=window.homeTwinInspection;a.selectRoom(id);return {state:a.camera(primaryPose),selected:a.geometry().room,capture:a.capture({reuseRenderedFrame:true})};},room);
   assert.equal(String(result.selected),String(room.id));assert.equal(result.state.glError,0);assert.ok(result.state.batches>0);
   const primary=saveCapture('room-'+room.id+'.png',result.capture),views=[];
   for(const [i,pose] of room.views.entries()){const v=await frame.evaluate(p=>{const a=window.homeTwinInspection;const s=a.camera(p);if(s.glError)throw Error('WebGL camera error');return a.capture({reuseRenderedFrame:true});},pose);views.push(saveCapture('room-'+room.id+'-view-'+i+'.png',v));}

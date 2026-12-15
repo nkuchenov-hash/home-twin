@@ -3016,7 +3016,8 @@ function sewnBackCushionVertices(q,color){
  function point(u,v,side){
   const U=2*u-1,V=2*v-1,au=Math.abs(U),av=Math.abs(V);
   // Four lifted corners; the top and bottom hems sag toward the middle.
-  const taper=1-.022*Math.pow(1-av,1.2);
+  const edgeTaper=Math.sign(U)===m.center_seam_side ? .002 : .022;
+  const taper=1-edgeTaper*Math.pow(1-av,1.2);
   const yy=y+d*(.5+.5*U*taper);
   const topDip=(m.top_center_dip_mm??24)*(1-Math.pow(au,2.8));
   const bottomRise=5*(1-au*au);

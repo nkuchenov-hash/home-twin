@@ -220,6 +220,14 @@ assert.equal(officeSofa.upholstery_material.pattern,'none','Office sofa must be 
 assert.equal(officeSofa.parts.filter(p=>p[7]?.shape==='smooth_upholstery').length,13,'Missing upholstered and folded textile surfaces');
 
 assert.equal(officeSofa.parts.filter(p=>p[7]?.pillow_softness>0).length,2,'Office sofa must have two stuffed back cushions, not rectangular blocks');
+const officeBackCushions=officeSofa.parts.filter(p=>p[7]?.sewn_back_cushion).sort((a,b)=>a[1]-b[1]);
+assert.equal(officeBackCushions.length,2);
+assert.ok(officeBackCushions.every(p=>p[5]===officeSofa.owner_measurements_mm.back_cushion_own_height));
+const cushionMeshes=officeBackCushions.map(p=>engine.smoothUpholsteryVertices(p,[76,120,135,255])
+ .filter(v=>Math.abs(v[2]-p[2]-p[5]/2)<10));
+assert.ok(cushionMeshes.every(mesh=>mesh.length>0),'Missing cushion cross-section');
+const seamGap=Math.min(...cushionMeshes[1].map(v=>v[1]))-Math.max(...cushionMeshes[0].map(v=>v[1]));
+assert.ok(seamGap>=0&&seamGap<8,'Cushions must meet at a narrow seam without a visible slot or interpenetration');
 assert.ok(officeSofa.parts.filter((p,i)=>officeSofa.part_roles[i].startsWith('integrated_seat')).every(p=>Math.abs(p[2]+p[5]-ow.anchor[2]-405)<.01),'Integrated seat top must remain 405 mm above floor');
 for(const p of officeSofa.parts.filter(p=>p[7]?.shape==='smooth_upholstery')){
  const verts=engine.smoothUpholsteryVertices(p,[84,129,140,255]);
