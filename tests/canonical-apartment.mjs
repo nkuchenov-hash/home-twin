@@ -40,6 +40,12 @@ const r = db.records;
    assert.ok(r.architecture.find(a=>a.id===id)?.render_suppressed_by);
    assert.ok(!result.working.surfaces.some(s=>s.entity_id===id),'Old office casing visible: '+id);
   }
+  const symbols=r.plan_features.filter(f=>f.kind==='door_opening_symbol');
+  assert.deepEqual(symbols.map(f=>f.entity_id).sort(),['bathroom-door-63','bedroom-entry','entrance-main-door','kitchen-entry','living-entry','office-detail-door','shower-entry']);
+  for(const f of symbols){assert.equal(f.points.length,4);assert.equal(f.closed_leaf.length,4);assert.ok(f.width_mm>0);}
+  for(const id of [63,81,86]){assert.ok(geometry.skipObjects.has(id),'Legacy door still rendered: '+id);assert.equal(r.objects.find(o=>o.id===id).current_model,false,'Legacy door outline still on plan: '+id);}
+  assert.equal(symbols.find(f=>f.entity_id==='kitchen-entry').swing,null,'Kitchen hinge/swing remains unconfirmed');
+  assert.match(read('office-update-loader.js'),/doorLayer\(g\);\\n if\(\$\('diff'\)\.checked\)/,'Door plan layer must render independently of conflict toggle');
   console.log('PASS: six individually fitted door openings, stops and preserved office measurements');
  }
 
