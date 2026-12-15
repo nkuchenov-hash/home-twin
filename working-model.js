@@ -81,7 +81,7 @@ function compileLivingLighting(D,g){
  const region=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]];
  const color={white:[235,232,223,255],green:[31,58,47,255],black:[42,42,42,255],light:[255,232,174,255]};
  const make=(arr,a,b,c,d,lo,hi,col)=>{if(c<=a||d<=b||hi<=lo)return;const p=[[a,b],[c,b],[c,d],[a,d]];for(let i=0;i<4;i++){const q=p[i],r=p[(i+1)%4];arr.push({pts:[[...q,lo],[...r,lo],[...r,hi],[...q,hi]],color:col})}arr.push({pts:p.map(q=>[...q,lo]),color:col},{pts:p.map(q=>[...q,hi]),color:col})};
- const ceiling=[];make(ceiling,x0,y0,x1,y1,z,z+12,color.white);const border=125;
+ const ceiling=[];make(ceiling,x0,y0,x1,y1,z,z+12,color.white);const border=req.border_width_mm??125;
  make(ceiling,x0,y0,x1,y0+border,z-18,z,color.green);make(ceiling,x0,y1-border,x1,y1,z-18,z,color.green);make(ceiling,x0,y0+border,x0+border,y1-border,z-18,z,color.green);make(ceiling,x1-border,y0+border,x1,y1-border,z-18,z,color.green);
  const xa=x0+pad,xb=x1-pad,ya=y0+pad,yb=y1-pad,feed=[xb,cy]; // schematic, not an electrical survey
  const defs={
@@ -2852,6 +2852,22 @@ function syncFinalElevationSchedules(db){
  set('living-entrance-wall','Перепад пола',door.level_difference_mm,'подтверждено владельцем');
 }
 
+// Derive existing ceiling finish from the canonical survey and current room geometry.
+function syncLivingCeilingCornice(db){
+ const l=db.records.lighting,s=db.survey.living_lighting,w=s?.border_width_mm;
+ if(!l||!Number.isFinite(w)||w<=0||!l.region?.length)return;
+ const xs=l.region.map(p=>p[0]),ys=l.region.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),z=l.z;
+ assert(w*2<Math.min(x1-x0,y1-y0),'living ceiling cornice width');
+ const plane=l.ceiling.filter(f=>f.role==='ceiling_plane'||(!f.role&&f.color?.[0]===235));
+ const trim=l.ceiling.filter(f=>f.role==='ceiling_cornice'||(!f.role&&f.color?.[0]===31));
+ const depth=trim.length?z-Math.min(...trim.flatMap(f=>f.pts.map(p=>p[2]))):18;
+ assert(Number.isFinite(depth)&&depth>0,'living ceiling cornice depth');
+ const color=trim[0]?.color||[31,58,47,255],faces=plane.map(f=>({...f,role:'ceiling_plane'}));
+ const add=(a,b,c,d)=>{const p=[[a,b],[c,b],[c,d],[a,d]],lo=z-depth;for(let i=0;i<4;i++){const q=p[i],r=p[(i+1)%4];faces.push({pts:[[...q,lo],[...r,lo],[...r,z],[...q,z]],color,role:'ceiling_cornice'})}faces.push({pts:p.map(q=>[...q,lo]),color,role:'ceiling_cornice'},{pts:p.map(q=>[...q,z]),color,role:'ceiling_cornice'})};
+ add(x0,y0,x1,y0+w);add(x0,y1-w,x1,y1);add(x0,y0+w,x0+w,y1-w);add(x1-w,y0+w,x1,y1-w);
+ l.ceiling=faces;l.border_width_mm=w;l.border_width_status=s.border_width_status;
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
@@ -2888,6 +2904,7 @@ function openDatabase(D,db){
  completeCommonBaseboards(db);
  reconcileFinalRoomAreas(db);
  syncFinalElevationSchedules(db);
+ syncLivingCeilingCornice(db);
  inventoryApartment(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
