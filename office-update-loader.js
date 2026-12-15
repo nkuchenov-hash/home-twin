@@ -94,7 +94,7 @@ window.HomeOffice={
   replace("const batches=[];for(const [id,chunks] of groups){let opaque=0","const batches=[];for(const [id,chunks] of groups){if(geom.skipObjects.has(id))continue;let opaque=0");
   replace("for(let k=0;k<z.nt;k++){const rgba=new Uint8Array(decompressed,z.co+k*4,4)","for(let k=0;k<z.nt;k++){if(id===0){const points=[];for(let j=0;j<3;j++){const vi=v.getUint32(z.to+k*12+j*4,true);if(vi>=z.nv)throw Error('Индекс вершины');const pos=z.vo+vi*12;points.push([v.getInt32(pos,true)/10,v.getInt32(pos+4,true)/10,v.getInt32(pos+8,true)/10])}if(geom.dropTriangle(points))continue;}const rgba=new Uint8Array(decompressed,z.co+k*4,4)");
   replace("for(const [data,n,t] of [[opa,opaque,false],[tra,transparent,true]])if(n)","for(const [data,n,t] of [[opa,oi/12,false],[tra,ti/12,true]])if(n&&(!window.HomeTwinWalk||window.HomeTwinWalk.markArchiveUpload(gl,id)))");
-  replace("const ph=geom.data.photo_layer;const visualFloors=","for(const transparent of [false,true]){const grouped=new Map();for(const face of geom.data.working.surfaces){if(((face.color?.[3]??255)<255)!==transparent)continue;const key=window.HomeTwinWalk?.surfaceGroup(face)||'main';if(!grouped.has(key))grouped.set(key,[]);const canonicalTriangles=grouped.get(key);for(let k=1;k+1<face.pts.length;k++)for(const p of [face.pts[0],face.pts[k],face.pts[k+1]])canonicalTriangles.push({p,c:face.color})}for(const [walkGroup,canonicalTriangles] of grouped){if(!canonicalTriangles.length)continue;const arr=new ArrayBuffer(canonicalTriangles.length*16),f=new Float32Array(arr),b=new Uint8Array(arr);canonicalTriangles.forEach((v,k)=>{f.set(v.p,k*4);b.set(v.c,k*16+12)});const buf=gl.createBuffer();buffers.push(buf);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,arr,gl.STATIC_DRAW);batches.push({id:0,buf,n:canonicalTriangles.length,t:transparent,canonical:true,walkGroup})}}const ph=geom.data.photo_layer;const visualFloors=");
+  replace("const ph=geom.data.photo_layer;const visualFloors=","for(const transparent of [false,true]){const grouped=new Map();for(const face of geom.data.working.surfaces){if(((face.color?.[3]??255)<255)!==transparent)continue;const key=window.HomeTwinWalk?.surfaceGroup(face)||'main';const doorPart=/^(?:office-detail-door-|office-photo-finish-door-|living-entry-detail-|bath-door-photo-|bedroom-entry-detail-)/.test(face.entity_id||'');const group=doorPart&&!key.startsWith('door:')?'frame:'+key:key;if(!grouped.has(group))grouped.set(group,[]);const canonicalTriangles=grouped.get(group);for(let k=1;k+1<face.pts.length;k++)for(const p of [face.pts[0],face.pts[k],face.pts[k+1]])canonicalTriangles.push({p,c:face.color})}for(const [walkGroup,canonicalTriangles] of grouped){if(!canonicalTriangles.length)continue;const arr=new ArrayBuffer(canonicalTriangles.length*16),f=new Float32Array(arr),b=new Uint8Array(arr);canonicalTriangles.forEach((v,k)=>{f.set(v.p,k*4);b.set(v.c,k*16+12)});const buf=gl.createBuffer();buffers.push(buf);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,arr,gl.STATIC_DRAW);batches.push({id:0,buf,n:canonicalTriangles.length,t:transparent,canonical:true,walkGroup,overviewDoor:/^(door|frame):/.test(walkGroup)})}}const ph=geom.data.photo_layer;const visualFloors=");
   replace("for(const o of meta.objects)sel.append(new Option(o.name.slice(0,100),String(o.id)))","for(const o of meta.objects)if(!geom.skipObjects.has(o.id))sel.append(new Option(o.name.slice(0,100),String(o.id)))");
   replace("const mn=meta.bounds[0],mx=meta.bounds[1],mid=mn.map((x,j)=>(x+mx[j])/2)","const mn=meta.bounds[0].slice(),mx=meta.bounds[1].slice();for(const face of geom.data.working.surfaces)for(const p of face.pts)for(let j=0;j<3;j++){mn[j]=Math.min(mn[j],p[j]);mx[j]=Math.max(mx[j],p[j])}const mid=mn.map((x,j)=>(x+mx[j])/2)");
   replace("roomBounds=g?g.bounds.map((v,j)=>v+(j<2?-180:180))","roomBounds=g?(g.display_bounds||g.bounds).map((v,j)=>v+(j<2?-180:180))");
@@ -164,6 +164,29 @@ window.HomeOffice={
   html=html.replace(/\bgl\.bufferData\s*\(/g,'((window.HomeTwinWalk?.captureUpload)||((g,...a)=>g.bufferData(...a)))(gl,');
   // Capture the actual position and color descriptors from the original renderer.
   html=html.replace(/\bgl\.vertexAttribPointer\s*\(/g,'((window.HomeTwinWalk?.pointer)||((g,...a)=>g.vertexAttribPointer(...a)))(gl,');
-  return html;
+  // Keep reconstructed door materials and complete geometry in the legacy overview.
+  // Override only the uniforms of the canonical door draw, then restore them.
+  // First-person renderer is an external script and does not go through this patch.
+  const overviewDrawSource = String.raw`<script>
+window.htOverviewDraw=function(gl,b,...args){
+ if(!b?.canonical||!b.overviewDoor)return gl.drawArrays(...args);
+ const program=gl.getParameter(gl.CURRENT_PROGRAM);
+ if(!program)return gl.drawArrays(...args);
+ const changes=[];
+ function set(name,value){const loc=gl.getUniformLocation(program,name);if(loc===null)return;const old=gl.getUniform(program,loc);changes.push([loc,old]);gl.uniform1i(loc,value);}
+ const clay=gl.getUniformLocation(program,'clay');
+ try{
+  // Door batches are independent of the architectural root: don't cut their lintels or leaf.
+  set('root',0);
+  // Photo swatches belong to the legacy archive, not the measured/photo-sampled RGBA mesh.
+  set('photoMaterials',0);
+  if(clay===null||!gl.getUniform(program,clay))set('actual',1);
+  return gl.drawArrays(...args);
+ }finally{for(let i=changes.length-1;i>=0;i--)gl.uniform1i(changes[i][0],changes[i][1]);}
+};
+<\/script>`;
+  html=html.replace(/\\bgl\\.drawArrays\\s*\\(/g,"window.htOverviewDraw(gl,typeof b==='undefined'?null:b,");
+  replace('</head>',overviewDrawSource+'</head>');
+    return html;
  }
 };
