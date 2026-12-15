@@ -93,6 +93,48 @@ function audit(db,view){
 }
 // Hard regression for the migrated subset, independent of the legacy-wide
 // shadow diagnostic. Slice actual active renderer triangles at several heights.
+// Independently verify conforming oriented triangulation of each solid.
+// Use exact shared vertex coordinates (not a generous snapping tolerance).
+function verifyPrismShell(body,mesh){
+ assert.ok(mesh?.length,'Missing solid mesh '+body.id);
+ const edges=new Map(),vertices=new Set(),base=mesh[0][0];let volume=0;
+ const sub3=(a,b)=>a.map((v,i)=>v-b[i]),cross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+ for(const t of mesh){
+  assert.ok(t.length===3&&t.every(p=>p.length===3&&p.every(Number.isFinite)),'Invalid triangle '+body.id);
+  const a=sub3(t[0],base),b=sub3(t[1],base),c=sub3(t[2],base),normal=cross3(sub3(b,a),sub3(c,a));
+  assert.ok(Math.hypot(...normal)>1e-8,'Degenerate triangle '+body.id);
+  volume+=a.reduce((n,x,i)=>n+x*cross3(b,c)[i],0)/6;
+  for(let i=0;i<3;i++){const a=JSON.stringify(t[i]),b=JSON.stringify(t[(i+1)%3]),key=[a,b].sort().join('|');vertices.add(a);const q=edges.get(key)||{uses:0,dir:0};q.uses++;q.dir+=a<b?1:-1;edges.set(key,q);}
+ }
+ const bad=[...edges.values()].filter(q=>q.uses!==2||q.dir!==0).length;
+ const p=body.footprint,area=Math.abs(p.slice(1,-1).reduce((n,b,i)=>n+(b[0]-p[0][0])*(p[i+2][1]-p[0][1])-(b[1]-p[0][1])*(p[i+2][0]-p[0][0]),0))/2;
+ const expected=area*(body.vertical_range_mm[1]-body.vertical_range_mm[0]),euler=vertices.size-edges.size+mesh.length;
+ assert.equal(bad,0,'Nonconforming or inconsistently oriented mesh '+body.id);
+ assert.equal(euler,2,'Unexpected shell Euler characteristic '+body.id);
+ assert.ok(Math.abs(volume-expected)<Math.max(.00001,expected*1e-10),'Wrong signed mesh volume '+body.id);
+ return {id:body.id,triangles:mesh.length,invalid_edges:bad,euler,expected_volume_mm3:expected,mesh_volume_mm3:volume};
+}
+function verifyPrismFixtures(engine){
+ const check=(id,footprint)=>{const body={id,footprint,vertical_range_mm:[0,10]};return verifyPrismShell(body,engine.verticalPrismTriangles(body));};
+ const results=[
+  check('rectangle',[[0,0],[10,0],[10,20],[0,20]]),
+  check('clockwise',[[0,0],[0,20],[10,20],[10,0]]),
+  check('concave',[[0,0],[10,0],[10,10],[5,10],[5,5],[0,5]]),
+  check('collinear',[[0,0],[5,0],[10,0],[10,20],[0,20]])
+ ];
+ const invalid=[
+  ['bowtie',[[0,0],[10,10],[0,10],[10,0]]],
+  ['self-cross',[[0,0],[10,10],[0,10],[8,0],[0,2]]],
+  ['duplicate',[[0,0],[10,0],[10,0],[10,10],[0,10]]],
+  ['backtrack',[[0,0],[10,0],[5,0],[10,10],[0,10]]]
+ ];
+ for(const [id,p] of invalid){let rejected=false;try{engine.verticalPrismTriangles({id,footprint:p,vertical_range_mm:[0,10]});}catch{rejected=true;}assert.ok(rejected,'Invalid prism accepted '+id);}
+ const body={id:'negative-shell',footprint:[[0,0],[10,0],[10,20],[0,20]],vertical_range_mm:[0,10]},tri=engine.verticalPrismTriangles(body);
+ let rejected=false;try{verifyPrismShell(body,tri.slice(1));}catch{rejected=true;}assert.ok(rejected,'Missing mesh triangle was not detected');
+ rejected=false;try{verifyPrismShell(body,tri.map(t=>[t[0],t[2],t[1]]));}catch{rejected=true;}assert.ok(rejected,'Reversed mesh winding was not detected');
+ return results;
+}
+
 function verifyResolvedBodies(db,view,engine){
  const resolved=db.records.resolved_geometry;
  assert.ok(resolved?.scope==='office_envelope_pilot','Missing migrated volume records');
@@ -144,11 +186,14 @@ new Function('window',read('working-model.js'))(win);
 win.HomeTwinWorking.openDatabase(view,db);
 const report=audit(db,view);
 report.resolved_body_checks=verifyResolvedBodies(db,view,win.HomeTwinWorking);
+report.prism_shell_fixtures=verifyPrismFixtures(win.HomeTwinWorking);
+report.resolved_body_shells=db.records.resolved_geometry.solids.map(b=>verifyPrismShell(b,db.records.architecture.find(q=>q.id===b.id).triangles));
 // Mutate an existing source measurement, not a duplicate plan or mesh record.
 const changed=JSON.parse(read('apartment-db.json')),changedView={};
 changed.records.rooms.find(q=>q.id===4).measurement.exterior_wall_defaults.external_reveal_mm+=10;
 win.HomeTwinWorking.openDatabase(changedView,changed);
 report.resolved_body_mutation_checks=verifyResolvedBodies(changed,changedView,win.HomeTwinWorking);
+report.resolved_body_mutation_shells=changed.records.resolved_geometry.solids.map(b=>verifyPrismShell(b,changed.records.architecture.find(q=>q.id===b.id).triangles));
 const first=db.records.resolved_geometry.solids.find(q=>q.id==='office-envelope-left-pier-0'),second=changed.records.resolved_geometry.solids.find(q=>q.id===first.id);
 assert.ok(Math.abs(Math.min(...first.footprint.map(p=>p[0]))-Math.min(...second.footprint.map(p=>p[0]))-10)<.01,'Source reveal did not update common solid');
 assert.equal(report.rooms.length,db.records.rooms.length);
