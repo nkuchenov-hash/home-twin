@@ -2359,6 +2359,40 @@ function smoothUpholsteryVertices(q,color){
    out.push(...(sign>0?[A,B,C,A,C,D]:[A,C,B,A,D,C]));
   }
  }
+ // Physical stitched piping follows the same deformed surface as the upholstery.
+ // Each loop is defined in canonical part metadata, not in a second model.
+ for(const seam of meta.edge_seams||[]){
+  const axis=seam.axis,sign=seam.sign,U=(axis+1)%3,V=(axis+2)%3;
+  const radius=seam.radius_mm||2.4, inset=seam.inset_fraction??.32;
+  const u=h[U]-Math.max(radius*.5,r*inset),v=h[V]-Math.max(radius*.5,r*inset);
+  if(u<=0||v<=0)continue;
+  const corners=[[-u,-v],[u,-v],[u,v],[-u,v]],path=[];
+  for(let k=0;k<4;k++){
+   const A=corners[k],B=corners[(k+1)%4],N=Math.max(16,Math.ceil(Math.hypot(B[0]-A[0],B[1]-A[1])/12));
+   for(let j=0;j<N;j++){const t=j/N;path.push(make(axis,sign,mix(A[0],B[0],t),mix(A[1],B[1],t)));}
+  }
+  const norm=a=>{const n=Math.hypot(...a)||1;return a.map(t=>t/n);};
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const tint=seam.color_rgb?seam.color_rgb.concat(color[3]??255):color.map((x,i)=>i===3?x:Math.round(x*(seam.tone??.76)));
+  const N=10,rings=path.map((p,i)=>{
+   const A=path[(i+path.length-1)%path.length],B=path[(i+1)%path.length],t=norm(B.slice(0,3).map((x,j)=>x-A[j]));
+   const surface=norm(p.slice(3,6)),side=norm(cross(t,surface)),normal=norm(cross(side,t));
+   return Array.from({length:N},(_,k)=>{
+    const a=2*Math.PI*k/N,n=norm(normal.map((x,j)=>x*Math.cos(a)+side[j]*Math.sin(a)));
+    const pt=p.slice(0,3).map((x,j)=>clamp(x-radius*.18*surface[j]+radius*n[j],q[j],q[j]+q[j+3]));
+    return [...pt,...n,tint];
+   });
+  });
+  for(let i=0;i<rings.length;i++)for(let j=0;j<N;j++){
+   const A=rings[i][j],B=rings[(i+1)%rings.length][j],C=rings[(i+1)%rings.length][(j+1)%N],D=rings[i][(j+1)%N];
+   // Orient each triangle using its outward interpolated normals.
+   for(const tri of [[A,B,C],[A,C,D]]){
+    const [a,b,c]=tri,ab=b.slice(0,3).map((x,k)=>x-a[k]),ac=c.slice(0,3).map((x,k)=>x-a[k]),n=cross(ab,ac);
+    if(Math.hypot(...n)<1e-8)continue;
+    if(n.reduce((sum,x,k)=>sum+x*(a[k+3]+b[k+3]+c[k+3]),0)<0)out.push(a,c,b);else out.push(a,b,c);
+   }
+  }
+ }
  return out;
 }
 // Visibility is independent of drawing roles: engineering equipment must never
