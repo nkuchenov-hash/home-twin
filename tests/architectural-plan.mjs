@@ -277,3 +277,25 @@ console.log('Living entrance front is coplanar in plan and 3D');
  assert.equal(fixture.records.wall_floor_intersection_audit.find(q=>q.room_id===4).section_overlaps.length,0);
 }
 console.log('Exact all-room wall-floor intersections, surveyed office clearance and full corridor junction checked');
+
+ // Independent material collision check, not a comparison of two copies
+ // of the same coordinates. Sample all casing interiors against the wall
+ // union minus the actual structural openings.
+ {
+  const inside=(p,ring)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
+  const occupied=pt=>p.wall_sections.some(w=>w.rings.reduce((v,r)=>v!==inside(pt,r),false))&&!p.openings.some(w=>w.rings.reduce((v,r)=>v!==inside(pt,r),false));
+  const span=(points,k)=>[Math.min(...points.map(v=>v[k])),Math.max(...points.map(v=>v[k]))];
+  const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  for(const f of r.plan_features.filter(q=>q.kind==='door_opening_symbol')){
+   for(const c of f.casings){const x=span(c.points,0),y=span(c.points,1);for(let i=0;i<25;i++)for(let j=0;j<25;j++)assert.ok(!occupied([x[0]+(x[1]-x[0])*(i+.5)/25,y[0]+(y[1]-y[0])*(j+.5)/25]),'Casing crosses structural wall '+f.entity_id+' '+c.entity_id);}
+   if(f.swing){assert.equal(f.open_leaf.length,4);for(let k=0;k<4;k++)assert.ok(Math.abs(distance(f.open_leaf[k],f.open_leaf[(k+1)%4])-distance(f.closed_leaf[k],f.closed_leaf[(k+1)%4]))<.001,'Rotated leaf changed dimensions '+f.entity_id);}
+  }
+  const f=r.plan_features.find(q=>q.kind==='door_opening_symbol'&&q.entity_id==='entrance-main-door'),h=f.swing.points[0],a=r.entrance_door_section_audit;
+  assert.ok(Math.abs(a.hinge_to_rear_frame_mm)<.001,'Entrance leaf disconnected from rear frame');
+  assert.ok(f.jambs.some(q=>span(q,0)[1]===h[0]&&h[1]>=span(q,1)[0]-.001&&h[1]<=span(q,1)[1]+.001),'Entrance hinge is outside fitted frame');
+  for(let i=0;i<2;i++){const c=f.casings[i].points,l=f.reveal_linings[i].points,j=f.jambs[i];assert.ok(Math.abs(span(c,0)[1]-span(l,0)[0])<.001&&Math.abs(span(l,0)[1]-span(j,0)[0])<.001,'Entrance reveal not connected to casing and frame');}
+  assert.equal(a.measured_leaf_width_mm,840);assert.equal(a.measured_recess_depth_mm,150);
+  assert.equal(a.field_verified,false);
+  assert.equal(r.door_casing_fit_audit.length,24);
+ }
+ console.log('Independent door casing/wall collision, entrance frame connectivity and rigid leaf rotation passed');

@@ -2690,16 +2690,11 @@ function syncDoorConstructionSections(r){
    const door=r.rooms.find(q=>q.id===3).measurement.upper_entrance_recess.entry_door;
    const obj=r.photo_objects.find(q=>q.id===door.object_id),p=door.working_profile;
    // The owner confirmed a recessed lining, not an extra rectangular box.
-   const trim=obj.parts.filter(q=>Math.abs(q[0]-p.trim_face_world_x_mm)<.01&&q[3]===p.trim_thickness_mm&&q[4]===p.trim_width_mm&&q[5]===p.external_height_mm);
-   const lining=obj.parts.filter(q=>q[4]===p.recess_profile.lining_thickness_mm&&q[5]>1000);
-   const stops=obj.parts.filter(q=>q[3]===p.recess_profile.rear_stop_depth_mm&&q[4]>40&&q[4]<80&&q[5]>1000);
+   const trim=obj.parts.filter(q=>q[7]?.door_section_role==='trim-side'||Math.abs(q[0]-p.trim_face_world_x_mm)<.01&&q[3]===p.trim_thickness_mm&&q[4]===p.trim_width_mm&&q[5]===p.external_height_mm);
+   const lining=obj.parts.filter(q=>q[7]?.door_section_role==='reveal-side'||q[4]===p.recess_profile.lining_thickness_mm&&q[5]>1000);
+   const stops=obj.parts.filter(q=>q[7]?.door_section_role==='rear-side'||q[3]===p.recess_profile.rear_stop_depth_mm&&q[4]>40&&q[4]<80&&q[5]>1000);
    assert(trim.length===2&&lining.length===2&&stops.length===2,'Entrance door section source parts');
-   f.jambs=stops.map(boxPart);
-   f.casings=trim.map(q=>({entity_id:obj.id,points:boxPart(q)}));
-   f.reveal_linings=lining.map(q=>({entity_id:obj.id,points:boxPart(q)}));
-   const [a,b]=door.reconciled_world_opening;
-   f.rough_opening=rect(Math.min(a[0],p.trim_face_world_x_mm),a[1],p.leaf_outer_face_world_x_mm,b[1]);
-   f.construction_section_status='derived_from_measured_entrance_profile_and_recess_lining';
+   fitEntranceDoorSection(r,f,door,obj,trim,lining,stops);
   }
  }
 }
@@ -2765,6 +2760,109 @@ function auditWallFloorIntersections(r){
   for(let i=0;i<3;i++){const a=t[i],b=t[(i+1)%3],out=[],f=p=>sign*cross(a,b,p);for(let j=0;j<p.length;j++){const v=p[j],w=p[(j+1)%p.length],u=f(v),s=f(w);if(u>=0)out.push(v);if((u>=0)!==(s>=0))out.push(v.map((x,k)=>x+(w[k]-x)*u/(u-s)));}p=out;if(p.length<3)return 0;}return area(p);};
  const sections=[...r.walls,...r.uncertain_walls].map(w=>({id:w.id,triangles:tri(w)}));
  return r.rooms.map(q=>{const f=r.floors.find(f=>f.id===q.geometry?.floor_id),ts=f?tri(f):[];const hits=sections.map(w=>({wall_id:w.id,overlap_mm2:w.triangles.reduce((s,t)=>s+ts.reduce((n,u)=>n+cut(t,u),0),0)})).filter(w=>w.overlap_mm2>1).sort((a,b)=>b.overlap_mm2-a.overlap_mm2);return {room_id:q.id,source_status:q.geometry?.source_status,section_overlaps:hits};});
+}
+
+// Entrance trim, reveal and rear frame are one connected installed assembly.
+// Keep every owner-measured visible dimension and fit only unmeasured backing
+// sections to the existing structural returns and the actual leaf hinge.
+function fitEntranceDoorSection(r,f,door,obj,trim,lining,stops){
+ const p=door.working_profile,range=(pts,k)=>[Math.min(...pts.map(v=>v[k])),Math.max(...pts.map(v=>v[k]))];
+ const pts=id=>r.architecture.find(q=>q.id===id).triangles.flat();
+ const A=pts('face-3435063'),B=pts('face-3437680'),lo=range(A,1)[0],hi=range(B,1)[0];
+ const front=p.trim_face_world_x_mm,back=p.leaf_outer_face_world_x_mm;
+ const low=range(f.closed_leaf,1)[0],high=range(f.closed_leaf,1)[1];
+ const rect=q=>[[q[0],q[1]],[q[0]+q[3],q[1]],[q[0]+q[3],q[1]+q[4]],[q[0],q[1]+q[4]]];
+ const mark=(q,role)=>{q[7]={...(q[7]||{}),door_section_role:role,source_status:'calculated_from_existing_wall_returns_unmeasured_backing'};};
+ trim.sort((a,b)=>a[1]-b[1]);lining.sort((a,b)=>a[1]-b[1]);stops.sort((a,b)=>a[1]-b[1]);
+ const faceLo=range(A,0)[0],faceHi=range(pts('face-3439958'),0)[0];
+ const edges=[lo,hi],faces=[faceLo,faceHi],inner=[low-p.side_frame_width_mm,high+p.side_frame_width_mm];
+ for(let i=0;i<2;i++){
+  const t=trim[i],l=lining[i],s=stops[i],wall=faces[i];
+  assert(wall>front&&s[0]>wall&&back>s[0]&&lo<inner[0]&&hi>inner[1],'Entrance reveal fit');
+  // The trim face stays put: extend its unmeasured back to the wall.
+  t[3]=wall-front;mark(t,'trim-side');
+  // The existing reveal return is connected to its wall edge and rear stop.
+  l[0]=wall;l[3]=s[0]-wall;l[1]=i===0?lo:inner[1];l[4]=i===0?inner[0]-lo:hi-inner[1];mark(l,'reveal-side');
+  // A rear frame is not merely an isolated eight-millimetre stop. Its
+  // working side section reaches the hinge on the outer face of the leaf.
+  s[3]=back-s[0];mark(s,'rear-side');
+ }
+ f.jambs=stops.map(rect);f.casings=trim.map(q=>({entity_id:obj.id,points:rect(q)}));f.reveal_linings=lining.map(q=>({entity_id:obj.id,points:rect(q)}));
+ f.rough_opening=[[front,lo],[back,lo],[back,hi],[front,hi]];
+ f.construction_section_status='connected_recess_derived_from_existing_returns_and_measured_leaf';
+ r.entrance_door_section_audit={source_refs:['face-3435063','face-3437680','face-3439958'],wall_edges_mm:edges,trim_back_planes_mm:faces,hinge_to_rear_frame_mm:back-(stops[0][0]+stops[0][3]),measured_leaf_width_mm:p.leaf_width_mm,measured_recess_depth_mm:p.actual_depth_from_trim_mm,field_verified:false};
+}
+
+// Work against the unioned structural wall sections, not against the nominal
+// frame envelope. Where a wall turns along the opening, the visible casing
+// must be cut to that return rather than penetrate the wall. Nominal measured
+// trim widths in the source survey are retained; fitted widths are provisional.
+function fitDoorCasingsAndLeafSections(r){
+ const plan=architecturalPlan(r),edges=plan.wall_boundary;
+ const range=(p,j)=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))];
+ const rect=(axis,u,U,v,V)=>axis===0?[[u,v],[U,v],[U,V],[u,V]]:[[v,u],[V,u],[V,U],[v,U]];
+ const intervals=(axis,v)=>{
+  const d=1-axis,h=[];
+  for(const e of edges){const a=e.a,b=e.b;if((a[d]>v)===(b[d]>v))continue;h.push(a[axis]+(b[axis]-a[axis])*(v-a[d])/(b[d]-a[d]));}
+  h.sort((a,b)=>a-b);
+  assert(h.length%2===0,'Open structural section at door casing');
+  return h.filter((_,i)=>i%2===0).map((lo,i)=>[lo,h[i*2+1]]);
+ };
+ const widthAt=(axis,inner,sign,width,lo,hi)=>{
+  const d=1-axis,N=Math.max(2,Math.ceil((hi-lo)/.2)),samples=Array.from({length:N},(_,i)=>mix(lo,hi,(i+.5)/N));
+  for(const e of edges)for(const p of [e.a,e.b])if(p[d]>lo&&p[d]<hi)for(const delta of [-.00001,.00001])if(p[d]+delta>lo&&p[d]+delta<hi)samples.push(p[d]+delta);
+  samples.push(lo+.00001,hi-.00001);
+  let allowed=width;
+  for(const v of samples)for(const t of intervals(axis,v)){
+   const a=Math.min((t[0]-inner)*sign,(t[1]-inner)*sign),b=Math.max((t[0]-inner)*sign,(t[1]-inner)*sign);
+   if(b>.001&&a<allowed)allowed=Math.min(allowed,Math.max(0,a));
+  }
+  return allowed;
+ };
+ const audit=[];
+ for(const f of r.plan_features.filter(q=>q.kind==='door_opening_symbol')){
+  const axis=Math.abs(f.points[1][0]-f.points[0][0])>Math.abs(f.points[1][1]-f.points[0][1])?0:1,dep=1-axis;
+  if(f.frame_section_source_ids){
+   for(let i=0;i<f.casings.length;i+=2){
+    const pair=f.casings.slice(i,i+2),ends=[],faceAudit=[];
+    for(let k=0;k<2;k++){
+     const c=pair[k],mesh=r.architecture.find(q=>q.id===c.entity_id),prefix=c.entity_id.replace(/-edges$/,'-'),p=mesh.triangles.flat(),a=range(p,axis),b=range(p,dep),sign=k===0?-1:1,inner=a[k===0?1:0],nominal=a[1]-a[0];
+     let width=widthAt(axis,inner,sign,nominal,...b);
+     assert(width>1,'No usable casing section '+c.entity_id);
+     if(nominal-width>.01){
+      width=Math.max(1,width-.005);
+      for(const q of r.architecture.filter(q=>q.id.startsWith(prefix))){
+       q.triangles=q.triangles.map(tr=>tr.map(v=>{const u=v.slice();u[axis]=inner+(u[axis]-inner)*width/nominal;return u;}));
+       q.source_status='fitted_to_existing_wall_return_casing_width_not_field_verified';q.field_verified=false;
+      }
+     }else width=nominal;
+     const outer=inner+sign*width;ends.push(outer);
+     c.points=rect(axis,Math.min(inner,outer),Math.max(inner,outer),...b);
+     faceAudit.push({id:c.entity_id,nominal_width_mm:nominal,fitted_width_mm:width,field_verified:false});
+    }
+    // The top casing terminates at the same two fitted side profiles.
+    const headPrefix=pair[0].entity_id.replace(/left-edges$/,'head-');
+    const header=r.architecture.filter(q=>q.id.startsWith(headPrefix));
+    if(header.length&&faceAudit.some(q=>q.nominal_width_mm-q.fitted_width_mm>.01)){
+     const a=range(header.flatMap(q=>q.triangles.flat()),axis);
+     for(const q of header){q.triangles=q.triangles.map(tr=>tr.map(v=>{const u=v.slice();u[axis]=mix(ends[0],ends[1],(u[axis]-a[0])/(a[1]-a[0]));return u;}));q.source_status='fitted_to_existing_wall_return_casing_width_not_field_verified';q.field_verified=false;}
+    }
+    audit.push(...faceAudit.map(q=>({...q,door_id:f.entity_id})));
+   }
+  }
+  if(f.swing&&f.closed_leaf?.length===4){
+   // The open polygon is the actual closed leaf rotated about the recorded
+   // hinge, not a second invented rectangle starting at an arc endpoint.
+   const [h,c,o]=f.swing.points,u=c.map((v,k)=>v-h[k]),v=o.map((x,k)=>x-h[k]),angle=Math.atan2(u[0]*v[1]-u[1]*v[0],u[0]*v[0]+u[1]*v[1]);
+   const rotate=p=>{const x=p[0]-h[0],y=p[1]-h[1];return [h[0]+x*Math.cos(angle)-y*Math.sin(angle),h[1]+x*Math.sin(angle)+y*Math.cos(angle)];};
+   f.open_leaf=f.closed_leaf.map(rotate);
+   // Use the nearest actual free-edge point for the plan arc, preserving
+   // the physical pivot and the original angle.
+   const closest=f.closed_leaf.map((a,i)=>{const b=f.closed_leaf[(i+1)%4],d=b.map((x,k)=>x-a[k]),t=clamp(d.reduce((n,x,k)=>n+x*(c[k]-a[k]),0)/(d[0]**2+d[1]**2),0,1);return a.map((x,k)=>x+t*d[k]);}).sort((a,b)=>Math.hypot(a[0]-c[0],a[1]-c[1])-Math.hypot(b[0]-c[0],b[1]-c[1]))[0];
+   f.swing={...f.swing,points:[h,closest,rotate(closest)],radius_mm:Math.hypot(closest[0]-h[0],closest[1]-h[1])};
+  }
+ }
+ r.door_casing_fit_audit=audit;
 }
 
 function architecturalPlan(r){
@@ -3003,6 +3101,7 @@ function openDatabase(D,db){
  reconcileJunctionCuts(db);
  enforceSurveyedClearSpace(db);
  syncDoorConstructionSections(db.records);
+ fitDoorCasingsAndLeafSections(db.records);
  completeCommonBaseboards(db);
  reconcileFinalRoomAreas(db);
  syncFinalElevationSchedules(db);
