@@ -1840,8 +1840,10 @@ function instantiateSharedInteriorDoors(db){
  const shLeft=archPts('face-3437297'),shRight=archPts('face-3437286'),shHead=archPts('face-3437107');
  if(shower&&[shLeft,shRight,shHead].every(p=>p.length)){
   const all=[...shLeft,...shRight,...shHead],x0=Math.min(...all.map(p=>p[0])),x1=Math.max(...all.map(p=>p[0])),y0=Math.min(...all.map(p=>p[1])),y1=Math.max(...all.map(p=>p[1])),z0=Math.min(...all.map(p=>p[2])),z1=Math.max(...all.map(p=>p[2]));
-  const m=commonDimensions,j=m.jamb_width,t=ol?.thickness_mm??T,w=y1-y0-2*j-2*m.side_clearance,h=z1-z0-j-m.clearance_top-m.clearance_bottom;
-  const hy=y0+j+m.side_clearance,hy0=y1-j-m.side_clearance,x=x0,z=z0+m.clearance_bottom,id='shower-entry',prefix='shower-entry-detail-';
+  const m=commonDimensions,j=m.jamb_width,t=ol?.thickness_mm??T,w=y1-y0-2*j-2*m.side_clearance;
+  // Use the finished dry-room floor before deriving the leaf height, never translate the leaf into the fixed head later.
+  const finishedFloor=r.architecture.find(q=>q.id==='working-face-0')?.triangles?.[0]?.[0]?.[2]??z0;
+  const hy=y0+j+m.side_clearance,hy0=y1-j-m.side_clearance,x=x0,z=finishedFloor+m.clearance_bottom,h=z1-j-m.clearance_top-z,id='shower-entry',prefix='shower-entry-detail-';
   const detail={id,kind:'door',source_status:'archive_opening_owner_confirmed_common_door_type_working_leaf_not_measured',source_refs:['face-3437297','face-3437286','face-3437107'],working_opening_bounds_mm:[x0,y0,z0,x1,y1,z1],working_leaf_dimensions_mm:[w,t,h],actual_leaf_dimensions_mm:null,working_glazing_count:2,working_rendered_state:'closed',actual_opening_direction:'outward',actual_hinge_side:'left_from_inside_shower',opening_direction_status:'owner_confirmed_2026_12_15_viewpoint_interpreted',field_verified:false,element_ids:[]};
   shower.geometry.openings=[...(shower.geometry.openings||[]).filter(q=>q.id!==id),detail];
   r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix));
@@ -1896,14 +1898,14 @@ function instantiateSharedInteriorDoors(db){
   const far=candidates.length?Math.max(...candidates):y-od.leaf.thickness_mm;
   // The old closed archive leaf was classified as architecture on both sides of the measured opening.
   // Retain its source records but never draw these two solid infill faces over the new door.
-  for(const a0 of r.architecture)if(['face-3438897','face-3438929'].includes(a0.id))a0.render_suppressed_by='office-detail-door';
+  for(const a0 of r.architecture)if(['face-3438897','face-3438929','face-3438851','face-3438905','face-3438913','face-3438863','face-3438935'].includes(a0.id))a0.render_suppressed_by='office-detail-door';
   // Preserve the measured planar trim records for drawings, suppress them only in the 3D scene.
   for(const a0 of r.architecture)if(a0.kind==='trim'&&a0.id.startsWith('working-face-')&&a0.triangles.flat().every(p=>Math.abs(p[1]-y)<.01&&p[0]>=a-.01&&p[0]<=b+.01))a0.render_suppressed_by='office-entry-shared-frame';
   frameSpecs.push({id:'office-detail-door',room:4,prefix:'office-entry-shared-frame-',axis:0,inner:od.inner,outer:od.outer,wall:[far,y],floor:z,head:z+od.height_mm,top:z+od.outer_trim_height_mm,match:a=>a.id.startsWith('office-entry-shared-frame-')});
  }
  for(const d of targets.filter(d=>d.room===6||d.room===7)){
   const b=d.detail.working_opening_bounds_mm,axis=d.room===6?1:0,c=1-axis;
-  frameSpecs.push({id:d.id,room:d.room,prefix:(d.room===6?'shower':'kitchen')+'-entry-shared-frame-',axis,inner:[b[axis]+m.jamb_width,b[axis+3]-m.jamb_width],outer:[b[axis]-m.trim_width,b[axis+3]+m.trim_width],wall:[b[c],b[c+3]],floor:b[2],head:b[5]-m.jamb_width,top:b[5]+m.trim_width,match:a=>a.id.startsWith((d.room===6?'shower':'kitchen')+'-entry-shared-frame-')||new RegExp('^'+(d.room===6?'shower':'kitchen')+'-entry-detail-(jamb|trim)-').test(a.id),detail:d.detail});
+  frameSpecs.push({id:d.id,room:d.room,prefix:(d.room===6?'shower':'kitchen')+'-entry-shared-frame-',axis,inner:[b[axis]+m.jamb_width,b[axis+3]-m.jamb_width],outer:[b[axis]-m.trim_width,b[axis+3]+m.trim_width],wall:[b[c],b[c+3]],floor:d.room===6?(d.z-m.clearance_bottom):b[2],head:b[5]-m.jamb_width,top:b[5]+m.trim_width,match:a=>a.id.startsWith((d.room===6?'shower':'kitchen')+'-entry-shared-frame-')||new RegExp('^'+(d.room===6?'shower':'kitchen')+'-entry-detail-(jamb|trim)-').test(a.id),detail:d.detail});
  }
  for(const f of frameSpecs){
   const [il,ir]=f.inner,[ol,or]=f.outer,[y0,y1]=f.wall,j=Math.min(m.jamb_width,(il-ol)/2,(or-ir)/2),headGap=Math.min(m.jamb_width,(f.top-f.head)/2);
@@ -2002,8 +2004,7 @@ function completeDoorwayFloorTransitions(db){
  const kitchen=room(7)?.geometry?.openings?.find(q=>q.id==='kitchen-entry')?.working_opening_bounds_mm;
  if(kitchen){const [a,y,,b,Y]=kitchen,mid=(y+Y)/2,ids=[other('kitchen-hall',3,[[a,y],[b,y],[b,mid],[a,mid]],z,tile.colors[0],tile.id),other('kitchen-room',7,[[a,mid],[b,mid],[b,Y],[a,Y]],z,base(7).color,'kitchen-floor')];note('kitchen-entry',7,'flush_material_joint',0,ids);}
  if(room(6)?.geometry?.openings?.some(q=>q.id==='shower-entry'))note('shower-entry',6,'flush_material_joint',0,[]);
- const dz6=z-levels[6];
- if(Number.isFinite(dz6)&&Math.abs(dz6)>.01)for(const a of r.architecture.filter(q=>q.id.startsWith('shower-entry-detail-leaf-')))shift(a,dz6);
+ // The shower leaf and frame are already derived from the finished floor; do not shift either after fitting.
  r.doorway_floor_transitions=transitions;
 }
 // Shared exterior construction derived from the office reference assembly.

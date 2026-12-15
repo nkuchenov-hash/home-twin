@@ -998,5 +998,12 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
  assert.ok(Math.abs(Math.max(...heights)-Math.min(...heights)-10)<1e-8);
  assert.ok(db.records.architecture.filter(q=>q.id.startsWith('bathroom-photo-floor-')).every(q=>q.triangles.every(t=>t.every(p=>Math.abs(p[2]-(z-10))<1e-8))));
  for(const id of ['face-3434118','face-3438278','face-3438305','living-entry-floor-level-junction','face-3440186'])assert.ok(!result.working.surfaces.some(q=>q.entity_id===id),'Old doorway barrier still visible '+id);
- console.log('PASS: six floor junctions; continuous dry-room wood plane; exactly 10 mm bathroom drop');
+ const showerLeaf=db.records.architecture.filter(a=>a.id.startsWith('shower-entry-detail-leaf-')&&a.id.includes('top-rail')).flatMap(a=>a.triangles.flat().map(p=>p[2]));
+ const showerHead=db.records.architecture.filter(a=>a.id.startsWith('shower-entry-shared-frame-jamb-head-')).flatMap(a=>a.triangles.flat().map(p=>p[2]));
+ const showerFrame=db.records.architecture.filter(a=>a.id.startsWith('shower-entry-shared-frame-')).flatMap(a=>a.triangles.flat().map(p=>p[2]));
+ assert.ok(showerLeaf.length&&showerHead.length&&showerFrame.length);
+ assert.ok(Math.abs(Math.min(...showerHead)-Math.max(...showerLeaf)-5)<.01,'Shower door overlaps head or lacks 5 mm working clearance');
+ assert.ok(Math.abs(Math.min(...showerFrame)-z)<.01,'Shower door frame not aligned with finished floor');
+ for(const id of ['face-3438851','face-3438905','face-3438913','face-3438863','face-3438935'])assert.ok(!result.working.surfaces.some(s=>s.entity_id===id),'Superseded archive office trim still visible '+id);
+ console.log('PASS: six floor junctions; continuous dry-room wood plane; exactly 10 mm bathroom drop; shower leaf head clearance');
 }
