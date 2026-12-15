@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {chromium} from 'playwright';
+const db=JSON.parse(fs.readFileSync(new URL('../apartment-db.json',import.meta.url),'utf8'));
+const bed=db.records.photo_objects.find(o=>o.id===1001);
+assert.ok(bed,'Canonical bedroom bed required');
+const actualColor=bed.parts.map(p=>p[6]).filter(c=>/^#[0-9a-f]{6}$/i.test(c)).map(c=>c.slice(1).match(/../g).map(s=>parseInt(s,16))).sort((a,b)=>(b[0]+b[1]-b[2])-(a[0]+a[1]-a[2]))[0];
+assert.ok(actualColor);
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+try {
+ const page=await browser.newPage({viewport:{width:800,height:600}});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.setContent('<!doctype html><canvas id="scene" width="640" height="480" style="width:640px;height:480px;display:block"></canvas><div id="tools"><select id="rooms"><option value="3">Test room</option></select></div>');
+ await page.addScriptTag({path:fileURLToPath(new URL('../walk-camera.js',import.meta.url))});
+ await page.evaluate(({actualColor})=>{
+  const canvas=document.getElementById('scene'),gl=canvas.getContext('webgl2',{preserveDrawingBuffer:true,antialias:false});if(!gl)throw Error('WebGL2 unavailable');
+  const shader=(type,source)=>{const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s};
+  const p=gl.createProgram();
+  gl.attachShader(p,shader(gl.VERTEX_SHADER,'#version 300 es\nin vec3 aPosition;in vec4 aColor;in vec3 aNormal;out vec4 col;void main(){gl_Position=vec4((aPosition+aNormal*.001)/4000.0,1.0);col=aColor;}'));
+  gl.attachShader(p,shader(gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;in vec4 col;out vec4 result;void main(){result=col;}'));
+  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.useProgram(p);
+  const position=gl.getAttribLocation(p,'aPosition'),color=gl.getAttribLocation(p,'aColor'),normal=gl.getAttribLocation(p,'aNormal');
+  const batches=[];
+  function wall(x,X,rgb,format){
+   const positions=[[x,1000,700],[X,1000,700],[X,1000,2500],[x,1000,700],[X,1000,2500],[x,1000,2500]];
+   const stride=format==='packed'?28:36,raw=new ArrayBuffer(positions.length*stride),view=new DataView(raw),bytes=new Uint8Array(raw);
+   positions.forEach((v,i)=>{const base=i*stride;v.forEach((a,j)=>view.setFloat32(base+j*4,a,true));if(format==='packed'){bytes.set([...rgb,255],base+12);[0,1,0].forEach((a,j)=>view.setFloat32(base+16+j*4,a,true));}else{[0,1,0].forEach((a,j)=>view.setFloat32(base+12+j*4,a,true));rgb.forEach((a,j)=>view.setFloat32(base+24+j*4,a/255,true));}});
+   const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,raw,gl.STATIC_DRAW);
+   HomeTwinWalk.pointer(gl,position,3,gl.FLOAT,false,stride,0);
+   HomeTwinWalk.pointer(gl,color,format==='packed'?4:3,format==='packed'?gl.UNSIGNED_BYTE:gl.FLOAT,format==='packed',stride,format==='packed'?12:24);
+   HomeTwinWalk.pointer(gl,normal,3,gl.FLOAT,false,stride,format==='packed'?16:12);
+   batches.push({id:batches.length+100,buf,n:positions.length,t:false});
+  }
+  wall(1100,2020,actualColor,'packed');wall(2040,3000,[66,170,235],'float');
+  const ring=[[0,0],[4000,0],[4000,4000],[0,4000],[0,0]],records={rooms:[{id:3,label_xy_mm:[2000,2000],geometry:{floor_id:1,bounds:[0,0,4000,4000]}}],floors:[{id:1,rings:[ring]}],walls:[],uncertain_walls:[],objects:[],photo_objects:[],plan_features:[]};
+  const controls=document.getElementById('tools'),roomsel=document.getElementById('rooms');
+  const controller=HomeTwinWalk.mount({canvas,gl,batches,records,geometry:{},roomsel,tools:controls,hidden:new Set(),schedule:()=>{},resetLighting:()=>{}});
+  window.walkTest={gl,controller,actualColor};controls.querySelector('button').click();
+ },{actualColor});
+ await page.waitForFunction(()=>window.walkTest.controller.active);
+ await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ const result=await page.evaluate(()=>{const {gl,actualColor,controller}=window.walkTest;const at=(x,y)=>{const a=new Uint8Array(4);gl.readPixels(x,y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,a);return [...a]};return {packed:at(480,240),float:at(160,240),actualColor,active:controller.active,error:gl.getError()}});
+ const shade=.76+.24*.6/Math.hypot(.4,.6,1);
+ for(const [name,target] of [['packed',actualColor],['float',[66,170,235]]])for(let i=0;i<3;i++)assert.ok(Math.abs(result[name][i]-target[i]*shade)<12,name+' color mismatch '+JSON.stringify(result));
+ assert.equal(result.error,0);assert.deepEqual(errors,[]);
+ await page.getByRole('button',{name:'Обзор',exact:true}).click();
+ assert.equal(await page.evaluate(()=>window.walkTest.controller.active),false);
+ console.log('PASS actual WebGL pixels, packed and float attributes, overview switch',JSON.stringify(result));
+} finally {await browser.close()}

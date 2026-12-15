@@ -1,0 +1,24 @@
+name: First-person browser regression
+on:
+  push:
+    branches: [main]
+    paths:
+      - walk-camera.js
+      - office-update-loader.js
+      - tests/walk-browser.mjs
+      - .github/workflows/walk-browser.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  webgl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/walk-browser.mjs
