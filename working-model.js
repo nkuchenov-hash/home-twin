@@ -2535,7 +2535,7 @@ function architecturalPlan(r){
     if(Number.isFinite(near))return [{id:'corridor-measured-cross-section',room_id:3,a:[cut,near],b:[cut,near+e.entry_width_mm],length_mm:e.entry_width_mm,source_status:'calculated_working',axis:1}];
    }
   }
-  if(room.id===4||room.id===9){const labels=room.id===4?['Ширина у входа','Ширина у окна','Длина']:['Ширина','Длина'];const known=r.measurements.filter(d=>d.room_id===room.id&&labels.includes(d.label)&&d.a&&d.b);if(known.length===labels.length)return known.map(d=>({...d,overview_eligible:room.id!==9,axis:Math.abs(d.b[0]-d.a[0])>=Math.abs(d.b[1]-d.a[1])?0:1}));}
+  if(room.id===4||room.id===9){const labels=room.id===4?['Ширина у входа','Ширина у окна','Длина']:['Ширина','Длина'];const known=r.measurements.filter(d=>d.room_id===room.id&&labels.includes(d.label)&&d.a&&d.b);if(known.length===labels.length)return known.map(d=>({...d,overview_eligible:room.id!==9||d.label==='Ширина',axis:Math.abs(d.b[0]-d.a[0])>=Math.abs(d.b[1]-d.a[1])?0:1}));}
   const bounds=external?room.geometry.bounds:[x,y,X,Y], [a,b,c,d]=bounds;
   // Bounding envelopes are not clear wall-to-wall dimensions of L-shaped or sloped rooms.
   // Allow the overview only when the floor is rectangular within 5 mm of its boundary.

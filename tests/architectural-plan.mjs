@@ -83,5 +83,5 @@ for(const [id,index] of [[58,0],[62,0]]){
  const object=r.objects.find(q=>q.id===id);
  assert.ok(Math.abs(object.outline[0][index][1]-front)<.01,'Left cupboard facade must be flush');
 }
-assert.ok(p.room_dimensions.filter(d=>d.room_id===9).every(d=>d.overview_eligible===false),'Keep wardrobe dimensions in its detail view, not over the label');
+assert.ok(p.room_dimensions.filter(d=>d.room_id===9&&d.axis===1).every(d=>d.overview_eligible===false)&&p.room_dimensions.some(d=>d.room_id===9&&d.axis===0&&d.overview_eligible===true),'Keep wardrobe dimensions in its detail view, not over the label');
 console.log('Living entrance front is coplanar in plan and 3D');
