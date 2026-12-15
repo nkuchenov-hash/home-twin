@@ -537,7 +537,7 @@ function completeCommonBaseboards(db){
  if(entry?.runs?.length){
   const runs=[],triangles=[],quad=(a,b,c,d)=>triangles.push([a,b,c],[a,c,d]);
   for(const old of entry.runs){
-   const {a,b,normal:n}=old,entryT=old.projection_mm,entryH=h,L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<.1)continue;
+   const {a,b,normal:n}=old,entryT=old.projection_mm,entryH=entry.working_height_mm,L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<.1)continue;
    const u=[(b[0]-a[0])/L,(b[1]-a[1])/L];
    let ranges=[[0,L]];for(const m of masks){const q=interval(a,u,L,m);if(q)ranges=clip(ranges,...q);}
    for(const [lo,hi] of ranges){
@@ -548,7 +548,7 @@ function completeCommonBaseboards(db){
     runs.push({...old,a:A,b:B,length_mm:hi-lo,projection_mm:entryT});
    }
   }
-  entry.runs=runs;entry.triangles=triangles;entry.working_height_mm=h;
+  entry.runs=runs;entry.triangles=triangles;
  }
  for(const id of p.room_ids){
   const f=floor(id),ring=f?.rings?.[0];if(!ring?.length)continue;
