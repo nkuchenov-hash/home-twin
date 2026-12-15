@@ -158,6 +158,16 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
   assert.ok(!o.parts.some(q=>q[6]==='#bdb6a9'&&q[4]===10),'Fake shadow bars remain in built-in cupboard');
  }
 
+// Both structural planes on the owner-confirmed straight west facade must coincide.
+{
+ const t=r.exterior_wall_template,office=r.rooms.find(q=>q.id===4).working;
+ for(const id of t.facade_runs.find(q=>q.id==='west-bedroom-bath-office').window_ids){
+  const w=r.windows.find(q=>q.id===id),s=t.windows.find(q=>q.id===id),f=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===s.room).geometry.floor_id);
+  report('west-exterior-plane-'+id,w.working_section.outside_plane_mm,office.exterior.outer_left_x_mm,p.linear_tolerance_mm,'mm');
+  report('west-interior-plane-'+id,Math.min(...f.rings.flat().map(v=>v[0])),office.anchor[0],p.linear_tolerance_mm,'mm');
+  report('west-wall-thickness-'+id,w.depth,office.exterior.left_thickness_mm,p.linear_tolerance_mm,'mm');
+ }
+}
 const known=new Map(p.known_conflicts.map(q=>[q.id,q]));for(const q of issues){console.log('OPEN',JSON.stringify(q));const k=known.get(q.id);assert.ok(k,'New contradiction: '+q.id);assert.ok(q.unit==='mm'&&q.residual<=k.maximum_residual_mm+0.001,'Worsened contradiction: '+q.id)}
 for(const k of known.keys())assert.ok(issues.some(q=>q.id===k),'Resolved exception must be removed: '+k);
 // Known conflicts are diagnostics, never a successful release check.

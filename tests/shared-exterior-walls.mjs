@@ -10,7 +10,14 @@ for(const s of t.windows){const w=r.windows.find(w=>w.id===s.id),q=w.working_sec
  const run=t.facade_runs?.find(f=>f.window_ids.includes(s.id));
  const expectedDepth=run?Math.abs(r.rooms.find(a=>a.id===run.reference_room_id).working.exterior[run.reference_plane]-s.inside):t.default_internal_reveal_mm+t.frame_depth_mm+t.external_reveal_mm;
  near(Math.abs(q.frame_inside_plane_mm-q.inside_plane_mm),expectedDepth-t.frame_depth_mm-t.external_reveal_mm);
- if(run)near(q.outside_plane_mm,r.rooms.find(a=>a.id===run.reference_room_id).working.exterior[run.reference_plane]);
+ if(run){
+  const office=r.rooms.find(a=>a.id===run.reference_room_id).working;
+  near(q.outside_plane_mm,office.exterior[run.reference_plane]);
+  near(q.inside_plane_mm,office.anchor[0]);
+  near(w.depth,office.exterior.left_thickness_mm);
+  const floor=r.floors.find(f=>f.id===r.rooms.find(a=>a.id===s.room).geometry.floor_id);
+  near(Math.min(...floor.rings.flat().map(p=>p[0])),office.anchor[0]);
+ }
  near(Math.abs(q.frame_outside_plane_mm-q.frame_inside_plane_mm),t.frame_depth_mm);
  near(Math.abs(q.outside_plane_mm-q.frame_outside_plane_mm),t.external_reveal_mm);
  near(w.depth,expectedDepth);
