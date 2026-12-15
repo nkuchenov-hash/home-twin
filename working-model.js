@@ -2241,7 +2241,8 @@ function syncSharedExteriorWalls(db){
   suppress([...s.outer_faces,...s.reveal_faces],pre+s.id);
   r.architecture=r.architecture.filter(a=>!(a.id===base+'-glazing'||a.id.startsWith(base+'-frame-')||a.id===base+'-sill'));
   const [a,b]=s.span,rects=[[a,lo,z0,z1],[hi,b,z0,z1],[lo,hi,z0,bottom],[lo,hi,top,z1]];
-  put(pre+s.id+'-outer','wall',rects.filter(q=>q[1]>q[0]&&q[3]>q[2]).flatMap(([a,b,l,h])=>quad(P(a,T,l),P(b,T,l),P(b,T,h),P(a,T,h))),wallColor,{room_id:s.room,parent_window_id:s.id});
+  if(s.room===2)put(pre+s.id+'-inner','wall',rects.filter(q=>q[1]>q[0]&&q[3]>q[2]).flatMap(([a,b,l,h])=>quad(P(a,0,l),P(b,0,l),P(b,0,h),P(a,0,h))),wallColor,{room_id:s.room,parent_window_id:s.id});
+   put(pre+s.id+'-outer','wall',rects.filter(q=>q[1]>q[0]&&q[3]>q[2]).flatMap(([a,b,l,h])=>quad(P(a,T,l),P(b,T,l),P(b,T,h),P(a,T,h))),wallColor,{room_id:s.room,parent_window_id:s.id});
   for(const [i,[l,h]] of [[a,lo],[hi,b]].entries()){
    if(h<=l)continue;const ring=[P(l,oldDepth,0),P(h,oldDepth,0),P(h,T,0),P(l,T,0)].map(p=>p.slice(0,2));ring.push(ring[0]);
    pier(s.id+'-pier-'+i,ring,s.room,[s.id],z0,z1);
