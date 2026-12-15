@@ -170,10 +170,14 @@ assert.equal(ow.side.sill.thickness_status,'owner_accepted_working');
 assert.equal(ow.unresolved.sill_thickness,false);
 const photoOffice=r.photo_objects.filter(o=>Number(o.room)===office.id);
 const officeSofa=photoOffice.find(o=>o.id===1008);
-assert.ok(officeSofa&&officeSofa.parts.length===13,'Office sofa must remain one canonical furniture object');
+assert.ok(officeSofa&&officeSofa.parts.length===officeSofa.part_roles.length,'Office sofa must remain one canonical furniture object');
+assert.equal(officeSofa.part_roles.filter(x=>x==='decorative_pillow').length,2,'Two floral pillows are visible in the original photographs');
+assert.equal(officeSofa.part_roles.filter(x=>x==='folded_throw').length,3,'Folded throw must be represented by cloth layers');
+assert.ok(officeSofa.parts.filter((p,i)=>officeSofa.part_roles[i]==='decorative_pillow'||officeSofa.part_roles[i]==='folded_throw').every(p=>p[1]>officeSofa.preview_bounds[0][1]+1100),'Pillows and throw must be at the desk end');
+assert.equal(officeSofa.part_roles.filter(x=>x==='foot').length,4,'Four sofa feet');
 assert.deepEqual(officeSofa.actual_dimensions_mm,[1030,2200,1020],'Office sofa measured dimensions changed');
 assert.equal(officeSofa.upholstery_material.pattern,'none','Office sofa must be plain fabric');
-assert.equal(officeSofa.parts.filter(p=>p[7]?.shape==='smooth_upholstery').length,9,'Missing smooth upholstered surfaces');
+assert.equal(officeSofa.parts.filter(p=>p[7]?.shape==='smooth_upholstery').length,13,'Missing upholstered and folded textile surfaces');
 
 assert.equal(officeSofa.parts.filter(p=>p[7]?.pillow_softness>0).length,2,'Office sofa must have two stuffed back cushions, not rectangular blocks');
 assert.ok(officeSofa.parts.filter((p,i)=>officeSofa.part_roles[i].startsWith('integrated_seat')).every(p=>Math.abs(p[2]+p[5]-ow.anchor[2]-405)<.01),'Integrated seat top must remain 405 mm above floor');
