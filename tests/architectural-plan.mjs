@@ -189,13 +189,14 @@ console.log('Living entrance front is coplanar in plan and 3D');
  console.log('Final room area schedule matches actual plan and independently measured floor meshes');
 
 
- // A revised source length must move the divider, floor, ceiling, and
- // drawing together while the owner-identified near corner stays in place.
+ // Paired revisions of both measured lengths move the divider, floor, ceiling
+ // and drawing together while preserving the solved longitudinal datum.
  {
   const copy=JSON.parse(read('apartment-db.json')),changed={};
   const survey=copy.survey.additional_surveys.find(q=>q.id==='wardrobe');
   survey.length_mm+=20;
   survey.door_wall_to_opening_mm+=20;
+  copy.survey.living_main_zone_depth.value_mm-=20;
   win.HomeTwinWorking.openDatabase(changed,copy);
   const baseline=r.rooms.find(q=>q.id===9),revised=copy.records.rooms.find(q=>q.id===9);
   assert.deepEqual(revised.working.anchor,baseline.working.anchor);
@@ -237,6 +238,7 @@ console.log('Living entrance front is coplanar in plan and 3D');
   const fixture=JSON.parse(read('apartment-db.json')),changed={};
   const survey=fixture.survey.additional_surveys.find(q=>q.id==='wardrobe');
   survey.length_mm+=20;survey.door_wall_to_opening_mm+=20;
+  fixture.survey.living_main_zone_depth.value_mm-=20;
   win.HomeTwinWorking.openDatabase(changed,fixture);
   check(fixture,changed);
   assert.notEqual(changed.working.face_measurements['wardrobe-left'].find(q=>q[0]==='Чистая площадь')[1],view.working.face_measurements['wardrobe-left'].find(q=>q[0]==='Чистая площадь')[1]);
@@ -433,3 +435,31 @@ console.log('Living dimensions and elevations follow final geometry without repl
  assert.equal(r.wardrobe_far_junction_audit.field_verified,false);
 }
 console.log('Wardrobe far junction exterior shell agrees with both plan sections at six heights');
+
+// Independent owner depth must drive the actual divider and floor/ceiling,
+// not merely the dimension text. A cupboard back is a separate boundary.
+{
+ const verify=(d,v,expected)=>{
+  const rr=d.records,w=rr.rooms.find(q=>q.id===9),l=rr.rooms.find(q=>q.id===5),a=rr.living_wardrobe_geometry_audit.entry_cupboard;
+  const wall=v.working.architectural_plan.wall_sections.find(q=>q.id==='unverified-section-3');
+  const ys=pts=>pts.map(q=>q[1]),max=pts=>Math.max(...ys(pts)),near=(a,b)=>assert.ok(Math.abs(a-b)<.00001,a+' != '+b);
+  const far=max(wall.rings.flat()),lf=rr.floors.find(q=>q.id===l.geometry.floor_id),north=max(lf.rings.flat());
+  near(north-far,expected);near(far-w.working.anchor[1],w.measurement.length_mm);
+  near(north-max(v.working.surfaces.filter(q=>q.entity_id==='wardrobe-working-face-57').flatMap(q=>q.pts)),expected);
+  near(rr.living_measured_depth_audit.residual_mm,0);
+  assert.ok(lf.rings.flat().some(q=>Math.abs(q[1]-far)<.00001),'Living floor missing relocated partition');
+  near(a.working_rear_finished_plane_y_mm-a.working_inner_door_plane_y_mm,595);
+  near(rr.rooms.find(q=>q.id===3).measurement.entrance_zone.working_actual_wall_width_mm,1345);
+  assert.ok(w.geometry.cabinet_reconstruction.internal_length_model_mm>1950);
+  assert.ok(w.geometry.cabinet_reconstruction.clearance_between_units_mm>780);
+  assert.equal(rr.living_wardrobe_geometry_audit.wardrobe_length_reference.physical_corner_verified,false);
+  for(const id of [3,5,9])assert.equal(rr.wall_floor_intersection_audit.find(q=>q.room_id===id).section_overlaps.length,0);
+ };
+ verify(db,view,3657);
+ const changed=JSON.parse(read('apartment-db.json')),v={};changed.survey.living_main_zone_depth.value_mm+=20;
+ win.HomeTwinWorking.openDatabase(v,changed);verify(changed,v,3677);
+ const far=plan=>Math.max(...plan.wall_sections.find(q=>q.id==='unverified-section-3').rings.flat().map(q=>q[1]));
+ assert.ok(Math.abs(far(v.working.architectural_plan)-far(p)+20)<.00001,'Depth mutation did not relocate physical wall');
+ const again={};win.HomeTwinWorking.openDatabase(again,changed);verify(changed,again,3677);
+}
+console.log('Measured living depth drives physical wardrobe partition, floor and mesh while preserving corridor and cupboard');
