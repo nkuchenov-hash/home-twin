@@ -17,6 +17,8 @@ jobs:
         run: node tests/canonical-apartment.mjs
       - name: Validate bathroom owner measurement dependencies
         run: node tests/bathroom-measured-assembly.mjs
+      - name: Validate common exterior wall and window construction
+        run: node tests/shared-exterior-walls.mjs
       - name: Reject every canonical database contradiction (strict)
         run: node tests/database-consistency.mjs --strict
       - name: Validate first-person navigation across the apartment
