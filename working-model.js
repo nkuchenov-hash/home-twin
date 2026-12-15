@@ -1177,10 +1177,36 @@ function calculateDatabase(db){
  return out;
 }
 
+// Exposed vertical wall sides exclude material-to-material contact.
+function wardrobeContactRemainder(x,y,Y,z,Z,c,reverse=false){
+ const lo=Math.max(y,c.y_mm[0]),hi=Math.min(Y,c.y_mm[1]),bot=Math.max(z,c.z_mm[0]),top=Math.min(Z,c.z_mm[1]);
+ const rects=hi>lo&&top>bot?[[y,lo,z,Z],[hi,Y,z,Z],[lo,hi,z,bot],[lo,hi,top,Z]]:[[y,Y,z,Z]];
+ return rects.filter(([a,b,h,H])=>b>a&&H>h).map(([a,b,h,H])=>{
+  if(reverse)[a,b]=[b,a];return [[x,a,h],[x,b,h],[x,b,H],[x,a,H]];
+ });
+}
+function reconcileWardrobeRightContact(db){
+ const r=db.records,wall=id=>r.uncertain_walls.find(q=>q.id===id),face=id=>r.architecture.find(q=>q.id===id);
+ const ply=wall('wardrobe-cupboard-adjacent-plywood'),near=wall('wall-living-right-near'),far=wall('unverified-section-3');
+ const [ ,y,x,Y]=bounds(ply.rings[0]),[nx,ny, ,nY]=bounds(near.rings[0]),[z,Z]=ply.vertical_range_mm;
+ const [nz,nZ]=near.vertical_range_mm??db.meta.working.wall_sections.find(q=>q.id===near.id).vertical_range_mm;
+ const [, ,fx,fy]=bounds(far.rings[0]),same=(a,b)=>Math.abs(a-b)<.00001;
+ const upper=face('wardrobe-existing-right-wall-upper-face');
+ assert(same(nx,x)&&same(fx,x)&&ny<=y&&nY>=Y&&nz<=z&&z<nZ&&nZ<Z&&fy>Y,'wardrobe plywood/right wall physical contact');
+ const c={x_mm:x,y_mm:[y,Y],z_mm:[z,Z],source_refs:[ply.id,near.id,upper.id],internal_contact_area_mm2:(Y-y)*(Z-z),field_verified:false};
+ // Rebuild upper side from material endpoints, not previously clipped mesh.
+ const q=face(ply.id),internal=q.triangles.filter(t=>t.every(p=>same(p[0],x)));
+ assert(internal.length===2||internal.length===0&&r.wardrobe_right_contact_audit,'wardrobe plywood end face');
+ q.triangles=q.triangles.filter(t=>!internal.includes(t));q.source_status='derived_from_wardrobe_plywood_section_and_adjacent_wall_contact';
+ upper.triangles=wardrobeContactRemainder(x,y,fy,nZ,Z,c).flatMap(([a,b,d,e])=>[[a,b,d],[a,d,e]]);
+ upper.source_status='derived_from_existing_upper_wall_and_wardrobe_plywood_contact';
+ r.wardrobe_right_contact_audit=c;
+}
+
 function rightWallSurfaces(db){
  const r=db.records,records=[...r.walls,...r.uncertain_walls].filter(w=>w.id?.startsWith('wall-living-right-')),out=[];
  for(const w of records){const range=w.vertical_range_mm??db.meta.working.wall_sections?.find(x=>x.id===w.id)?.vertical_range_mm;if(!range)continue;const [z0,z1]=range,p=w.rings[0].slice(0,-1),col=[35,65,52,255],add=pts=>out.push({pts,color:col,kind:'wall',status:w.source_status||'calculated_unverified',entity_id:w.id});
-  for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length];add([[...a,z0],[...b,z0],[...b,z1],[...a,z1]]);}
+  for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],c=r.wardrobe_right_contact_audit;if(w.id==='wall-living-right-near'&&c&&Math.abs(a[0]-c.x_mm)<.00001&&Math.abs(b[0]-c.x_mm)<.00001){for(const quad of wardrobeContactRemainder(c.x_mm,Math.min(a[1],b[1]),Math.max(a[1],b[1]),z0,z1,c,a[1]>b[1]))add(quad);}else add([[...a,z0],[...b,z0],[...b,z1],[...a,z1]]);}
   for(const z of [z0,z1])for(const pts of triangulateFace([p.map(q=>[...q,z])],[0,0,1]))add(pts);
  }
  return out;
@@ -3649,6 +3675,7 @@ function openDatabase(D,db){
  enforceSurveyedClearSpace(db);
  reconcileLivingCornerJunctions(db);
  reconcileWardrobeFarJunction(db);
+ reconcileWardrobeRightContact(db);
  syncDoorConstructionSections(db.records);
  fitDoorCasingsAndLeafSections(db.records);
  completeCommonBaseboards(db);
