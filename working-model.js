@@ -1855,6 +1855,33 @@ function completeCupboardJunction(db){
  a.side_wall_completion={source_status:'derived_existing_plan_and_ceiling_not_field_measured',front_plane_mm:front,outer_x_mm:x,inner_x_mm:inner,top_world_z_mm:zTop,face_ids:[outer.id,id]};
 }
 
+// Derive the missing cupboard corner cut from its existing physical wall faces.
+function reconcileLivingCornerJunctions(db){
+ const r=db.records,face=id=>r.architecture.find(q=>q.id===id),wall=id=>r.walls.find(q=>q.id===id),B=id=>bounds(face(id).triangles.flat());
+ const back=B('face-3437056'),side=B('face-3437072'),jamb=B('face-3438536'),room=B('face-3437215');
+ const a=wall('wall-section-1'),b=wall('wall-section-12'),left=back[0],x=side[0],X=jamb[0],y=back[1],Y=room[3],front=jamb[1];
+ assert(X>x&&Y>y&&y>front&&Math.abs(back[2]-x)<.01,'left cupboard physical returns');
+ const oldBack=b.rings.filter(q=>q.every(p=>p[0]>=left-.01&&p[0]<=x+.01&&p[1]>=y-.01&&p[1]<=Y+.01));
+ assert(oldBack.length>0,'left cupboard back wall section');
+ const rect=(x,y,X,Y)=>[[x,y],[X,y],[X,Y],[x,Y],[x,y]];
+ b.rings=b.rings.filter(q=>!oldBack.includes(q));b.rings.push(rect(left,y,x,Y));
+ a.rings=[rect(x,front,X,Y)];
+ a.source_refs=['face-3437072','face-3438536','face-3437215','face-3437056'];
+ a.source_status='calculated_from_existing_left_cupboard_and_door_returns';
+ const pier=wall('shared-exterior-3437783-pier-1'),ret=wall('wall-section-17'),end=B('face-3439408'),inner=B('face-3437175'),bal=B('face-3434656');
+ const x0=inner[0],x1=end[2],y0=inner[1],endY=end[1];
+ const far=r.uncertain_walls.find(q=>q.id==='wall-living-right-far'),farEnd=bounds(far.rings[0])[3];
+ const pEnd=bounds(pier.rings[0])[3],pX=bounds(pier.rings[0])[2];
+ assert(Math.abs(x0-pX)<.001&&Math.abs(x1-bal[0])<.001&&endY>farEnd&&pEnd>endY,'living-balcony facade junction');
+ ret.rings=[[[x0,y0],[x1,farEnd],[x1,endY],[x0,endY],[x0,y0]]];
+ ret.source_refs=['face-3439408','face-3437175','face-3434656',pier.id,far.id];ret.source_status='calculated_from_exact_existing_balcony_return_faces';
+ const id='living-north-facade-exposed-end',p=face('shared-exterior-3437783-outer'),z0=pier.vertical_range_mm[0],z1=pier.vertical_range_mm[1];
+ r.architecture=r.architecture.filter(q=>q.id!==id);
+ const A=[x0,endY,z0],B0=[x0,pEnd,z0],C=[x0,pEnd,z1],D=[x0,endY,z1];
+ r.architecture.push({id,kind:'wall',triangles:[[A,B0,C],[A,C,D]],color:p.color,source_refs:ret.source_refs,source_status:ret.source_status,field_verified:false});
+ for(const i of ['face-3437175','face-3439419'])face(i).render_suppressed_by=id;
+ r.living_corner_junction_audit={left_cupboard:{x_mm:[x,X],y_mm:[y,Y],restored_section_mm2:(X-x)*(Y-y),source_refs:a.source_refs},north:{shared_x_mm:x0,balcony_return_end_y_mm:endY,facade_end_y_mm:pEnd,source_refs:ret.source_refs},field_verified:false};
+}
 function reconcileLivingRightWallSection(db){
  const r=db.records,id='wall-living-right-near',w=r.uncertain_walls.find(q=>q.id===id),face=r.architecture.find(q=>q.id===id+'-door-reference'),e=r.elevations.find(q=>q.id===id),meta=db.meta.working.wall_sections.find(q=>q.id===id);
  if(!w||!face||!e)return;
@@ -3201,6 +3228,7 @@ function openDatabase(D,db){
  reconcileJunctionCuts(db);
  reconcileLivingRightWallSection(db);
  enforceSurveyedClearSpace(db);
+ reconcileLivingCornerJunctions(db);
  syncDoorConstructionSections(db.records);
  fitDoorCasingsAndLeafSections(db.records);
  completeCommonBaseboards(db);
