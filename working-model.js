@@ -2622,8 +2622,52 @@ function reconcileJunctionCuts(db){
  }
 }
 
+
+// Plan section of the installed frame. The structural aperture includes the
+// jambs, not just the clear opening. Casing is a separate section of the
+// actual 3D mesh, never an arbitrary enlargement of the jamb rectangle.
+function syncDoorConstructionSections(r){
+ const rect=(x,y,X,Y)=>[[x,y],[X,y],[X,Y],[x,Y]];
+ const boundsOf=p=>[Math.min(...p.map(v=>v[0])),Math.min(...p.map(v=>v[1])),Math.max(...p.map(v=>v[0])),Math.max(...p.map(v=>v[1]))];
+ const section=a=>{const p=a.triangles.flat();return rect(...boundsOf(p));};
+ const boxPart=p=>rect(p[0],p[1],p[0]+p[3],p[1]+p[4]);
+ const specs={
+  'bedroom-entry':'bedroom-entry-detail-','bathroom-door-63':'bath-door-shared-frame-',
+  'living-entry':'living-entry-shared-frame-','office-detail-door':'office-entry-shared-frame-',
+  'shower-entry':'shower-entry-shared-frame-','kitchen-entry':'kitchen-entry-shared-frame-'
+ };
+ for(const f of r.plan_features.filter(q=>q.kind==='door_opening_symbol')){
+  const prefix=specs[f.entity_id];
+  if(prefix){
+   const parts=['left','right'].map(side=>r.architecture.find(a=>a.id===prefix+'jamb-'+side+'-edges'));
+   assert(parts.every(Boolean),'Missing installed jamb '+f.entity_id);
+   f.jambs=parts.map(section);
+   f.rough_opening=rect(...boundsOf(f.jambs.flat()));
+   const trims=['room','hall'].flatMap(face=>['left','right'].map(side=>r.architecture.find(a=>a.id===prefix+'trim-'+face+'-'+side+'-edges')));
+   assert(trims.every(Boolean),'Missing installed casing '+f.entity_id);
+   f.casings=trims.map(a=>({entity_id:a.id,points:section(a)}));
+   f.frame_section_source_ids=parts.map(a=>a.id);
+   f.construction_section_status='derived_from_individual_3d_frame_and_casing';
+  }else if(f.entity_id==='entrance-main-door'){
+   const door=r.rooms.find(q=>q.id===3).measurement.upper_entrance_recess.entry_door;
+   const obj=r.photo_objects.find(q=>q.id===door.object_id),p=door.working_profile;
+   // The owner confirmed a recessed lining, not an extra rectangular box.
+   const trim=obj.parts.filter(q=>Math.abs(q[0]-p.trim_face_world_x_mm)<.01&&q[3]===p.trim_thickness_mm&&q[4]===p.trim_width_mm&&q[5]===p.external_height_mm);
+   const lining=obj.parts.filter(q=>q[4]===p.recess_profile.lining_thickness_mm&&q[5]>1000);
+   const stops=obj.parts.filter(q=>q[3]===p.recess_profile.rear_stop_depth_mm&&q[4]>40&&q[4]<80&&q[5]>1000);
+   assert(trim.length===2&&lining.length===2&&stops.length===2,'Entrance door section source parts');
+   f.jambs=stops.map(boxPart);
+   f.casings=trim.map(q=>({entity_id:obj.id,points:boxPart(q)}));
+   f.reveal_linings=lining.map(q=>({entity_id:obj.id,points:boxPart(q)}));
+   const [a,b]=door.reconciled_world_opening;
+   f.rough_opening=rect(Math.min(a[0],p.trim_face_world_x_mm),a[1],p.leaf_outer_face_world_x_mm,b[1]);
+   f.construction_section_status='derived_from_measured_entrance_profile_and_recess_lining';
+  }
+ }
+}
+
 function architecturalPlan(r){
- const records=[...r.walls,...r.uncertain_walls], openings=[...r.windows.map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.points]}))];
+ const records=[...r.walls,...r.uncertain_walls], openings=[...r.windows.map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.rough_opening||f.points]}))];
 
  const balcony=r.objects.find(q=>q.id===2&&q.name==='Balkon Kapısı'),sill=r.architecture.find(q=>q.id==='face-3439283'),balconyDoors=[];
  if(balcony&&sill){
@@ -2840,6 +2884,7 @@ function openDatabase(D,db){
  reconcileMeasuredWallCuts(db);
  reconcileNorthFacadeJunction(db);
  reconcileJunctionCuts(db);
+ syncDoorConstructionSections(db.records);
  completeCommonBaseboards(db);
  reconcileFinalRoomAreas(db);
  syncFinalElevationSchedules(db);

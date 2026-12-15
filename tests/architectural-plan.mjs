@@ -214,3 +214,25 @@ console.log('Living entrance front is coplanar in plan and 3D');
   assert.equal(JSON.stringify(again.working.face_measurements),first,'Elevation schedule must be idempotent');
  }
  console.log('Final elevation schedules and owner measurement mutation passed');
+
+
+ // A structural aperture includes the frame, while the casing must be
+ // projected separately from the real individual mesh on both wall faces.
+ for(const f of r.plan_features.filter(q=>q.kind==='door_opening_symbol')){
+  const opening=p.openings.find(q=>q.id===f.entity_id);
+  assert.deepEqual(opening.rings,[f.rough_opening]);
+  const span=(points,k)=>[Math.min(...points.map(v=>v[k])),Math.max(...points.map(v=>v[k]))];
+  const axis=Math.abs(f.points[1][0]-f.points[0][0])>Math.abs(f.points[1][1]-f.points[0][1])?0:1;
+  const outer=span(f.rough_opening,axis),clear=span(f.points,axis);
+  assert.ok(outer[0]<=clear[0]+.01&&outer[1]>=clear[1]-.01,'Cut excludes frame '+f.entity_id);
+  assert.ok(f.casings.length===(f.entity_id==='entrance-main-door'?2:4),'Missing actual casings '+f.entity_id);
+  for(const j of f.jambs)for(const k of [0,1]){
+   const range=span(j,k),cut=span(f.rough_opening,k);
+   assert.ok(range[0]>=cut[0]-.01&&range[1]<=cut[1]+.01,'Frame intersects uncut masonry '+f.entity_id);
+  }
+  if(f.frame_section_source_ids)for(const q of f.casings){
+   const mesh=r.architecture.find(a=>a.id===q.entity_id).triangles.flat();
+   for(const k of [0,1])assert.deepEqual(span(q.points,k),span(mesh,k),'Casing projection must equal actual mesh '+q.entity_id);
+  }
+ }
+ console.log('Structural aperture, frame and separate casing sections passed');
