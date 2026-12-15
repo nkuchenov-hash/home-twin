@@ -413,7 +413,7 @@ function syncEntryProjections(db){
  }
  for(const [id,axis,rev] of [[3435117,0,false],[3435161,0,true],[3435178,1,false],[3435854,1,true]]){
   const tris=get(id);if(!tris?.length)continue;const pts=tris.flat(),seg=r.segments.find(q=>q.id===id),face=r.faces.find(q=>q.id===id);
-  if(seg){const low=pts.reduce((a,b)=>b[axis]<a[axis]?b:a),high=pts.reduce((a,b)=>b[axis]>a[axis]?b:a);seg.a=low.slice(0,2);seg.b=high.slice(0,2);seg.length=Math.hypot(...seg.a.map((v,i)=>v-seg.b[i]));seg.source_status='derived_from_canonical_3d_face';}
+  if(seg){const floorPts=a.upper_recess_geometry?pts.filter(p=>Math.abs(p[2]-a.design_candidate.anchor.world_z_floor)<.01):pts;const segPts=floorPts.length?floorPts:pts;const low=segPts.reduce((a,b)=>b[axis]<a[axis]?b:a),high=segPts.reduce((a,b)=>b[axis]>a[axis]?b:a);seg.a=low.slice(0,2);seg.b=high.slice(0,2);seg.length=Math.hypot(...seg.a.map((v,i)=>v-seg.b[i]));seg.source_status='derived_from_canonical_3d_face';}
   if(face){face.loops=outline(tris,axis,rev).rings.map(q=>q.slice(0,-1));face.source_status='derived_from_canonical_3d_face';}
  }
  for(const [id,group,axis,offsetSign] of [['34',[3435117,3435868],0,-1],['75',[3435117,3435868],0,-1],['36',[3435161],0,-1],['37',[3435178],1,-1],['74',[3435854],1,1]]){
@@ -486,7 +486,7 @@ function completeCommonBaseboards(db){
  const h=p.working_height_mm,t=p.projection_mm,margin=r.interior_door_standard?.frame_profile?.visible_casing_width_mm??65;
  r.architecture=r.architecture.filter(a=>!a.id.startsWith('common-baseboard-')&&a.id!=='office-photo-finish-baseboard');
  const entry=r.architecture.find(a=>a.id==='entrance-photo-baseboards');
- if(entry){const old=Math.min(...entry.triangles.flat().map(q=>q[2]));entry.triangles=entry.triangles.map(tr=>tr.map(q=>[q[0],q[1],q[2]+z-old]));entry.color=p.color;entry.material_id=p.id;entry.working_height_mm=h;}
+ if(entry){const old=Math.min(...entry.triangles.flat().map(q=>q[2]));entry.triangles=entry.triangles.map(tr=>tr.map(q=>[q[0],q[1],q[2]+z-old]));entry.color=p.color;entry.material_id=p.id;}
  const masks=[];
  const push=(b,pad=margin)=>{if(b?.length===6&&b.every(Number.isFinite))masks.push([b[0]-pad,b[1]-pad,b[3]+pad,b[4]+pad]);};
  for(const a of r.rooms)for(const o of a.geometry?.openings||[])if(o.kind==='door')push(o.working_opening_bounds_mm??o.working_detail?.working_opening_bounds_mm);
@@ -509,15 +509,15 @@ function completeCommonBaseboards(db){
  if(entry?.runs?.length){
   const runs=[],triangles=[],quad=(a,b,c,d)=>triangles.push([a,b,c],[a,c,d]);
   for(const old of entry.runs){
-   const {a,b,normal:n}=old,L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<.1)continue;
+   const {a,b,normal:n}=old,entryT=old.projection_mm,entryH=entry.working_height_mm,L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<.1)continue;
    const u=[(b[0]-a[0])/L,(b[1]-a[1])/L];
    let ranges=[[0,L]];for(const m of masks){const q=interval(a,u,L,m);if(q)ranges=clip(ranges,...q);}
    for(const [lo,hi] of ranges){
     if(hi-lo<.1)continue;
-    const A=[a[0]+u[0]*lo,a[1]+u[1]*lo],B=[a[0]+u[0]*hi,a[1]+u[1]*hi],C=[B[0]+n[0]*t,B[1]+n[1]*t],D=[A[0]+n[0]*t,A[1]+n[1]*t];
-    const l=[A,B,C,D].map(q=>[...q,z]),k=[A,B,C,D].map(q=>[...q,z+h]);
+    const A=[a[0]+u[0]*lo,a[1]+u[1]*lo],B=[a[0]+u[0]*hi,a[1]+u[1]*hi],C=[B[0]+n[0]*entryT,B[1]+n[1]*entryT],D=[A[0]+n[0]*entryT,A[1]+n[1]*entryT];
+    const l=[A,B,C,D].map(q=>[...q,z]),k=[A,B,C,D].map(q=>[...q,z+entryH]);
     quad(l[3],l[2],k[2],k[3]);quad(k[0],k[1],k[2],k[3]);quad(l[0],l[3],k[3],k[0]);quad(l[2],l[1],k[1],k[2]);
-    runs.push({...old,a:A,b:B,length_mm:hi-lo,projection_mm:t});
+    runs.push({...old,a:A,b:B,length_mm:hi-lo,projection_mm:entryT});
    }
   }
   entry.runs=runs;entry.triangles=triangles;

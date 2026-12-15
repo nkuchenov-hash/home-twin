@@ -49,7 +49,7 @@ const c=win.HomeTwinWorking.entryConstraints(db),expected=c.width;
 report('entry-cut-position',f.working_transition_x_mm,c.cut,p.linear_tolerance_mm,'mm');
 report('entry-survey-cut-position',e.floor.transition.working_world_x_mm,c.cut,p.linear_tolerance_mm,'mm');
 for(const [id,width] of [['34',room.measurement.upper_entrance_recess.width_mm],['75',room.measurement.upper_entrance_recess.width_mm],...(room.measurement.upper_entrance_recess.recess_depth_right_mm===0?[]:[['37',room.measurement.upper_entrance_recess.recess_depth_right_mm]])])report('entry-elevation-'+id,r.elevations.find(q=>q.id===id).geometry.width,width,p.linear_tolerance_mm,'mm');
-for(const [id,width] of [[3435117,room.measurement.upper_entrance_recess.width_mm],...(room.measurement.upper_entrance_recess.recess_depth_right_mm===0?[]:[[3435178,room.measurement.upper_entrance_recess.recess_depth_right_mm]])])report('entry-plan-segment-'+id,r.segments.find(q=>q.id===id).length,width,p.linear_tolerance_mm,'mm');
+for(const [id,width] of [[3435117,room.measurement.upper_entrance_recess.width_mm],...(room.measurement.upper_entrance_recess.upper_recess_geometry||room.measurement.upper_entrance_recess.recess_depth_right_mm===0?[]:[[3435178,room.measurement.upper_entrance_recess.recess_depth_right_mm]])])report('entry-plan-segment-'+id,r.segments.find(q=>q.id===id).length,width,p.linear_tolerance_mm,'mm');
 report('entry-survey-wall-width',e.floor.entry_clear_width_mm,expected,p.linear_tolerance_mm,'mm');
 report('entry-finish-wall-width',f.transition_wall_width_mm,expected,p.linear_tolerance_mm,'mm');
 report('entry-room-wall-width',room.measurement.entrance_zone.entry_width_mm,expected,p.linear_tolerance_mm,'mm');
@@ -76,11 +76,18 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
  }
 
 const a=room.measurement.upper_entrance_recess;
-if(a.recess_depth_right_mm===0){
- const y=a.design_candidate.anchor.world_y_back,x=a.design_candidate.anchor.world_x_left-a.width_mm;
- const flat=r.architecture.filter(f=>['face-3435117','face-3435161'].includes(f.id)).flatMap(f=>f.triangles.flat());
- assert.ok(flat.length>0&&flat.every(p=>Math.abs(p[1]-y)<.01),'Adjacent entrance wall is not one plane');
- assert.ok(!r.architecture.some(f=>f.id==='face-3435178')&&!r.segments.some(f=>f.id===3435178)&&!r.elevations.some(f=>f.id==='37'),'Fictitious right return remains');
+if(a.upper_recess_geometry){
+ const s=a.upper_recess_geometry,y=s.lower_wall_world_y_mm,x=a.design_candidate.anchor.world_x_left-a.width_mm,z=s.bottom_world_z_mm,face=id=>r.architecture.find(q=>q.id===id);
+ const lower=[...face('face-3435117').triangles.flat(),...face('face-3435868').triangles.flat(),...face('face-3435161').triangles.flat()].filter(p=>p[2]<z-.01);
+ assert.ok(lower.length>0&&lower.every(p=>Math.abs(p[1]-y)<.01),'Lower entrance wall must be flat');
+ const ret=face('face-3435178').triangles.flat(),ys=ret.map(p=>p[1]);
+ report('upper-niche-right-depth',Math.max(...ys)-Math.min(...ys),a.recess_depth_right_mm,p.linear_tolerance_mm,'mm');
+ assert.ok(ret.every(p=>Math.abs(p[0]-x)<.01&&p[2]>=z-.01),'Right return extends below niche');
+ const ledge=face('entry-upper-recess-bottom-ledge').triangles.flat(),leftX=a.design_candidate.anchor.world_x_left;
+ const yl=ledge.filter(p=>Math.abs(p[0]-leftX)<.01).map(p=>p[1]);
+ report('upper-niche-left-depth',Math.max(...yl)-Math.min(...yl),a.recess_depth_left_mm,p.linear_tolerance_mm,'mm');
+ assert.ok(ledge.every(p=>Math.abs(p[2]-z)<.01),'Niche ledge not horizontal');
+ assert.ok(!r.segments.some(p=>p.id===3435178),'Upper recess incorrectly added to floor plan');
  assert.ok(floor.rings[0].filter(p=>Math.abs(p[0]-x)<.02).every(p=>Math.abs(p[1]-y)<.02),'Floor plan retains a step');
  report('entry-furniture-span',r.segments.find(q=>q.id===3435117).length,a.width_mm,p.linear_tolerance_mm,'mm');
 }else{report('entry-recess-width',a.design_candidate.anchor.world_x_left-Math.min(...floor.rings[0].filter(q=>Math.abs(q[1]-a.design_candidate.anchor.world_y_back)<.01).map(q=>q[0])),a.width_mm,p.linear_tolerance_mm,'mm');}
@@ -88,7 +95,7 @@ if(a.recess_depth_right_mm===0){
 const recessAnchor=a.design_candidate.anchor,edgeX=recessAnchor.world_x_left;
 const leftCorner=floor.rings[0].filter(pt=>Math.abs(pt[0]-edgeX)<.01).map(pt=>pt[1]).filter(y=>y>recessAnchor.world_y_back+.01);
 assert.ok(leftCorner.length,'Missing left reveal endpoint');
-report('entry-floor-left-reveal',Math.min(...leftCorner)-recessAnchor.world_y_back,a.recess_depth_left_mm,p.linear_tolerance_mm,'mm');
+if(!a.upper_recess_geometry)report('entry-floor-left-reveal',Math.min(...leftCorner)-recessAnchor.world_y_back,a.recess_depth_left_mm,p.linear_tolerance_mm,'mm');
 for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.conflicts||[]){issues.push({id:'room-audit-'+room.id+'-'+JSON.stringify(conflict),residual:Infinity,unit:'mm'})}
 // Mutating only the owner survey must rebuild the real geometry and projections.
 // Use a separate in-memory fixture; never change the owner's measurements here.
