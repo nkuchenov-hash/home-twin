@@ -1237,7 +1237,7 @@ function officeFurnitureProjections(db,room){
    o.plan_shape_status='photo_reference_round_components';
   }else{
    o.plan_rings=rectangleOutline(parts.map(([x,y,z,dx,dy])=>[x,y,x+dx,y+dy]));
-   o.plan_shape_status='photo_reference_bounding_components';
+   o.plan_shape_status=o.external_mesh?'source_mesh_component_bounds_projection':'photo_reference_bounding_components';
   }
   const by={near:[],far:[],left:[],right:[]};
   for(const [x,y,h,dx,dy,dz] of parts){
@@ -1436,7 +1436,7 @@ function applyRoomPhotoSurvey(db,room){
   const parts=o.parts.map(p=>[p[0]+anchor[0],p[1]+anchor[1],p[2]+anchor[2]+supportShift,...p.slice(3)]);
   const bounds=[Array.from({length:3},(_,j)=>Math.min(...parts.map(p=>p[j]))),Array.from({length:3},(_,j)=>Math.max(...parts.map(p=>p[j]+p[j+3])))];
   assert(parts.length&&parts.every(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0)),'фотокомпоненты');
-  return {...o,id:canonicalId(o.id),room:room.id,parts,preview_bounds:bounds,photos:o.photos||[],status:'photo_reference_reconstruction',geometry_status:o.owner_measurements_mm?'owner_measured_dimensions_visual_shape_unverified':'visual_estimate_not_measured',actual_dimensions_mm:Array.isArray(o.actual_dimensions_mm)?o.actual_dimensions_mm:null,actual_coordinates_mm:null};
+  return {...o,id:canonicalId(o.id),room:room.id,parts,preview_bounds:bounds,photos:o.photos||[],status:'photo_reference_reconstruction',geometry_status:o.external_mesh?'owner_supplied_product_mesh_position_unverified':o.owner_measurements_mm?'owner_measured_dimensions_visual_shape_unverified':'visual_estimate_not_measured',actual_dimensions_mm:Array.isArray(o.actual_dimensions_mm)?o.actual_dimensions_mm:null,actual_coordinates_mm:null};
  });
  r.photo_objects=[...r.photo_objects.filter(q=>Number(q.room)!==room.id||!ids.has(canonicalId(q.id))),...mapped];
  for(const o of r.objects){if(hidden.has(o.id)){o.source_status='superseded_photo';o.current_model=false;}}
