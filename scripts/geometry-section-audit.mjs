@@ -91,6 +91,32 @@ function audit(db,view){
   mesh:{segment_count:mesh.edges.length,source_count:meshById.size,coplanar_ids:mesh.coplanar,counts:mesh.counts,by_entity:[...meshById.values()].sort((a,b)=>b.unmatched_raw_length_mm-a.unmatched_raw_length_mm)},
   wall_mapping:perWall,plan_edges:planRows,other_cuts:[100,500,1500,2200,2450].filter(h=>h!==z).map(h=>{const m=meshSection(view.working.surfaces,h);return {z_mm:h,segment_count:m.edges.length,counts:m.counts,coplanar_ids:m.coplanar};})};
 }
+// Hard regression for the migrated subset, independent of the legacy-wide
+// shadow diagnostic. Slice actual active renderer triangles at several heights.
+function verifyResolvedBodies(db,view,engine){
+ const resolved=db.records.resolved_geometry;
+ assert.ok(resolved?.scope==='office_envelope_pilot','Missing migrated volume records');
+ assert.equal(resolved.solids.length,8);
+ assert.equal(new Set(resolved.solids.map(b=>b.id)).size,8);
+ const heights=[100,500,1000,1500,2200,2450],result=[];
+ for(const body of resolved.solids){
+  const facets=view.working.surfaces.filter(f=>f.entity_id===body.id);
+  assert.ok(facets.length,'Missing active mesh '+body.id);
+  const zs=[...new Set([...heights,(body.vertical_range_mm[0]+body.vertical_range_mm[1])/2])].filter(z=>body.vertical_range_mm.every(k=>Math.abs(k-z)>EPS));
+  for(const z of zs){
+   const rings=engine.verticalPrismSection(body,z),expected=ringEdges([{id:body.id,rings}]),actual=meshSection(facets,z).edges;
+   const a=expected.reduce((n,e)=>n+length(e)-coverage(e,actual,1e-5).matched_mm,0);
+   const b=actual.reduce((n,e)=>n+length(e)-coverage(e,expected,1e-5).matched_mm,0);
+   assert.ok(a<1e-5&&b<1e-5,'Independent section mismatch '+body.id+' at '+z+': '+a+'/'+b);
+   result.push({id:body.id,z_mm:z,expected_edges:expected.length,actual_edges:actual.length,unmatched_expected_mm:a,unmatched_mesh_mm:b});
+  }
+  const plan=view.working.architectural_plan,section=plan.wall_sections.find(w=>w.id===body.id),expected=engine.verticalPrismSection(body,plan.cut_height_mm);
+  assert.deepEqual(section?.rings||[],expected,'Plan must use resolved body '+body.id);
+  assert.ok(body.source_refs?.length&&body.field_verified===false,'Provenance missing or unverified source mislabelled');
+ }
+ return result;
+}
+
 function fixtures(){
  const eq=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,String(a)+' != '+b);
  const e={a:[0,0],b:[10,0]};
@@ -117,6 +143,14 @@ const win={},db=JSON.parse(read('apartment-db.json')),view={};
 new Function('window',read('working-model.js'))(win);
 win.HomeTwinWorking.openDatabase(view,db);
 const report=audit(db,view);
+report.resolved_body_checks=verifyResolvedBodies(db,view,win.HomeTwinWorking);
+// Mutate an existing source measurement, not a duplicate plan or mesh record.
+const changed=JSON.parse(read('apartment-db.json')),changedView={};
+changed.records.rooms.find(q=>q.id===4).measurement.exterior_wall_defaults.external_reveal_mm+=10;
+win.HomeTwinWorking.openDatabase(changedView,changed);
+report.resolved_body_mutation_checks=verifyResolvedBodies(changed,changedView,win.HomeTwinWorking);
+const first=db.records.resolved_geometry.solids.find(q=>q.id==='office-envelope-left-pier-0'),second=changed.records.resolved_geometry.solids.find(q=>q.id===first.id);
+assert.ok(Math.abs(Math.min(...first.footprint.map(p=>p[0]))-Math.min(...second.footprint.map(p=>p[0]))-10)<.01,'Source reveal did not update common solid');
 assert.equal(report.rooms.length,db.records.rooms.length);
 assert.ok(report.plan.plan_length_mm>0&&report.plan.matched_mm>0&&report.mesh.source_count>0);
 console.log(JSON.stringify(report,null,2));
