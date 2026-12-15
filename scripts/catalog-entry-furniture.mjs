@@ -53,6 +53,6 @@ f.procurement={catalog,cut_parts:[...lowerCuts,...upperCuts],budget_rub:10000,sc
 for(const alt of f.shoe_variants)if(alt!==v)alt.status='archived alternative, not catalog-converted';
 shoe.parts=v.parts.map(world);shoe.name='Проект обувницы: три покупных фасада 494×467, корпус под раскрой';shoe.source_refs=[...new Set([...shoe.source_refs,...Object.values(catalog).map(q=>q.url).filter(Boolean)])];
 f.verification.facades='catalog outer dimensions, inner slats approximate; hinges and sweep pending';f.verification.trays='catalog envelope only; exact seller SKU and grid unresolved';f.verification.seat_load='28 mm pine seat on four supports, load not verified';f.verification.cutting_ready=false;f.status='catalog_based_preview';
-db.revision='2026-12-15-entry-catalog-furniture';
+f.verification.door_swing='Owner confirmed outward right from inside; exact hinge position/angle and interaction with shoe fronts remain to be checked against reconstructed opening';f.procurement.unresolved.push('exact entrance trim placement and hinge sweep');db.revision='2026-12-15-entry-catalog-furniture-reconciled';
 fs.writeFileSync('apartment-db.json',JSON.stringify(db)+'\n');
 console.log(JSON.stringify({revision:db.revision,facades:doors.length,cut_parts:f.procurement.cut_parts.length,clearance:v.catalog_fit}));
