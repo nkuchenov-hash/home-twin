@@ -8,7 +8,8 @@ const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-a
 const page=await browser.newPage({viewport:{width:1000,height:800},deviceScaleFactor:1});
 const livePage=await browser.newPage({viewport:{width:1000,height:800},deviceScaleFactor:1});
 const errors=[],diagnostics=[];for(const p of [page,livePage]){p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(['error','warning'].includes(m.type()))diagnostics.push(m.text().slice(0,500))});p.on('requestfailed',q=>diagnostics.push(q.url().split('?')[0]+' '+q.failure()?.errorText));}
-const password=process.env.HOME_TWIN_PASSWORD;
+const canonicalOnly=process.env.HOME_TWIN_CANONICAL_ONLY==='1';
+const password=canonicalOnly?null:process.env.HOME_TWIN_PASSWORD;
 const live='https://nkuchenov-hash.github.io/home-twin/';
 try {
  await livePage.goto(live+'?inspection='+Date.now(),{waitUntil:'domcontentloaded'});
@@ -82,6 +83,6 @@ try {
  console.log('BATH_DOOR_CANONICAL_CAMERA '+JSON.stringify(doorState));
 
  for(const id of ['bathroom-door-63','living-entry','office-detail-door','bedroom-entry'])for(const open of [false,true]){const state=await page.evaluate(({id,open})=>window.inspectDoorPose(id,open),{id,open});assert.equal(state.glError,0);assert.ok(state.batches>0,'Missing moving surfaces '+id);assert.ok(state.changed_pixel_fraction>=.025,'Door not visible '+id);await page.locator('canvas').screenshot({path:`inspection-output/${id}-${open?'open':'closed'}.png`});console.log('DOOR '+JSON.stringify(state));if(liveFrame&&!liveFailure){const liveDoor=await liveFrame.evaluate(({id,open,pose})=>{window.homeTwinInspection.camera(pose);return window.homeTwinInspection.door(id,open)},{id,open,pose:state.camera});assert.equal(liveDoor.glError,0);assert.ok(liveDoor.batches>0);await liveFrame.locator('canvas.ht3-canvas').screenshot({path:`inspection-output/live-${id}-${open?'open':'closed'}.png`});}}
- assert.deepEqual(errors,[]);assert.equal(liveFailure,null,'Published viewer verification failed: '+JSON.stringify({liveFailure,diagnostics}));
+ assert.deepEqual(errors,[]);if(!canonicalOnly)assert.equal(liveFailure,null,'Published viewer verification failed: '+JSON.stringify({liveFailure,diagnostics}));else console.log('CANONICAL_ONLY: published viewer not checked; separate live-release-gate tests checkout');
  console.log('PASS production camera + actual canonical geometry pixel proportions');
 }finally{await browser.close()}

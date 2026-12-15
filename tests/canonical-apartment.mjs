@@ -413,6 +413,8 @@ for(const finish of r.wall_finishes){
  const front=r.architecture.find(q=>q.id==='bathroom-photo-finish-'+finish.side+'-tile');
  const grout=r.architecture.find(q=>q.id==='bathroom-photo-finish-'+finish.side+'-grout');
  assert.ok(front.tile_modules?.length>0,'Missing canonical module ranges');
+ assert.equal(front.triangle_colors.length,front.triangles.length,'Ceramic facet colors must follow the actual geometry');
+ assert.ok(new Set(front.triangle_colors.map(c=>c.join(','))).size>=3,'Rounded ceramic shading missing');
  assert.equal(front.tile_modules.reduce((n,m)=>n+m.triangle_count,0),front.triangles.length,'Untracked or overlapping ceramic facet ranges');
  assert.ok(grout.triangles.length>0&&front.triangles.length>0,'Missing canonical tile layers');
  // Tile and grout must partition the wall, not overlap in projection.

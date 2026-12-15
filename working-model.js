@@ -681,7 +681,7 @@ function completeBathroomDetails(db){
   assert(profile?.profile_field_verified===false&&profile?.measured_grout_mm===joint&&profile?.measured_tile_dimensions_mm?.[0]===tw&&profile?.measured_tile_dimensions_mm?.[1]===th,'canonical tile profile or measured module mismatch');
   // One continuous ceramic surface per tile: inset raised face and four
   // bevel facets, with no overlapping second grid or additional outline mesh.
-  const grout=[],tiles=[],tileModules=[];
+  const grout=[],tiles=[],tileModules=[],triangleColors=[];
   const groutOffset=profile.grout_surface_offset_working_mm,edgeOffset=groutOffset+profile.edge_raise_from_grout_working_mm,faceOffset=groutOffset+profile.face_raise_from_grout_working_mm;
   const bevel=profile.bevel_inset_working_mm;
   assert(bevel>0&&bevel<Math.min(tw,th)/4&&edgeOffset<faceOffset,'Invalid ceramic relief');
@@ -701,19 +701,19 @@ function completeBathroomDetails(db){
     if(da>=-1e-9)out.push(A);if((da>0&&db<0)||(da<0&&db>0)){const f=da/(da-db);out.push(A.map((v,j)=>v+f*(B[j]-v)));}}
    return out;
   }
-  function emitFacet(poly){
+  function emitFacet(poly,shade=1){
    for(const [l,r,bot,top] of wallRects){
     let clipped=poly;for(const [axis,bound,sign] of [[0,l,1],[0,r,-1],[1,bot,1],[1,top,-1]]){clipped=clipFacet(clipped,axis,bound,sign);if(clipped.length<3)break;}
     if(clipped.length<3)continue;
     const world=clipped.map(([u,h,depth])=>[a[0]+tx*u+nx*depth,a[1]+ty*u+ny*depth,z0+h]);
-    for(let i=1;i+1<clipped.length;i++){const A=clipped[0],B=clipped[i],C=clipped[i+1];if(Math.abs((B[0]-A[0])*(C[1]-A[1])-(B[1]-A[1])*(C[0]-A[0]))>1e-6)tiles.push([world[0],world[i+1],world[i]]);}
+    for(let i=1;i+1<clipped.length;i++){const A=clipped[0],B=clipped[i],C=clipped[i+1];if(Math.abs((B[0]-A[0])*(C[1]-A[1])-(B[1]-A[1])*(C[0]-A[0]))>1e-6){tiles.push([world[0],world[i+1],world[i]]);triangleColors.push(finish.tile_rgba.map((v,j)=>j===3?v:Math.min(255,Math.round(v*shade))));}}
    }
   }
   for(let u=firstU;u<len;u+=gridPitch)for(let h=0;h<H;h+=verticalPitch){
    const u0=u+joint/2,u1=u0+tw,h0=h+joint/2,h1=h0+th;
-   const outside=[[u0,h0,edgeOffset],[u1,h0,edgeOffset],[u1,h1,edgeOffset],[u0,h1,edgeOffset]],inside=[[u0+bevel,h0+bevel,faceOffset],[u1-bevel,h0+bevel,faceOffset],[u1-bevel,h1-bevel,faceOffset],[u0+bevel,h1-bevel,faceOffset]];
-   const start=tiles.length;emitFacet(inside);
-   for(let i=0;i<4;i++){const j=(i+1)%4;emitFacet([outside[i],outside[j],inside[j],inside[i]]);}
+   const rings=profile.relief_bands_working.map(b=>{const s=bevel*b.inset_fraction,depth=edgeOffset+(faceOffset-edgeOffset)*b.raise_fraction;return [[u0+s,h0+s,depth],[u1-s,h0+s,depth],[u1-s,h1-s,depth],[u0+s,h1-s,depth]]});
+   const start=tiles.length;emitFacet(rings[rings.length-1]);
+   for(let k=0;k<rings.length-1;k++)for(let i=0;i<4;i++){const j=(i+1)%4;emitFacet([rings[k][i],rings[k][j],rings[k+1][j],rings[k+1][i]],profile.relief_bands_working[k].face_shade[i]);}
    if(tiles.length>start)tileModules.push({u_mm:u0,h_mm:h0,width_mm:tw,height_mm:th,first_triangle:start,triangle_count:tiles.length-start});
    emit(grout,u,u0,h,h+verticalPitch);
    emit(grout,u1,u+gridPitch,h,h+verticalPitch);
@@ -725,7 +725,7 @@ function completeBathroomDetails(db){
   r.architecture.push({id:'bathroom-photo-finish-'+finish.side+'-grout',...shared,
    color:finish.grout_rgba,triangles:grout});
   r.architecture.push({id:'bathroom-photo-finish-'+finish.side+'-tile',...shared,
-   color:finish.tile_rgba,triangles:tiles,tile_modules:tileModules});
+   color:finish.tile_rgba,triangles:tiles,triangle_colors:triangleColors,tile_modules:tileModules});
   // Avoid a second mesh perimeter: it does not exist on the owner's tile layout.
  }
 
@@ -1721,7 +1721,7 @@ function openDatabase(D,db){
  D.user_confirmations={...m.user,rooms:r.rooms.map(({geometry,measurement,working,...x})=>x),known_objects:r.engineering_observations};
  D.engineering={...m.engineering,walls:r.walls.map(w=>w.rings),inferred_walls:r.uncertain_walls,wallgroups:Object.fromEntries(r.elevations.map(e=>[e.id,e.geometry])),windows:r.windows,floors:r.floors,objects:r.objects,room_geometry};
  D.photo_layer={...m.photo,objects:r.photo_objects};D.room_measurements=room_measurements;
- D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map(pts=>({pts,color:a.color,kind:a.kind,status:a.source_status,entity_id:a.id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
+ D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
  D.working.surfaces=uniqueRenderTriangles(D.working.surfaces);
  D.source_records=m.source_records;D.canonical=db;D.root_faces_2018=[];
  const translations=new Map(r.objects.map(o=>[o.id,o.asset_translation_mm||[0,0,0]]));
