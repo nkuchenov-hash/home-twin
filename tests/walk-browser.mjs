@@ -34,6 +34,14 @@ try {
   expected[3]=expected[3]*.5+.5;
   if(gl.getError()||expected.some((v,i)=>Math.abs(pixel[i]-Math.round(v*255))>1))throw Error('Sofa texture changed photo samples or wrap interpolation');
   gl.deleteProgram(swatch);
+  const pvc=gl.createProgram(),pvcSource=HomeOffice.pvcMaterialSource();
+  gl.attachShader(pvc,shader(gl.VERTEX_SHADER,'#version 300 es\nvoid main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.-1.,0.,1.);}'));
+  gl.attachShader(pvc,shader(gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;'+pvcSource+'out vec4 result;void main(){vec3 p=vec3(gl_FragCoord.xy*.09,0.);vec3 n=gl_FragCoord.x<320.?vec3(0.,0.,1.):vec3(0.,1.,0.);result=vec4(htPvcFinish(vec3(.86),p,n,vec3(0.,0.,1.)),1.);}'));
+  gl.linkProgram(pvc);if(!gl.getProgramParameter(pvc,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(pvc));
+  gl.useProgram(pvc);gl.viewport(0,0,640,480);gl.drawArrays(gl.TRIANGLES,0,3);
+  const pvcPixels=new Uint8Array(64*64*4),edge=new Uint8Array(4);gl.readPixels(20,20,64,64,gl.RGBA,gl.UNSIGNED_BYTE,pvcPixels);gl.readPixels(400,50,1,1,gl.RGBA,gl.UNSIGNED_BYTE,edge);
+  const vals=Array.from(pvcPixels.filter((_,i)=>i%4===0));if(new Set(vals).size<3||Math.max(...vals)-Math.min(...vals)>18||Math.abs(vals[0]-edge[0])<8||gl.getError())throw Error('PVC grain or satin response missing / excessive');
+  gl.deleteProgram(pvc);
   const p=gl.createProgram();
   gl.attachShader(p,shader(gl.VERTEX_SHADER,'#version 300 es\nin vec3 aPosition;in vec4 aColor;in vec3 aNormal;out vec4 col;void main(){gl_Position=vec4((aPosition+aNormal*.001)/4000.0,1.0);col=aColor;}'));
   gl.attachShader(p,shader(gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;in vec4 col;out vec4 result;void main(){result=col;}'));
