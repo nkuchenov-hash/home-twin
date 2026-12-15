@@ -164,7 +164,7 @@ window.HomeOffice={
   html=html.replace(/\bgl\.bufferData\s*\(/g,'((window.HomeTwinWalk?.captureUpload)||((g,...a)=>g.bufferData(...a)))(gl,');
   // Capture the actual position and color descriptors from the original renderer.
   html=html.replace(/\bgl\.vertexAttribPointer\s*\(/g,'((window.HomeTwinWalk?.pointer)||((g,...a)=>g.vertexAttribPointer(...a)))(gl,');
-  // Keep reconstructed door materials and complete geometry in the legacy overview.
+  // Keep reconstructed door materials in the legacy overview.
   // Override only the uniforms of the canonical door draw, then restore them.
   // First-person renderer is an external script and does not go through this patch.
   const overviewDrawSource = `<script>
@@ -176,8 +176,7 @@ window.htOverviewDraw=function(gl,b,...args){
  function set(name,value){const loc=gl.getUniformLocation(program,name);if(loc===null)return;const old=gl.getUniform(program,loc);changes.push([loc,old]);gl.uniform1i(loc,value);}
  const clay=gl.getUniformLocation(program,'clay');
  try{
-  // Door batches are independent of the architectural root: don't cut their lintels or leaf.
-  set('root',0);
+  // Preserve the overview's existing architectural cut for doors and frames.
   // Photo swatches belong to the legacy archive, not the measured/photo-sampled RGBA mesh.
   set('photoMaterials',0);
   if(clay===null||!gl.getUniform(program,clay))set('actual',1);
