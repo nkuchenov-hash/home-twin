@@ -16,10 +16,13 @@ jobs:
       - name: Validate single database, room contours, bathroom and 3D geometry
         run: node tests/canonical-apartment.mjs
       - name: Validate bathroom owner measurement dependencies
+        if: ${{ !cancelled() }}
         run: node tests/bathroom-measured-assembly.mjs
       - name: Validate common exterior wall and window construction
+        if: ${{ !cancelled() }}
         run: node tests/shared-exterior-walls.mjs
       - name: Reject every canonical database contradiction (strict)
+        if: ${{ !cancelled() }}
         run: node tests/database-consistency.mjs --strict
       - name: Validate first-person navigation across the apartment
         if: ${{ always() }}

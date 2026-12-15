@@ -1271,7 +1271,11 @@ function completeOfficeExterior(db,room){
  const r=db.records,w=room.working,g=room.measurement,t=g?.exterior_wall_defaults;
  if(!t||!w?.end||!w?.side||!w.anchor)return;
  const [x0,near,z]=w.anchor,far=near+w.length_mm,H=w.height_mm,B=w.far_width_mm,N=w.end,S=w.side;
- const depth=t.frame_depth_mm,out=t.external_reveal_mm,outerX=S.frame_x-depth-out,outerY=N.frame_y+depth+out;
+ const depth=t.frame_depth_mm,out=t.external_reveal_mm,commonT=g.side_window.reveal_mm+depth+out,outerX=x0-commonT,outerY=far+commonT;
+ const endOut=outerY-N.frame_y-depth;assert(endOut>0,'common exterior thickness preserves measured end reveal');
+ const updateSection=(section,reveal,external)=>({...section,internal_reveal_mm:reveal,frame_depth_mm:depth,external_reveal_mm:external,wall_thickness_mm:commonT,wall_thickness_status:'derived_equal_wall_working_not_field_measured',external_parameters_status:external===out?t.source_status:'calculated_to_preserve_measured_internal_reveal'});
+ g.end_window.section=updateSection(g.end_window.section,g.end_window.inner_wall_to_frame_mm,endOut);
+ g.side_window.section=updateSection(g.side_window.section,g.side_window.reveal_mm,out);
  const prefix='office-envelope-',status='calculated_unverified',color=[229,230,224,255],solid=[],walls=[];
  const sections=[
  {id:'left',axis:1,inside:x0,frame:S.frame_x,outer:outerX,start:near,end:far,niche:S.opening,opening:S.frame,low:S.frame_bottom_z,high:S.head_z},
@@ -1293,9 +1297,9 @@ function completeOfficeExterior(db,room){
   for(let i=0;i<piers.length;i++){const p=piers[i];walls.push({id:prefix+s.id+'-pier-'+i,rings:[[...p,p[0]]],source_status:status,field_verified:false,room_ids:[room.id],vertical_range_mm:[z,z+H]});prism(s.id+'-pier-'+i,p,z,z+H);}
   prism(s.id+'-below',opening,z,s.low);prism(s.id+'-above',opening,s.high,z+H);
   const win=r.windows.find(q=>q.frame_line&&q.frame_line.every(p=>Math.abs(p[1-s.axis]-s.frame)<.02)&&Math.abs(Math.min(...q.frame_line.map(p=>p[s.axis]))-c)<.02);
-  if(win){win.rings=[[...opening,opening[0]]];win.exterior_geometry_status=status;win.wall_normal_thickness_mm=Math.abs(s.outer-s.inside);}
+  if(win){win.rings=[[...opening,opening[0]]];win.exterior_geometry_status=status;win.wall_normal_thickness_mm=Math.abs(s.outer-s.inside);win.section=updateSection(win.section,Math.abs(s.frame-s.inside),s.id==='far'?endOut:out);}
  }
- const boxes=[[outerX-1,near,x0,far,z-1,z+H+1],[outerX-1,far,x0+B,outerY+1,z-1,z+H+1]];
+ const boxes=[[outerX-1,near,x0,far,z-1,z+H+1],[outerX-1,far,x0+B,Math.max(outerY,N.frame_y+depth+out)+1,z-1,z+H+1]];
  // Split source triangles along the exact two local wall strips.
  r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix)).map(a=>{
   if(!['architecture','wall','reveal'].includes(a.kind)||!a.triangles.length)return a;
@@ -1322,7 +1326,7 @@ function completeOfficeExterior(db,room){
  for(const e of r.elevations.filter(q=>q.geometry?.room_id===room.id)){
   const s=sections.find(v=>v.id===e.geometry.side);if(!s)continue;
   const labels=['Наружный откос','Расчётная толщина стены'];
-  e.measurements=[...e.measurements.filter(v=>!labels.includes(v[0])),[labels[0],out,'типовой приблизительный обмер'],[labels[1],Math.abs(s.outer-s.inside),'расчёт, не уточнено']];
+  e.measurements=[...e.measurements.filter(v=>!labels.includes(v[0])),[labels[0],s.id==='far'?endOut:out,s.id==='far'?'расчёт по единой толщине стены':'типовой приблизительный обмер'],[labels[1],Math.abs(s.outer-s.inside),'расчёт, не уточнено']];
  }
 }
 
@@ -2213,7 +2217,10 @@ function completeDoorwayFloorTransitions(db){
 // Shared exterior construction derived from the office reference assembly.
 function syncSharedExteriorWalls(db){
  const r=db.records,t=r.exterior_wall_template;if(!t)return;
- const defaultD=t.default_internal_reveal_mm,F=t.frame_depth_mm,E=t.external_reveal_mm,defaultT=defaultD+F+E,pre='shared-exterior-',status='owner_requested_office_reference_working_geometry';
+ const reference=r.rooms.find(q=>q.id===t.reference_room_id)?.working?.exterior;
+ const F=t.frame_depth_mm,E=t.external_reveal_mm,defaultT=reference?.left_thickness_mm??(t.default_internal_reveal_mm+F+E),defaultD=defaultT-F-E;
+ t.common_wall_thickness_mm=defaultT;t.default_internal_reveal_mm=defaultD;t.thickness_status='derived_from_office_side_section_not_field_measured';
+ const pre='shared-exterior-',status='owner_requested_office_reference_working_geometry';
  assert([defaultD,F,E,defaultT].every(v=>Number.isFinite(v)&&v>0),'common exterior section');
  r.architecture=r.architecture.filter(a=>!a.id.startsWith(pre));r.walls=r.walls.filter(a=>!a.id.startsWith(pre));
  const run=t.facade_runs?.find(q=>q.id==='west-bedroom-bath-office');

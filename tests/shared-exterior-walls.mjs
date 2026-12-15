@@ -29,6 +29,17 @@ for(const s of t.windows){const w=r.windows.find(w=>w.id===s.id),q=w.working_sec
 }
 assert.deepEqual(r.windows.filter(w=>[3439242,3439253].includes(w.id)),baseline.records.windows.filter(w=>[3439242,3439253].includes(w.id)));
 assert.deepEqual(r.floors.map(f=>[f.id,f.rings]),baseline.records.floors.map(f=>[f.id,f.rings]));
+// All six external window sections share the same structural thickness.
+const office=r.rooms.find(q=>q.id===4),T=office.working.exterior.left_thickness_mm;
+near(office.working.exterior.end_thickness_mm,T);
+near(t.common_wall_thickness_mm,T);
+for(const id of [...t.reference_window_ids,...t.windows.map(q=>q.id)]){
+ const w=r.windows.find(q=>q.id===id);
+ near(w.wall_normal_thickness_mm??w.depth,T);
+ near(w.section.internal_reveal_mm+w.section.frame_depth_mm+w.section.external_reveal_mm,T);
+}
+near(office.measurement.end_window.section.internal_reveal_mm,office.measurement.end_window.inner_wall_to_frame_mm);
+near(office.measurement.side_window.section.internal_reveal_mm,office.measurement.side_window.reveal_mm);
 const sill=r.photo_objects.find(o=>o.id===1022);assert.equal(sill.window_sill.actual_dimensions_mm,null);near(sill.parts[0][3]+.1,t.default_sill_projection_mm);
 assert.deepEqual(r.bathroom_geometry_audit.collision_candidates,[]);assert.deepEqual(r.bathroom_geometry_audit.outside_footprint_candidates,[]);
 const facade=r.rooms.find(a=>a.id===4).working.exterior.outer_left_x_mm;
