@@ -584,6 +584,42 @@ function ensureCanonicalRoomFloors(db){
 
 // Owner-measured tiled shaft at the window/toilet corner. The two measured
 // finished faces cut the clear floor/ceiling; hidden construction is unknown.
+// Owner-measured bathroom assembly: regenerate related geometry from one survey.
+function syncBathroomMeasuredAssembly(db,X,Y,rear,z0){
+ const r=db.records,s=r.bathroom_shaft_survey,m=s.countertop_measurement_mm,h=s.hatch_dimensions_mm,p=s.hatch_position_mm,rel=s.hatch_countertop_relation,box=s.lower_box_dimensions_mm,hr=s.hatch_recess_geometry;
+ if(!m||!h||!p||!rel||!box||!hr)return;
+ const [v,e,t,n,k]=[1015,1020,1018,1031,1032].map(id=>r.photo_objects.find(o=>o.id===id));if(!v||!e||!t||!n||!k)return;
+ const top=z0+m.top_above_finished_floor,bottom=top-m.thickness,ht=top+rel.exact_offset_mm,hb=ht-h.height;
+ assert([top,bottom,ht,hb,h.width,box.width,box.depth,box.height].every(Number.isFinite)&&m.thickness>0&&h.width>0&&h.height>0&&box.width>0&&box.depth>0&&box.height>0&&hb<bottom&&ht>top,'bathroom measured assembly');
+ const oldTop=v.parts[1][2]+v.parts[1][5],oldBottom=v.parts[1][2],dt=top-oldTop,dbot=bottom-oldBottom;
+ assert(v.parts.length===15&&v.parts.slice(1,5).every(q=>Math.abs(q[2]-oldBottom)<.01&&Math.abs(q[2]+q[5]-oldTop)<.01),'bathroom countertop part layout');
+ v.parts=v.parts.map((q,i)=>{const a=q.slice();if(i>=1&&i<=4){a[2]=bottom;a[5]=m.thickness;}else a[2]+=i===0||(i>=6&&i<=9)?dbot:dt;return a;});
+ const old=e.parts[0],left=X+2,join=Math.min(...v.parts.slice(1,5).map(q=>q[0])),front=v.parts[1][1],back=rear-2;
+ assert(join>left&&back>front,'bathroom countertop horizontal chain');
+ e.parts=[[left,front,bottom,join-left,back-front,m.thickness,...old.slice(6)]];
+ m.bottom_above_finished_floor=m.top_above_finished_floor-m.thickness;
+ for(const o of [v,e])o.owner_measurement={...o.owner_measurement,countertop_top_above_floor_mm:m.top_above_finished_floor,countertop_thickness_mm:m.thickness};
+ e.actual_dimensions_mm=[null,null,m.thickness];
+ const offset=p.horizontal_photo_estimate?.actual_offset_mm??p.horizontal_photo_estimate?.working_offset_mm??p.offset_from_outer_corner_mm,hy=Y+offset;
+ assert(offset>0&&hy+h.width<rear&&hr.working_depth_mm>0,'bathroom hatch horizontal chain');
+ const oldK=k.parts[0],oldW=oldK[4],oldH=oldK[5],oldX=oldK[0],oldY=oldK[1],oldZ=oldK[2],newX=X-hr.working_depth_mm+.1;
+ k.parts=k.parts.map(q=>[newX+(q[0]-oldX),hy+(q[1]-oldY)*h.width/oldW,hb+(q[2]-oldZ)*h.height/oldH,q[3],q[4]*h.width/oldW,q[5]*h.height/oldH,...q.slice(6)]);
+ k.actual_dimensions_mm=[null,h.width,h.height];k.owner_measurement={...k.owner_measurement,width_height_pair_mm:[h.width,h.height],countertop_offset_mm:rel.exact_offset_mm,bottom_above_floor_mm:hb-z0,top_above_floor_mm:ht-z0};
+ Object.assign(p,{bottom_world_z_mm:hb,top_world_z_mm:ht,bottom_above_floor_mm:hb-z0,top_above_floor_mm:ht-z0,horizontal_start_world_y_mm:hy,offset_from_outer_corner_mm:offset,offset_from_inner_corner_mm:rear-hy-h.width});
+ Object.assign(rel,{height_below_countertop_top_mm:top-hb,height_below_countertop_bottom_mm:bottom-hb});
+ Object.assign(hr,{face_opening_width_mm:h.width,face_opening_height_mm:h.height});
+ // The cutout follows the estimated toilet base; its physical shape is unverified.
+ const c=s.lower_box_geometry?.clearance_mm??2,base=t.parts[0],bx=X+c,by=rear-c-box.depth,br=rear-c,bx1=bx+box.width;
+ const nl=Math.max(bx,base[0]-c),nr=Math.min(bx1,base[0]+base[3]+c),nb=Math.min(br,Math.max(by,base[1]+base[4]+c));
+ assert(nl>bx&&nr<bx1&&nr>nl&&nb>by&&nb<br,'bathroom estimated toilet notch needs review');
+ const color=n.parts[0][6];n.parts=[[bx,nb,z0,box.width,br-nb,box.height,color],[bx,by,z0,nl-bx,nb-by,box.height,color],[nr,by,z0,bx1-nr,nb-by,box.height,color]];
+ n.actual_dimensions_mm=[box.width,box.depth,box.height];n.owner_measurement={...n.owner_measurement,...box};
+ if(s.lower_box_geometry)s.lower_box_geometry.outer_dimensions_mm=[box.width,box.depth,box.height];
+ for(const o of [v,e,n,k]){
+  o.preview_bounds=[Array.from({length:3},(_,i)=>Math.min(...o.parts.map(q=>q[i]))),Array.from({length:3},(_,i)=>Math.max(...o.parts.map(q=>q[i]+q[i+3])))];
+  o.plan_rings=rectangleOutline(o.parts.map(([x,y,z,w,d])=>[x,y,x+w,y+d]));
+ }
+}
 function applyBathroomShaftSurvey(db){
  const r=db.records,s=r.bathroom_shaft_survey,room=r.rooms.find(q=>q.id===2),f=r.floors.find(q=>q.id===room?.geometry?.floor_id);
  if(!s||!f||s.archive_floor_ring?.length!==10)return false;
@@ -595,6 +631,7 @@ function applyBathroomShaftSurvey(db){
  const z0=room.geometry.ceiling.world_z_mm-room.geometry.ceiling.height_mm,z1=room.geometry.ceiling.world_z_mm;
  const sr=[[x,Y],[X,Y],[X,y],[x,y],[x,Y]],id=s.id;
  r.walls=r.walls.filter(w=>w.id!==id);r.walls.push({id,rings:[sr],room_ids:[2],source_status:'owner_measured_finished_enclosure_archived_anchor',field_verified:false,dimensions_mm:{depth:s.depth_mm,width_range:s.width_range_mm,working_width:s.working_width_mm},vertical_range_mm:[z0,z1],source_refs:[s.photo_reference],material:s.material,hidden_construction_status:'unknown'});
+ syncBathroomMeasuredAssembly(db,X,Y,y,z0);
  const triangles=[],hp=s.hatch_position_mm,hm=s.hatch_dimensions_mm,hr=s.hatch_recess_geometry;
  const quad=(A,B,C,D)=>[[A,B,C],[A,C,D]],plane=(x,a,b,c,d)=>quad([x,b,c],[x,a,c],[x,a,d],[x,b,d]);
  const ya=hp?.horizontal_start_world_y_mm,yb=ya+hm?.width,za=z0+hp?.bottom_above_floor_mm,zb=z0+hp?.top_above_floor_mm;
