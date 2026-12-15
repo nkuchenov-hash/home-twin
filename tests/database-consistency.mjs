@@ -26,5 +26,8 @@ report('entry-recess-width',a.design_candidate.anchor.world_x_left-Math.min(...f
 for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.conflicts||[]){issues.push({id:'room-audit-'+room.id+'-'+JSON.stringify(conflict),residual:Infinity,unit:'mm'})}
 const known=new Map(p.known_conflicts.map(q=>[q.id,q]));for(const q of issues){console.log('OPEN',JSON.stringify(q));const k=known.get(q.id);assert.ok(k,'New contradiction: '+q.id);assert.ok(q.unit==='mm'&&q.residual<=k.maximum_residual_mm+0.001,'Worsened contradiction: '+q.id)}
 for(const k of known.keys())assert.ok(issues.some(q=>q.id===k),'Resolved exception must be removed: '+k);
-if(process.argv.includes('--strict'))assert.equal(issues.length,0,'Apartment is not fully reconciled');
+// Known conflicts are diagnostics, never a successful release check.
+const diagnosticOnly=process.argv.includes('--allow-known-conflicts');
+assert.ok(!(diagnosticOnly&&process.argv.includes('--strict')),'Conflicting audit modes');
+if(!diagnosticOnly)assert.equal(issues.length,0,'Apartment is not fully reconciled');
 console.log('Consistency audit: '+r.rooms.length+' rooms, '+r.measurements.filter(q=>q.observed_mm!=null).length+' coordinate measurements, '+issues.length+' explicitly open contradiction(s).');

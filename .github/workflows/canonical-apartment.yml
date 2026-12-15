@@ -2,16 +2,8 @@ name: Canonical apartment geometry
 on:
   push:
     branches: [main]
-    paths:
-      - apartment-db.json
-      - working-model.js
-      - office-update-loader.js
-      - tests/canonical-apartment.mjs
-      - tests/database-consistency.mjs
-      - AGENTS.md
-      - walk-camera.js
-      - tests/walk-camera.mjs
-      - .github/workflows/canonical-apartment.yml
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate single database, room contours, bathroom and 3D geometry
         run: node tests/canonical-apartment.mjs
-      - name: Reject new or worsened canonical database contradictions
-        run: node tests/database-consistency.mjs
+      - name: Reject every canonical database contradiction (strict)
+        run: node tests/database-consistency.mjs --strict
       - name: Validate first-person navigation across the apartment
         run: node tests/walk-camera.mjs
