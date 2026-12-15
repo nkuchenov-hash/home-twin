@@ -75,6 +75,8 @@ for(const id of ['wall-section-1','wall-section-3','wall-section-13']){
 }
 const leftFace=view.working.surfaces.filter(q=>q.entity_id==='face-3438814').flatMap(q=>q.pts);
 assert.ok(leftFace.length&&leftFace.every(q=>Math.abs(q[1]-front)<.01),'3D left wall must be flush');
+const headFace=view.working.surfaces.filter(q=>q.entity_id==='face-3439833').flatMap(q=>q.pts);
+assert.ok(headFace.length&&headFace.every(q=>Math.abs(q[1]-front)<.01),'Living entrance wall and lintel must be flush, not only the cupboard sides');
 const cupboard=r.photo_objects.find(q=>q.id===13101);
 assert.ok(Math.abs(Math.min(...cupboard.plan_rings.flat().map(q=>q[1]))-front)<.01);
 const livingDoor=r.plan_features.find(q=>q.entity_id==='living-entry'&&q.kind==='door_opening_symbol');

@@ -2579,7 +2579,7 @@ function alignLivingEntranceFront(db){
  if(Math.abs(delta)<.02)return;
  const map=p=>near(p[1],old)?[p[0],target,...p.slice(2)]:p.slice();
  const shift=(p,dy)=>[p[0],p[1]+dy,...p.slice(2)];
- const faceIds=['face-3435203','face-3436565','face-3437072','face-3438159','face-3438536','face-3438612','face-3438619','face-3438647','face-3438705','face-3438770','face-3438814','face-3438828','face-3438922','face-3438941'];
+ const faceIds=['face-3439833','face-3437199','face-3435203','face-3436565','face-3437072','face-3438159','face-3438536','face-3438612','face-3438619','face-3438647','face-3438705','face-3438770','face-3438814','face-3438828','face-3438922','face-3438941'];
  for(const q of r.architecture.filter(q=>faceIds.includes(q.id)))q.triangles=q.triangles.map(tr=>tr.map(map));
  for(const q of r.walls.filter(q=>['wall-section-1','wall-section-12'].includes(q.id)))q.rings=q.rings.map(ring=>ring.map(map));
  for(const q of r.segments.filter(q=>faceIds.includes('face-'+q.id))){q.a=map(q.a);q.b=map(q.b);q.length=Math.hypot(...q.a.map((v,i)=>v-q.b[i]));}
