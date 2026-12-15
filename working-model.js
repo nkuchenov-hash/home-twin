@@ -723,12 +723,30 @@ function completeBathroomDetails(db){
     for(let i=1;i+1<clipped.length;i++){const A=clipped[0],B=clipped[i],C=clipped[i+1];if(Math.abs((B[0]-A[0])*(C[1]-A[1])-(B[1]-A[1])*(C[0]-A[0]))>1e-6){tiles.push([world[0],world[i+1],world[i]]);triangleColors.push(finish.tile_rgba.map((v,j)=>j===3?v:Math.min(255,Math.round(v*shade))));}}
    }
   }
+  // Photo-observed decoration; grid locations and relief depth remain estimates.
+  const decor=finish.side==='bath'?[{column:1,row:13,pattern:'round_dots',nx:5,ny:4,source:'bath-photo-02'},{column:Math.floor(len/gridPitch)-1,row:11,pattern:'padded_squares',nx:5,ny:4,source:'bath-photo-08'},{column:Math.floor(len/gridPitch)-1,row:8,pattern:'offset_rectangles',nx:3,ny:3,source:'bath-photo-08'}]:[];
+  if(finish.side==='bath')profile.decorative_tiles_working=decor.map(q=>({...q,side:finish.side,position_status:'photo_grid_estimate_not_measured',relief_height_mm:1.6}));
+  function emitDecorativeFace(ring,style){
+   const [u0,h0,depth]=ring[0],[u1,h1]=ring[2],N=style.nx*8,M=style.ny*8;
+   const point=(i,j)=>{
+    const u=i/N,v=j/M,edge=Math.min(1,Math.min(u,1-u)*style.nx*5,Math.min(v,1-v)*style.ny*5);
+    const row=Math.min(style.ny-1,Math.floor(v*style.ny)),x=2*((u*style.nx+(style.pattern==='offset_rectangles'&&row%2?.5:0))%1)-1,y=2*((v*style.ny)%1)-1;
+    const bump=style.pattern==='round_dots'?Math.max(0,1-(x*x+y*y)/.64)**1.5:Math.max(0,1-(Math.abs(x)/.85)**6-(Math.abs(y)/.82)**6)**1.5;
+    return [u0+(u1-u0)*u,h0+(h1-h0)*v,depth+1.6*edge*bump];
+   };
+   for(let i=0;i<N;i++)for(let j=0;j<M;j++){
+    const A=point(i,j),B=point(i+1,j),C=point(i+1,j+1),D=point(i,j+1);
+    const shade=(P,Q,R)=>Math.max(.91,Math.min(1.055,1+(R[2]-P[2])*.045));
+    emitFacet([A,B,C],shade(A,B,C));emitFacet([A,C,D],shade(A,C,D));
+   }
+  }
   for(let u=firstU;u<len;u+=gridPitch)for(let h=0;h<H;h+=verticalPitch){
    const u0=u+joint/2,u1=u0+tw,h0=h+joint/2,h1=h0+th;
    const rings=profile.relief_bands_working.map(b=>{const s=bevel*b.inset_fraction,depth=edgeOffset+(faceOffset-edgeOffset)*b.raise_fraction;return [[u0+s,h0+s,depth],[u1-s,h0+s,depth],[u1-s,h1-s,depth],[u0+s,h1-s,depth]]});
-   const start=tiles.length;emitFacet(rings[rings.length-1]);
+   const style=decor.find(q=>q.column===Math.round((u-gridStart)/gridPitch)&&q.row===Math.round(h/verticalPitch));
+   const start=tiles.length;if(style)emitDecorativeFace(rings[rings.length-1],style);else emitFacet(rings[rings.length-1]);
    for(let k=0;k<rings.length-1;k++)for(let i=0;i<4;i++){const j=(i+1)%4;emitFacet([rings[k][i],rings[k][j],rings[k+1][j],rings[k+1][i]],profile.relief_bands_working[k].face_shade[i]);}
-   if(tiles.length>start)tileModules.push({u_mm:u0,h_mm:h0,width_mm:tw,height_mm:th,first_triangle:start,triangle_count:tiles.length-start});
+   if(tiles.length>start)tileModules.push({u_mm:u0,h_mm:h0,width_mm:tw,height_mm:th,first_triangle:start,triangle_count:tiles.length-start,...(style?{decorative_variant:style.pattern,decorative_source:style.source,decorative_position_status:'photo_grid_estimate_not_measured'}:{})});
    emit(grout,u,u0,h,h+verticalPitch);
    emit(grout,u1,u+gridPitch,h,h+verticalPitch);
    emit(grout,u0,u1,h,h0);

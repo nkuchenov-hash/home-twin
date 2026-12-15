@@ -440,11 +440,15 @@ const bathTileFace=r.architecture.find(q=>q.id==='bathroom-photo-finish-bath-til
 const bathTileQuads=[];
 for(const m of bathTileFace.tile_modules){
  const pts=bathTileFace.triangles.slice(m.first_triangle,m.first_triangle+m.triangle_count).flat(),xs=pts.map(q=>q[0]),zs=pts.map(q=>q[2]-ceilingZero),ys=pts.map(q=>q[1]);
- bathTileQuads.push({u:Math.min(...xs)-floorRing[0][0],h:Math.min(...zs),w:Math.max(...xs)-Math.min(...xs),height:Math.max(...zs)-Math.min(...zs),relief:Math.max(...ys)-Math.min(...ys)});
+ bathTileQuads.push({u:Math.min(...xs)-floorRing[0][0],h:Math.min(...zs),w:Math.max(...xs)-Math.min(...xs),height:Math.max(...zs)-Math.min(...zs),relief:Math.max(...ys)-Math.min(...ys),decorative:m.decorative_variant});
 }
 const fullTileFaces=bathTileQuads.filter(q=>Math.abs(q.w-180)<.01&&Math.abs(q.height-115)<.01);
 assert.ok(fullTileFaces.length>30,'Bathroom tiles have too few full 180×115-mm nominal faces');
-assert.ok(fullTileFaces.every(m=>Math.abs(m.relief-(tileProfile.face_raise_from_grout_working_mm-tileProfile.edge_raise_from_grout_working_mm))<.01),'Integrated tile bevel relief missing or incorrect');
+assert.ok(fullTileFaces.filter(m=>!m.decorative).every(m=>Math.abs(m.relief-(tileProfile.face_raise_from_grout_working_mm-tileProfile.edge_raise_from_grout_working_mm))<.01),'Integrated tile bevel relief missing or incorrect');
+const decorModules=bathTileFace.tile_modules.filter(m=>m.decorative_variant);
+assert.deepEqual(decorModules.map(m=>m.decorative_variant).sort(),['offset_rectangles','padded_squares','round_dots']);
+assert.ok(decorModules.every(m=>m.triangle_count>500&&m.decorative_position_status==='photo_grid_estimate_not_measured'));
+assert.ok(fullTileFaces.filter(m=>m.decorative).every(m=>m.relief>tileProfile.face_raise_from_grout_working_mm-tileProfile.edge_raise_from_grout_working_mm+.5),'Decorative relief is not physically raised');
 const uniqueOrigins=(vals)=>[...new Set(vals.map(v=>Math.round(v*1000)/1000))].sort((a,b)=>a-b);
 const tileColumns=uniqueOrigins(fullTileFaces.map(q=>q.u)),tileRows=uniqueOrigins(fullTileFaces.map(q=>q.h));
 assert.ok(tileColumns.length>3&&tileRows.length>10,'Bathroom tile modules not spread across the wall');
