@@ -1452,6 +1452,63 @@ function uniqueRenderTriangles(surfaces){
  return out;
 }
 // Derive the entrance floor from the same corrected ring used by the plan.
+
+/* Rebuild the entry cupboard junction from the owner survey. The wardrobe
+ external envelope stays fixed; the archive anchor and frame thickness are provisional. */
+function reconcileEntryCupboard(db){
+ const r=db.records,s=db.survey.photo_surveys.find(q=>q.feature_id==='entry-cupboard-right'),spec=s?.observations?.facade?.adjacent_white_pier_alignment;
+ if(!spec||spec.source_status!=='owner_confirmed')return;
+ const hall=r.rooms.find(q=>q.id===3),ward=r.rooms.find(q=>q.id===9),hf=r.floors.find(q=>q.id===hall.geometry.floor_id),wf=r.floors.find(q=>q.id===ward.geometry.floor_id);
+ const audit=r.living_wardrobe_geometry_audit,a=audit.entry_cupboard,face=id=>r.architecture.find(q=>q.id===id),obj=id=>r.photo_objects.find(q=>q.id===id),byId=(list,id)=>list.find(q=>q.id===id);
+ const pier=face(spec.reference_face_id),fac=obj(spec.object_id),frame=fac.parts.filter(p=>p[3]===35&&p[4]===26&&p[5]>400),block=byId(r.walls,a.foam_block_wall_id),ply=byId(r.uncertain_walls,a.plywood_wall_id);
+ const c=entryConstraints(db),target=c.measured_target_wall_points[1][1],front=frame[0][1],pierY=pier.triangles[0][0][1],lining=face('entry-cupboard-lining-rear'),rear=lining.triangles[0][0][1],oldBlock=Math.min(...block.rings[0].map(p=>p[1])),oldBack=Math.max(...block.rings[0].map(p=>p[1])),oldFinish=Math.max(...ply.rings[0].map(p=>p[1]));
+ const depth=ward.measurement.entry_cupboard_wall.cupboard_internal_depth_mm,doorT=frame[0][4],newFront=target-spec.offset_mm,newRear=newFront+doorT+depth,newBlock=newRear+(oldBlock-rear),newBack=newBlock+(oldBack-oldBlock),newFinish=newBack+(oldFinish-oldBack);
+ const near=(a,b)=>Math.abs(a-b)<.03,delta=newFront-front,dr=newRear-rear,dp=target-pierY,df=newFinish-oldFinish;
+ assert(frame.length===12&&frame.every(p=>near(p[1],front))&&pier.triangles.flat().every(p=>near(p[1],pierY))&&depth>0,'cupboard planes');
+ const pierX=pier.triangles.flat().map(p=>p[0]);
+ assert(c.cut>Math.min(...pierX)&&c.cut<Math.max(...pierX),'threshold must cross the photographed pier; recheck topology if moved outside');
+ if([delta,dr,dp,df,c.residual].every(v=>Math.abs(v)<1e-7))return;
+ const oldNom=a.facade_bounds_mm[1],newNom=newFront+(oldNom-front),shift=(p,dy)=>[p[0],p[1]+dy,...p.slice(2)];
+ const mapY=y=>y<=oldNom?y+(newNom-oldNom):y<oldBlock?newNom+(y-oldNom)*(newBlock-newNom)/(oldBlock-oldNom):y+dr;
+ const cupboardPoint=p=>[p[0],mapY(p[1]),...p.slice(2)],archMap=(q,fn)=>{if(q)q.triangles=q.triangles.map(tr=>tr.map(fn))},ringMap=(q,fn)=>{if(q?.rings)q.rings=q.rings.map(ring=>ring.map(fn))};
+ const areaOf=f=>f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0),oldWardArea=wf.area;
+ const edgeX=[ward.working.anchor[0],ward.geometry.bounds[2],6785.475316,6937.46],ring=hf.rings[0],idx=ring.findIndex((p,i)=>near(p[0],edgeX[0])&&i>0&&near(ring[i-1][0],edgeX[0]));
+ assert(idx>=0&&edgeX.every((x,j)=>near(ring[idx+j][0],x)),'hall cupboard floor junction');
+ for(let i=idx;i<idx+4;i++)ring[i][1]=target;
+ hf.area=areaOf(hf);hall.geometry.area_m2=hf.area;hf.source_status='owner_width_and_flush_constraint_archive_anchor_provisional';hall.geometry.source_status=hf.source_status;
+ for(const id of [...a.restored_face_ids,'entry-cupboard-right-floor',...a.photo_review.lining_surface_ids])archMap(face(id),cupboardPoint);
+ for(const id of a.wall_ids)ringMap(byId(r.walls,id),cupboardPoint);
+ for(const seg of r.segments.filter(q=>q.feature_id==='entry-cupboard-right')){seg.a=cupboardPoint(seg.a);seg.b=cupboardPoint(seg.b);seg.length=Math.hypot(...seg.a.map((v,i)=>v-seg.b[i]));}
+ function moveObject(o,dy){o.parts=o.parts.map(p=>shift(p,dy));if(o.preview_bounds)o.preview_bounds=o.preview_bounds.map(p=>shift(p,dy));if(o.plan_rings)o.plan_rings=o.plan_rings.map(ring=>ring.map(p=>shift(p,dy)));}
+ moveObject(fac,delta);for(const id of [13102,13103])moveObject(obj(id),dr);
+ const footprint=fac.plan_rings?.[0];if(footprint){const y1=Math.max(...footprint.map(p=>p[1]));for(const p of footprint)if(near(p[1],y1))p[1]=newBlock;}
+ const oldPierLow=pierY-10,pierPoint=p=>near(p[1],pierY)||near(p[1],oldPierLow)?shift(p,dp):p.slice();
+ for(const id of ['face-3437240','face-3438955','face-3438971','face-3438983','face-3439901','face-3439908'])archMap(face(id),pierPoint);
+ const left=face('face-3439833');left.triangles=left.triangles.map(tr=>tr.every(p=>p[0]>=5169.124872-.001)?tr.map(p=>shift(p,dp)):tr);
+ for(const seg of r.segments.filter(q=>[3437240,3439901,3439833].includes(q.id))){if(seg.id===3439833&&Math.min(seg.a[0],seg.b[0])<5169.124872-.001)continue;seg.a=pierPoint(seg.a);seg.b=pierPoint(seg.b);seg.length=Math.hypot(...seg.a.map((v,i)=>v-seg.b[i]));}
+ const rearPoint=p=>near(p[1],oldFinish)?shift(p,df):near(p[1],oldBack)?shift(p,dr):p.slice();
+ ringMap(ply,p=>shift(p,dr));archMap(face(ply.id),p=>shift(p,dr));
+ const first=byId(r.uncertain_walls,'unverified-section-1');ringMap(first,rearPoint);first.dimensions.length_mm=Math.max(...first.rings[0].map(p=>p[1]))-newBack;
+ for(const id of ['wardrobe-working-face-43','wardrobe-working-face-44','wardrobe-working-face-46','wardrobe-working-face-47','wardrobe-working-face-48','wardrobe-existing-right-wall-upper-face'])archMap(face(id),rearPoint);
+ const nearWall=byId(r.walls,'wall-living-right-near-door-reference')||byId(r.uncertain_walls,'wall-living-right-near-door-reference'),blockPoint=p=>near(p[1],oldBlock)?shift(p,dr):p.slice();
+ ringMap(nearWall,blockPoint);archMap(face('wall-living-right-near-door-reference'),blockPoint);
+ const ceiling=face('face-3437199');ceiling.triangles=ceiling.triangles.map(tr=>tr.every(p=>p[0]>=5245.224173-.001)?tr.map(p=>shift(p,dr)):tr);
+ ringMap(wf,rearPoint);wf.area=areaOf(wf);ward.geometry.clear_floor_area_m2=wf.area;ward.working.clear_floor_area_m2=wf.area;ward.working.clear_floor_contour=wf.rings[0].slice(0,-1).map(p=>p.slice());
+ const floor3d=face('floor-room-9'),z=floor3d.triangles[0][0][2];floor3d.triangles=triangulateFace(wf.rings.map(ring=>ring.map(p=>[...p,z])),[0,0,1]);
+ moveObject(obj(15003),df);
+ const g=ward.geometry.cabinet_reconstruction,bodies=g.object_ids.map(id=>obj(id).plan_rings[0].map(p=>p[1])).map(v=>[Math.min(...v),Math.max(...v)]).sort((a,b)=>a[0]-b[0]),jambs=r.segments.filter(q=>q.id===-9101).sort((a,b)=>a.a[1]-b.a[1]);
+ g.internal_length_model_mm=Math.max(...wf.rings[0].map(p=>p[1]))-newFinish;g.internal_length_shortfall_to_strict_lower_bound_mm=Math.max(0,1950-g.internal_length_model_mm);
+ g.clearance_between_units_mm=bodies[1][0]-bodies[0][1];g.clearance_between_cabinet_projections_mm-=df;
+ g.working_recess_mm=[jambs[0].b[1]-bodies[0][1],bodies[1][0]-jambs[1].a[1]];g.working_near_wall_offset_mm+=dr;
+ Object.assign(a,{facade_bounds_mm:[a.facade_bounds_mm[0],newNom,a.facade_bounds_mm[2],newBlock],rear_wall_y_mm:newBack,wardrobe_finish_plane_y_mm:newFinish,working_offset_from_archive_mm:newNom-a.archive_facade_bounds_mm[1],working_offset_status:'derived_from_owner_width_flush_and_internal_depth_archive_anchor_provisional',working_closed_frame_plane_y_mm:newFront,working_inner_door_plane_y_mm:newFront+doorT,working_rear_finished_plane_y_mm:newRear,working_internal_depth_mm:depth});
+ ward.working.assumptions.cupboard_offset_from_archive_mm=a.working_offset_from_archive_mm;
+ const ev=r.elevations.find(q=>q.id==='wardrobe-near');ev.geometry.plane_offset=newFinish;
+ const el=r.elevations.find(q=>q.id==='wardrobe-left'),y0=ward.working.anchor[1];for(const poly of el.geometry.rings[0])for(const p of poly)if(near(p[0],oldBack-y0))p[0]=newBack-y0;
+ audit.areas_m2.wardrobe_clear=wf.area;audit.areas_m2.corridor=hf.area;a.reserved_wardrobe_floor_area_m2-=wf.area-oldWardArea;audit.areas_m2.entry_cupboard_reserved_zone=a.reserved_wardrobe_floor_area_m2;audit.wardrobe_cabinets=JSON.parse(JSON.stringify(g));
+ spec.working_reference_status='calculated_from_owner_span_and_archive_near_wall_anchor_not_field_verified';
+ spec.working_plane_y_mm=target;spec.working_depth_reference='inside face of closed 26 mm working door frame to rear lining; actual frame thickness not measured';
+}
+
 function reconcileEntryFloor(db){
  const r=db.records,room=r.rooms.find(q=>q.id===3),survey=room?.measurement?.upper_entrance_recess;
  if(!survey||!String(survey.geometry_status).startsWith('local_wall_and_floor_contours_reconciled'))return;
@@ -1622,6 +1679,7 @@ function openDatabase(D,db){
  completeOfficeDetails(db);
  removeUnsupportedWardrobeLining(db);
  ensureCanonicalRoomFloors(db);
+ reconcileEntryCupboard(db);
  reconcileEntryFloor(db);
  syncEntryMeasurements(db);
  syncEntryProjections(db);

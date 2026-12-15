@@ -54,6 +54,12 @@ report('entry-survey-wall-width',e.floor.entry_clear_width_mm,expected,p.linear_
 report('entry-finish-wall-width',f.transition_wall_width_mm,expected,p.linear_tolerance_mm,'mm');
 report('entry-room-wall-width',room.measurement.entrance_zone.entry_width_mm,expected,p.linear_tolerance_mm,'mm');
 report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm');
+{
+ const a=r.living_wardrobe_geometry_audit.entry_cupboard,frame=r.photo_objects.find(q=>q.id===13101).parts.find(q=>q[3]===35&&q[4]===26&&q[5]>400),rear=r.architecture.find(q=>q.id==='entry-cupboard-lining-rear').triangles[0][0][1];
+ report('entry-cupboard-physical-depth',rear-frame[1]-frame[4],a.cupboard_internal_depth_mm,p.linear_tolerance_mm,'mm');
+ const pier=r.architecture.find(q=>q.id==='face-3437240').triangles[0][0][1];
+ report('entry-threshold-to-pier',c.actual_wall_points[1][1],pier,p.linear_tolerance_mm,'mm');
+}
 
  // Owner-confirmed coplanarity of the actual closed door frame and the white pier.
  // Handle protrusions are deliberately excluded; do not compare a stored nominal offset.
@@ -106,7 +112,7 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
  assert.equal(base.working_height_mm,70);
  assert.ok(Math.abs(Math.max(...base.triangles.flat().map(p=>p[2]))-Math.min(...base.triangles.flat().map(p=>p[2]))-70)<.01,'3D baseboard height not rebuilt');
  assert.equal(view.engineering.floors,fr.floors,'Plan is not using the same updated database');
- assert.ok(Math.abs(cc.residual)>fixture.meta.consistency_policy.linear_tolerance_mm,'Finish update hid the existing wall discrepancy');
+ assert.ok(Math.abs(cc.residual)<fixture.meta.consistency_policy.linear_tolerance_mm,'Owner width did not rebuild the architecture');
  const snap=JSON.stringify({fin,zone,mesh,base,transition:survey.floor.transition});
  win.HomeTwinWorking.openDatabase({},fixture);
  assert.equal(JSON.stringify({fin,zone,mesh:fr.architecture.find(q=>q.id==='entrance-tile-floor-threshold'),base:fr.architecture.find(q=>q.id==='entrance-photo-baseboards'),transition:survey.floor.transition}),snap,'Entrance rebuild not idempotent');
