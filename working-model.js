@@ -1789,6 +1789,28 @@ function completeCupboardJunction(db){
  a.side_wall_completion={source_status:'derived_existing_plan_and_ceiling_not_field_measured',front_plane_mm:front,outer_x_mm:x,inner_x_mm:inner,top_world_z_mm:zTop,face_ids:[outer.id,id]};
 }
 
+function reconcileLivingRightWallSection(db){
+ const r=db.records,id='wall-living-right-near',w=r.uncertain_walls.find(q=>q.id===id),face=r.architecture.find(q=>q.id===id+'-door-reference'),e=r.elevations.find(q=>q.id===id),meta=db.meta.working.wall_sections.find(q=>q.id===id);
+ if(!w||!face||!e)return;
+ const [x,y,X,Y]=bounds(face.triangles.flat()),old=bounds(w.rings[0]);
+ assert(Math.abs(old[0]-x)<.01&&Math.abs(old[2]-X)<.01&&Math.abs(old[3]-Y)<.01&&Y>y,'right wall section/mesh agreement');
+ w.rings=[[[x,y],[X,y],[X,Y],[x,Y],[x,y]]];w.dimensions.length_mm=Y-y;
+ w.source_status='calculated_from_existing_wall_mesh_and_cupboard_return';
+ if(meta){meta.section=w.rings[0];meta.source_status=w.source_status;}
+ const H=e.geometry.height;e.geometry.width=Y-y;e.geometry.rings=[[[[0,0],[Y-y,0],[Y-y,H],[0,H]]]];
+ r.living_right_wall_section_audit={old_start_y_mm:old[1],start_y_mm:y,end_y_mm:Y,mesh_ref:face.id,field_verified:false};
+}
+// Keep the independent owner observation separate from the calculated geometry.
+// A conflict with the provisional archive corner must remain visible, not be
+// overwritten by a derived length or silently resolved by moving another room.
+function auditLivingMeasuredDepth(db){
+ const obs=db.survey.living_main_zone_depth;if(!obs)return;
+ const r=db.records,w=r.rooms.find(q=>q.id===9),l=r.rooms.find(q=>q.id===5),floor=r.floors.find(q=>q.id===l.geometry.floor_id);
+ const north=bounds(floor.rings.flat())[3],south=w.geometry.bounds[3],value=north-south;
+ const d=r.measurements.find(q=>q.id===-9609),x=w.geometry.bounds[2],z=w.working.anchor[2];
+ Object.assign(d,{a:[x,south,z],b:[x,north,z],observed_mm:obs.value_mm,calculated_mm:value,length_mm:value,residual_mm:value-obs.value_mm,source_status:Math.abs(value-obs.value_mm)<.5?'measured':'calculated_unverified'});
+ r.living_measured_depth_audit={observation_id:obs.id,observed_mm:obs.value_mm,calculated_mm:value,residual_mm:value-obs.value_mm,window_wall_y_mm:north,wardrobe_end_y_mm:south,required_wardrobe_end_y_mm:north-obs.value_mm,required_reference_corner_y_mm:north-obs.value_mm-w.measurement.length_mm,current_reference_corner_y_mm:w.working.anchor[1],status:Math.abs(value-obs.value_mm)<.5?'agrees':'unresolved_constraint_conflict'};
+}
 function anchorWardrobeToLivingCorner(db){
  const r=db.records,wardrobe=r.rooms.find(q=>q.id===9),living=r.rooms.find(q=>q.id===5);
  const survey=db.survey.additional_surveys.find(q=>q.id==='wardrobe'),reference=survey?.length_reference;
@@ -3099,6 +3121,7 @@ function openDatabase(D,db){
  reconcileMeasuredWallCuts(db);
  reconcileNorthFacadeJunction(db);
  reconcileJunctionCuts(db);
+ reconcileLivingRightWallSection(db);
  enforceSurveyedClearSpace(db);
  syncDoorConstructionSections(db.records);
  fitDoorCasingsAndLeafSections(db.records);
@@ -3107,6 +3130,7 @@ function openDatabase(D,db){
  syncFinalElevationSchedules(db);
  syncLivingCeilingCornice(db);
  inventoryApartment(db);
+ auditLivingMeasuredDepth(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
  const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));
