@@ -1775,19 +1775,46 @@ function instantiateSharedInteriorDoors(db){
   r.architecture=[...r.architecture.filter(a=>!oldIds.has(a.id)),...items];
   if(d.detail)d.detail.element_ids=[...d.detail.element_ids.filter(id=>!oldIds.has(id)),...items.map(a=>a.id)];
  }
- // Frame finishes use the same reference as the leaf; preserve each opening and trim dimensions.
- for(const a of r.architecture){
-  if(a.id.startsWith('bedroom-entry-detail-')||/^(living-entry-detail-|bath-door-photo-|office-detail-door-)/.test(a.id))a.material_id=profile.id;
-  if(/^living-entry-detail-(jamb-|head$)/.test(a.id))a.color=[...profile.samples.stile.rgb,255];
-  if(/^bath-door-photo-(frame|trim)-/.test(a.id)){
-   const rawSample=bp?.samples,role=a.id.includes('trim-')&&!a.id.includes('-head')?'trim':a.id.includes('-head')?'panel':'stile';
-   const oldSample=rawSample?.[role],newSample=profile.samples[role];if(oldSample&&newSample)a.color=[...a.color.slice(0,3).map((v,i)=>Math.max(0,Math.min(255,newSample.rgb[i]+v-oldSample.rgb[i]))),a.color[3]??255];
-  }
+ // Every door block, including its jamb and both sides of the architrave, uses the same source mesh.
+ // Individual opening/trim measurements determine the placement, not a separate visual design.
+ const frameSource=r.architecture.filter(a=>a.id.startsWith('bedroom-entry-detail-')&&!a.id.startsWith(sourcePrefix)),bb=bed.working_opening_bounds_mm,m=raw.working_dimensions_mm;
+ const piece=(v,from,to)=>{let i=0;while(i<from.length-2&&v>from[i+1])i++;return to[i]+(v-from[i])*(to[i+1]-to[i])/(from[i+1]-from[i]);};
+ const framePrefix='bedroom-entry-detail-';
+ const frameSpecs=[];
+ if(living&&ls){
+  const b=living.working_leaf_closed_bounds_mm,j=living.working_frame_profile_mm,dep=living.working_frame_depth_mm,outer=living.working_opening_bounds_mm;
+  frameSpecs.push({id:'living-entry',room:5,prefix:'living-entry-shared-frame-',axis:0,inner:[b[0]-m.side_clearance,b[3]+m.side_clearance],outer:[outer[0],outer[3]],wall:[ls.points[0][1]-dep/2,ls.points[0][1]+dep/2],floor:outer[2],head:b[5]+m.clearance_top,top:outer[5],match:a=>/^living-entry-detail-(jamb-|head$)|^living-entry-shared-frame-/.test(a.id),detail:living});
+ }
+ if(bo?.swing&&bp&&br){
+  const h=bo.swing.hinge_world_xy_mm,w=br.leaf_width_mm,zz=bath.geometry.ceiling.world_z_mm-bath.geometry.ceiling.height_mm,t=bp.working_estimates_mm;
+  frameSpecs.push({id:'bathroom-door-63',room:2,prefix:'bath-door-shared-frame-',axis:1,inner:[h[1]-w,h[1]],outer:[h[1]-w-t.trim_width,h[1]+t.trim_width],wall:[h[0],obj.max[0]],floor:zz,head:zz+bo.top_mm,top:zz+bo.top_mm+t.trim_width,match:a=>/^bath-door-photo-(frame|trim)-|^bath-door-shared-frame-/.test(a.id)});
  }
  if(office?.working?.door?.outer&&office.working.anchor){
-  const [a,b]=office.working.door.outer,y=office.working.anchor[1];
-  for(const f of r.architecture)if(f.kind==='trim'&&f.id.startsWith('working-face-')&&f.triangles.flat().every(p=>Math.abs(p[1]-y)<.01&&p[0]>=a-.01&&p[0]<=b+.01)){f.color=[...profile.samples.trim.rgb,255];f.material_id=profile.id;}
+  const w=office.working,od=w.door,[a,b]=od.outer,y=w.anchor[1],z=w.anchor[2];
+  const corridor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3)?.geometry?.floor_id);
+  const candidates=(corridor?.rings||[]).flat().filter(p=>p[0]>=a-.01&&p[0]<=b+.01&&p[1]<y&&y-p[1]<250).map(p=>p[1]);
+  const far=candidates.length?Math.max(...candidates):y-od.leaf.thickness_mm;
+  // Preserve the measured planar trim records for drawings, suppress them only in the 3D scene.
+  for(const a0 of r.architecture)if(a0.kind==='trim'&&a0.id.startsWith('working-face-')&&a0.triangles.flat().every(p=>Math.abs(p[1]-y)<.01&&p[0]>=a-.01&&p[0]<=b+.01))a0.render_suppressed_by='office-entry-shared-frame';
+  frameSpecs.push({id:'office-detail-door',room:4,prefix:'office-entry-shared-frame-',axis:0,inner:od.inner,outer:od.outer,wall:[far,y],floor:z,head:z+od.height_mm,top:z+od.outer_trim_height_mm,match:a=>a.id.startsWith('office-entry-shared-frame-')});
  }
+ for(const d of targets.filter(d=>d.room===6||d.room===7)){
+  const b=d.detail.working_opening_bounds_mm,axis=d.room===6?1:0,c=1-axis;
+  frameSpecs.push({id:d.id,room:d.room,prefix:(d.room===6?'shower':'kitchen')+'-entry-shared-frame-',axis,inner:[b[axis]+m.jamb_width,b[axis+3]-m.jamb_width],outer:[b[axis]-m.trim_width,b[axis+3]+m.trim_width],wall:[b[c],b[c+3]],floor:b[2],head:b[5]-m.jamb_width,top:b[5]+m.trim_width,match:a=>a.id.startsWith((d.room===6?'shower':'kitchen')+'-entry-shared-frame-')||new RegExp('^'+(d.room===6?'shower':'kitchen')+'-entry-detail-(jamb|trim)-').test(a.id),detail:d.detail});
+ }
+ for(const f of frameSpecs){
+  const [il,ir]=f.inner,[ol,or]=f.outer,[y0,y1]=f.wall,j=Math.min(m.jamb_width,(il-ol)/2,(or-ir)/2),headGap=Math.min(m.jamb_width,(f.top-f.head)/2);
+  assert(j>0&&headGap>0&&y1>y0&&ir>il&&f.head>f.floor,'Shared frame fit '+f.id);
+  const sx=[bb[0]-m.trim_width,bb[0],bb[0]+m.jamb_width,bb[3]-m.jamb_width,bb[3],bb[3]+m.trim_width],tx=[ol,il-j,il,ir,ir+j,or];
+  const sy=[bb[1]-m.trim_projection,bb[1],bb[4],bb[4]+m.trim_projection],ty=[y0-m.trim_projection,y0,y1,y1+m.trim_projection];
+  const sz=[bb[2],bb[5]-m.jamb_width,bb[5],bb[5]+m.trim_width],tz=[f.floor,f.head,f.head+headGap,f.top];
+  const map=p=>{const u=piece(p[0],sx,tx),v=piece(p[1],sy,ty),z=piece(p[2],sz,tz);return f.axis===0?[u,v,z]:[v,u,z];};
+  const removed=new Set(r.architecture.filter(f.match).map(a=>a.id));
+  const parts=frameSource.map(a=>({...a,id:f.prefix+a.id.slice(framePrefix.length),room_id:f.room,parent_opening_id:f.id,material_id:profile.id,source_status:profile.source_status,triangles:a.triangles.map(tri=>tri.map(map))}));
+  r.architecture=[...r.architecture.filter(a=>!removed.has(a.id)),...parts];
+  if(f.detail)f.detail.element_ids=[...f.detail.element_ids.filter(id=>!removed.has(id)),...parts.map(a=>a.id)];
+ }
+ for(const a of r.architecture)if(a.id.startsWith('bedroom-entry-detail-'))a.material_id=profile.id;
  r.interior_door_template={...profile,instances:[{id:'bedroom-entry',room:1},...targets.map(d=>({id:d.id,room:d.room}))],pending_rooms:[6,7].filter(id=>!targets.some(d=>d.room===id)),scope:'interior room doors only; entrance excluded'};
 }
 function openDatabase(D,db){
