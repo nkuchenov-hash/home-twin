@@ -976,3 +976,27 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
  assert.ok(Math.abs(Math.max(...trim.flatMap(a=>a.triangles.flat().map(p=>p[2])))-ow.anchor[2]-ow.door.outer_trim_height_mm)<.001,'Measured office outer trim height changed');
  console.log('PASS: all six complete door frames, shared colour signature, no legacy office trim in scene');
 }
+
+{
+ // The room floors and aperture bridges must use one continuous wood material.
+ const p=db.records.doorway_floor_policy,t=db.records.doorway_floor_transitions;
+ assert.equal(p.bathroom_drop_mm,10);
+ assert.equal(t.length,6);
+ const z=db.records.architecture.find(a=>a.id==='working-face-0').triangles[0][0][2];
+ for(const a of db.records.architecture.filter(a=>a.id.startsWith('shared-wood-floor-'))){
+  assert.ok(a.triangles.every(q=>q.every(v=>Math.abs(v[2]-z)<1e-8)),'Wood floor plane mismatch '+a.id);
+ }
+ for(const roomId of [1,4,5,6,7])assert.equal(t.find(q=>q.room_id===roomId).level_difference_mm,0);
+ for(const roomId of [1,4,5])assert.equal(t.find(q=>q.room_id===roomId).kind,'continuous_wood');
+ for(const name of ['office','bedroom']){
+  const a=db.records.architecture.find(q=>q.id==='shared-wood-floor-doorway-'+name);
+  assert.ok(a?.triangles.length&&a.material_id==='apartment-shared-wood-floor');
+  assert.ok(result.working.surfaces.some(s=>s.entity_id===a.id));
+ }
+ const step=db.records.architecture.find(q=>q.id==='doorway-floor-bathroom-step');
+ const heights=step.triangles.flat().map(p=>p[2]);
+ assert.ok(Math.abs(Math.max(...heights)-Math.min(...heights)-10)<1e-8);
+ assert.ok(db.records.architecture.filter(q=>q.id.startsWith('bathroom-photo-floor-')).every(q=>q.triangles.every(t=>t.every(p=>Math.abs(p[2]-(z-10))<1e-8))));
+ for(const id of ['face-3434118','face-3438278','face-3438305','living-entry-floor-level-junction','face-3440186'])assert.ok(!result.working.surfaces.some(q=>q.entity_id===id),'Old doorway barrier still visible '+id);
+ console.log('PASS: six floor junctions; continuous dry-room wood plane; exactly 10 mm bathroom drop');
+}
