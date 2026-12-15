@@ -2816,6 +2816,52 @@ function syncDoorConstructionSections(r){
 
 // Surveyed clear space is a geometric constraint, not a drawing overlay.
 // Clip the same convex room prism from imported masonry sections and meshes.
+// Component rings represent material, not alternating exterior/void rings.
+// Split crossing edges into slabs, union their intervals, then triangulate.
+function triangulateWallComponentUnion(rings){
+ const eps=1e-8,cross=(a,b)=>a[0]*b[1]-a[1]*b[0],sub=(a,b)=>[a[0]-b[0],a[1]-b[1]];
+ const xs=[],edges=[];
+ for(const [index,ring] of rings.entries())for(let i=0;i<ring.length;i++){
+  const a=ring[i],b=ring[(i+1)%ring.length];xs.push(a[0]);
+  if(Math.abs(b[0]-a[0])>eps)edges.push({a,b,index});
+ }
+ for(let i=0;i<edges.length;i++)for(let j=i+1;j<edges.length;j++){
+  const {a,b}=edges[i],{a:c,b:d}=edges[j],u=sub(b,a),v=sub(d,c),w=sub(c,a),k=cross(u,v);
+  if(Math.abs(k)<=eps)continue;
+  const t=cross(w,v)/k,q=cross(w,u)/k;
+  if(t>0&&t<1&&q>0&&q<1)xs.push(a[0]+t*u[0]);
+ }
+ xs.sort((a,b)=>a-b);const X=xs.filter((x,i)=>!i||x-xs[i-1]>eps);
+ const at=(e,x)=>e.a[1]+(e.b[1]-e.a[1])*(x-e.a[0])/(e.b[0]-e.a[0]);
+ const result=[],emit=(a,b,c)=>{if(Math.abs(cross(sub(b,a),sub(c,a)))>eps)result.push([a,b,c]);};
+ for(let i=1;i<X.length;i++){
+  const l=X[i-1],r=X[i],m=(l+r)/2,intervals=[];
+  const crossing=edges.filter(e=>Math.min(e.a[0],e.b[0])<m&&Math.max(e.a[0],e.b[0])>m);
+  for(let n=0;n<rings.length;n++){
+   const hit=crossing.filter(e=>e.index===n).sort((a,b)=>at(a,m)-at(b,m));
+   assert(hit.length%2===0,'odd component crossing in wall union');
+   for(let j=0;j<hit.length;j+=2){
+    const lo=hit[j],hi=hit[j+1],a=at(lo,m),b=at(hi,m);if(b-a>eps)intervals.push({lo,hi,a,b});
+   }
+  }
+  intervals.sort((a,b)=>a.a-b.a||a.b-b.b);const merged=[];
+  for(const q of intervals){const last=merged.at(-1);if(last&&q.a<=last.b+eps){if(q.b>last.b){last.b=q.b;last.hi=q.hi;}}else merged.push({...q});}
+  for(const q of merged){const a=[l,at(q.lo,l)],b=[r,at(q.lo,r)],c=[r,at(q.hi,r)],d=[l,at(q.hi,l)];emit(a,b,c);emit(a,c,d);}
+ }
+ return result;
+}
+function normalizeWallComponentSections(db){
+ const r=db.records,audit=[];
+ for(const w of [...r.walls,...r.uncertain_walls]){
+  if(w.ring_composition!=='union_of_exterior_components')continue;
+  const input=w.rings,triangles=triangulateWallComponentUnion(input);
+  assert(triangles.length,'empty declared wall component union '+w.id);
+  w.rings=triangles.map(t=>[...t,t[0]]);
+  audit.push({id:w.id,input_ring_count:input.length,union_triangle_count:triangles.length,union_area_mm2:triangles.reduce((n,t)=>n+area(t),0),source:w.ring_composition_source});
+ }
+ r.wall_component_union_audit=audit;
+}
+
 function enforceSurveyedClearSpace(db){
  const r=db.records,room=r.rooms.find(q=>q.id===4),w=room?.working;
  if(!w?.contour||!w.anchor)return;
@@ -3227,6 +3273,7 @@ function openDatabase(D,db){
  reconcileNorthFacadeJunction(db);
  reconcileJunctionCuts(db);
  reconcileLivingRightWallSection(db);
+ normalizeWallComponentSections(db);
  enforceSurveyedClearSpace(db);
  reconcileLivingCornerJunctions(db);
  syncDoorConstructionSections(db.records);
@@ -3599,5 +3646,5 @@ function isHideableFurniture(o){
  if(o.visibility_role!=null)return o.visibility_role==='furniture';
  return o.category==='furniture'||o.plan_role==='furniture';
 }
-window.HomeTwinWorking={entryTileModule,completeEntryBaseboards,entryConstraints,syncEntryProjections,isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,verticalPrismSection,verticalPrismTriangles,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
+window.HomeTwinWorking={entryTileModule,completeEntryBaseboards,entryConstraints,syncEntryProjections,isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,triangulateWallComponentUnion,verticalPrismSection,verticalPrismTriangles,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
 })();

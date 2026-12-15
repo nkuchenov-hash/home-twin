@@ -95,6 +95,30 @@ function audit(db,view){
 // shadow diagnostic. Slice actual active renderer triangles at several heights.
 // Independently verify conforming oriented triangulation of each solid.
 // Use exact shared vertex coordinates (not a generous snapping tolerance).
+// Real witness bracketed by the existing opposite structural faces.
+// Current-model regression coordinate, not a new measured dimension.
+function verifyWallComponentUnion(db,view,engine){
+ const sq=(x,y,w,h)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h]];
+ const cases=[
+  {id:'overlap',rings:[sq(0,0,10,10),sq(5,0,10,10)],expected:150},
+  {id:'nested exterior',rings:[sq(0,0,10,10),sq(2,2,6,6)],expected:100},
+  {id:'crossing edges',rings:[sq(0,0,10,10),[[5,-5],[15,5],[5,15],[-5,5]]],expected:200},
+  {id:'disjoint',rings:[sq(0,0,10,10),sq(20,0,10,10)],expected:200},
+  {id:'opposite winding exterior',rings:[sq(0,0,10,10),sq(5,0,10,10).reverse()],expected:150}
+ ];
+ const ar=t=>Math.abs((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[1][1]-t[0][1])*(t[2][0]-t[0][0]))/2;
+ const fixtures=cases.map(c=>{const actual=engine.triangulateWallComponentUnion(c.rings).reduce((n,t)=>n+ar(t),0);assert.ok(Math.abs(actual-c.expected)<1e-6,'Wall union '+c.id);return {id:c.id,expected_area_mm2:c.expected,actual_area_mm2:actual};});
+ const p=[3296.5,8000],r=db.records;
+ const inside=(p,ring)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
+ const q=view.working.architectural_plan.wall_sections.find(q=>q.id==='wall-section-12');
+ assert.ok(q.rings.some(r=>inside(p,r)),'False void remains inside wall-section-12');
+ assert.ok(!r.floors.some(f=>f.rings.reduce((v,r)=>v!==inside(p,r),false)),'Wall union fills a clear floor');
+ const positions=id=>meshSection(view.working.surfaces.filter(f=>f.entity_id===id),1000).edges.filter(e=>(e.a[1]>p[1])!==(e.b[1]>p[1])).map(e=>e.a[0]+(p[1]-e.a[1])*(e.b[0]-e.a[0])/(e.b[1]-e.a[1]));
+ const left=positions('face-3438705'),right=positions('face-3438770');
+ assert.ok(left.some(x=>x<p[0])&&right.some(x=>x>p[0]),'Witness no longer bracketed by existing wall surfaces');
+ return {fixtures,witness_mm:p,opposite_face_x_mm:[left,right],audit:r.wall_component_union_audit};
+}
+
 function verifyPrismShell(body,mesh){
  assert.ok(mesh?.length,'Missing solid mesh '+body.id);
  const edges=new Map(),vertices=new Set(),base=mesh[0][0];let volume=0;
@@ -187,6 +211,7 @@ win.HomeTwinWorking.openDatabase(view,db);
 const report=audit(db,view);
 report.resolved_body_checks=verifyResolvedBodies(db,view,win.HomeTwinWorking);
 report.prism_shell_fixtures=verifyPrismFixtures(win.HomeTwinWorking);
+report.wall_component_union=verifyWallComponentUnion(db,view,win.HomeTwinWorking);
 report.resolved_body_shells=db.records.resolved_geometry.solids.map(b=>verifyPrismShell(b,db.records.architecture.find(q=>q.id===b.id).triangles));
 // Mutate an existing source measurement, not a duplicate plan or mesh record.
 const changed=JSON.parse(read('apartment-db.json')),changedView={};
