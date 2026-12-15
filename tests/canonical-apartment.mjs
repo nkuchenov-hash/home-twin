@@ -916,7 +916,10 @@ assert.deepEqual(materialWindow.HomeOffice.flattenBathroomWallAtlasPixels(bathAt
 assert.deepEqual([...bathAtlas],[255,255,255,255,255,255,255,255,4,5,6,255,7,8,9,255,255,255,255,255,255,255,255,255,17,18,19,255,20,21,22,255],'Legacy wall tile texture must be neutral without modifying floors or upholstery');
 assert.ok(read('index.html').includes('await HomeOffice.prepareMaterials(workingHtml,workingState)'),'Published viewer does not prepare plain sofa material before rendering');
 assert.ok(read('preview-v10-renderer.js').includes('map:null,bumpMap:null,bumpScale:0,roughness:1'),'Legacy preview still uses repeating sofa texture');
-assert.ok(loader.includes("if(f.kind==='door_swing')"),'Common plan lacks door swing arc');
+assert.ok(loader.includes('function doorLayer(g)')&&loader.includes('if(f.swing)')&&loader.includes("' A'+r"),'Common plan lacks door swing arc');
+for(const symbol of r.plan_features.filter(f=>f.kind==='door_opening_symbol'&&f.swing)){
+ assert.ok(symbol.swing.points.length===3&&symbol.swing.radius_mm>0,'Missing canonical door arc '+symbol.entity_id);
+}
 assert.ok(loader.includes("Петли слева из кабинета (справа из коридора), внутрь к стене"),'Door properties do not reflect confirmed answer');
 
 assert.ok(loader.includes("!['furniture','fixed_equipment'].includes(o.plan_role)"),'Shared 2D plan does not filter decorative objects');
