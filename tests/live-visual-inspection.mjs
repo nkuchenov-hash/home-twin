@@ -68,12 +68,13 @@ try{
    const root=document.querySelector('#plan'),p=window.twinGeometry.data.working.architectural_plan;
    const boundary=root.querySelector('[data-layer="canonical-wall-boundary"]');
    const doors=[...root.querySelectorAll('[data-door-id]')].map(e=>e.getAttribute('data-door-id'));
-   return {edges:boundary?.querySelectorAll('line').length||0,expectedEdges:p.wall_boundary.length,doors,roomLabels:root.querySelectorAll('.room-label').length,dimensions:root.querySelectorAll('.dim-number').length,viewBox:root.getAttribute('viewBox')};
+   return {edges:boundary?.querySelectorAll('line').length||0,expectedEdges:p.wall_boundary.length,doors,roomLabels:root.querySelectorAll('.room-label').length,dimensions:root.querySelectorAll('.dim-number').length,expectedDimensions:2+p.room_dimensions.filter(d=>d.overview_eligible!==false).length,dimensionRooms:[...new Set(p.room_dimensions.filter(d=>d.overview_eligible!==false).map(d=>d.room_id))].length,viewBox:root.getAttribute('viewBox')};
   });
   assert.equal(summary.edges,summary.expectedEdges,'Rendered wall edge count differs from canonical cut');
   assert.equal(new Set(summary.doors).size,8,'Missing/duplicated door in rendered drawing');
   assert.equal(summary.roomLabels,9);
-  assert.ok(summary.dimensions>=19,'Missing apartment dimension labels');
+  assert.equal(summary.dimensions,summary.expectedDimensions,'Rendered dimensions must match the canonical dimension set');
+  assert.equal(summary.dimensionRooms,9,'A room lacks a valid main dimension');
   // The plan continuously refreshes its SVG bounds; an element screenshot may wait indefinitely for stability.
   // Capture the actual viewport and verify all door symbols are visible before recording success.
   const visibleDoors=await frame.evaluate(()=>[...document.querySelectorAll('#plan [data-door-id]')].map(e=>{
