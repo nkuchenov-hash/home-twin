@@ -6,6 +6,14 @@ const db=JSON.parse(read('apartment-db.json')),win={};
 new Function('window',read('working-model.js'))(win);
 win.HomeTwinWorking.openDatabase({},db);
 const r=db.records,p=db.meta.consistency_policy,issues=[];
+// Owner-directed removals are scoped to office; bathroom ID 1022 is unrelated.
+const officeRemovedSource=new Set([1011,1013,1014,1022]),officeRemovedActive=new Set([1011,1013,1014,14022]);
+const officeSurvey=db.survey.photo_surveys.find(q=>q.room_id===4);
+assert.ok(officeSurvey.objects.every(o=>!officeRemovedSource.has(o.id)),'Owner-removed office object in source survey');
+assert.ok(r.photo_objects.every(o=>Number(o.room)!==4||!officeRemovedActive.has(o.id)),'Owner-removed office object restored in active geometry');
+assert.ok(r.photo_objects.some(o=>Number(o.room)===4&&o.id===1010),'Office synthesizer must remain');
+assert.ok((officeSurvey.superseded_archive_ids||[]).every(id=>db.meta.skip_asset_ids.includes(id)),'Office archival assets must remain suppressed');
+
 const report=(id,actual,expected,tol,unit)=>{assert.ok(Number.isFinite(actual)&&Number.isFinite(expected),'Non-finite constraint: '+id);const residual=Math.abs(actual-expected);if(residual>tol)issues.push({id,actual,expected,residual,unit});};
 const area=ring=>Math.abs(ring.reduce((s,a,i)=>{const b=ring[(i+1)%ring.length];return s+a[0]*b[1]-a[1]*b[0]},0))/2e6;
 const spanAt=(ring,x)=>{const y=ring.slice(0,-1).flatMap((a,i)=>{const b=ring[i+1];return (a[0]<=x&&b[0]>x||b[0]<=x&&a[0]>x)?[a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0])]:[]}).sort((a,b)=>a-b);assert.equal(y.length,2,'Ambiguous entrance cross-section');return y[1]-y[0]};
