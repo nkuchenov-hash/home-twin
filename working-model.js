@@ -2147,6 +2147,7 @@ function instantiateSharedInteriorDoors(db){
   const left=part('left'),right=part('right');if(!left||!right)continue;
   const L=bounds([left]),R=bounds([right]),a=L[q.axis][1],b=R[q.axis][0],dep=1-q.axis,y0=Math.min(L[dep][0],R[dep][0]),y1=Math.max(L[dep][1],R[dep][1]);
   const P=(u,v)=>q.axis===0?[u,v]:[v,u];
+  const jambs=[L,R].map(B=>[P(B[q.axis][0],B[dep][0]),P(B[q.axis][1],B[dep][0]),P(B[q.axis][1],B[dep][1]),P(B[q.axis][0],B[dep][1])]);
   const arc=r.plan_features.find(f=>f.kind==='door_swing'&&f.entity_id===q.id);
   const oldLeaf=r.plan_features.find(f=>f.kind==='door_leaf'&&f.entity_id===q.id);
   const width=b-a;
@@ -2154,7 +2155,7 @@ function instantiateSharedInteriorDoors(db){
   if(q.room===2){const t=targets.find(t=>t.id===q.id);closed=[t.origin,t.origin.map((v,i)=>v+t.u[i]*t.w),t.origin.map((v,i)=>v+t.u[i]*t.w+t.n[i]*t.t),t.origin.map((v,i)=>v+t.n[i]*t.t)];}
   else if(q.room===5&&living){const x=living.working_leaf_closed_bounds_mm;closed=[[x[0],x[1]],[x[3],x[1]],[x[3],x[4]],[x[0],x[4]]];}
   else closed=oldLeaf?.points;
-  r.plan_features.push({kind:'door_opening_symbol',entity_id:q.id,room_id:q.room,points:[P(a,y0),P(b,y0),P(b,y1),P(a,y1)],closed_leaf:closed,swing:arc?{points:arc.points,radius_mm:arc.radius_mm,sweep:arc.sweep,status:arc.status}:null,width_mm:width,status:'individual_working_opening'});
+  r.plan_features.push({kind:'door_opening_symbol',entity_id:q.id,room_id:q.room,points:[P(a,y0),P(b,y0),P(b,y1),P(a,y1)],jambs,closed_leaf:closed,swing:arc?{points:arc.points,radius_mm:arc.radius_mm,sweep:arc.sweep,status:arc.status}:null,width_mm:width,status:'individual_working_opening'});
  }
  const entryLeaf=r.plan_features.find(f=>f.entity_id==='entrance-main-door'&&f.kind==='door_leaf');
  if(entryLeaf){
@@ -2166,7 +2167,7 @@ function instantiateSharedInteriorDoors(db){
   const points=[[front,low-side],[front,high+side],[outer,high+side],[outer,low-side]];
   const swing=survey.swing.direction==='outward'&&survey.swing.hinge_side_from_inside==='right'?
    {points:[[outer,low],[outer,high],[outer+width,low]],radius_mm:width,sweep:0,status:'owner_confirmed_outward_right_schematic_angle'}:null;
-  r.plan_features.push({kind:'door_opening_symbol',entity_id:entryLeaf.entity_id,room_id:3,points,closed_leaf:entryLeaf.points,swing,width_mm:width,status:'owner_measured_entrance_leaf_and_recess'});
+  r.plan_features.push({kind:'door_opening_symbol',entity_id:entryLeaf.entity_id,room_id:3,points,jambs:[[[front,low-side],[outer,low-side],[outer,low],[front,low]],[[front,high],[outer,high],[outer,high+side],[front,high+side]]],closed_leaf:entryLeaf.points,swing,width_mm:width,status:'owner_measured_entrance_leaf_and_recess'});
  }
 
  for(const a of r.architecture)if(a.id.startsWith('bedroom-entry-detail-'))a.material_id=profile.id;
@@ -2599,6 +2600,7 @@ function alignLivingEntranceFront(db){
  for(const q of r.plan_features.filter(q=>q.entity_id==='living-entry')){
   if(q.points)q.points=q.points.map(p=>shift(p,dy));
   if(q.closed_leaf)q.closed_leaf=q.closed_leaf.map(p=>shift(p,dy));
+  if(q.jambs)q.jambs=q.jambs.map(ring=>ring.map(p=>shift(p,dy)));
   if(q.swing?.points)q.swing.points=q.swing.points.map(p=>shift(p,dy));
  }
  d.working_hinge_world_xy_mm=shift(d.working_hinge_world_xy_mm,dy);
