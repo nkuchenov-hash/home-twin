@@ -345,6 +345,7 @@ function makeDatabase(geom,survey){
  reconstructBedroomDoor(db);
  instantiateSharedInteriorDoors(db);
  completeSharedWoodFloor(db);
+ completeDoorwayFloorTransitions(db);
  completeEntryBaseboards(db);
  inventoryApartment(db);
  return cp(db);
@@ -1942,6 +1943,61 @@ function instantiateSharedInteriorDoors(db){
   r.architecture.push({id:prefix+'overflow',...shared,color:[163,157,145,255],triangles:overflow});
   db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,1])];
  }
+// Owner-confirmed interior floor junctions, 2026-12-15.
+function completeDoorwayFloorTransitions(db){
+ const r=db.records,room=id=>r.rooms.find(q=>q.id===id),floor=id=>r.floors.find(q=>q.id===room(id)?.geometry?.floor_id);
+ const base=id=>r.architecture.find(q=>q.id===({2:'floor-room-2',4:'working-face-0',5:'floor-room-5',9:'floor-room-9'}[id]??('face-'+floor(id)?.id)));
+ const zOf=a=>a?.triangles?.[0]?.[0]?.[2],z=zOf(base(4));
+ if(!Number.isFinite(z))return;
+ const policy=r.doorway_floor_policy??{source_status:'owner_confirmed_2026-12-15',continuous_wood_rooms:[1,4,5],flush_material_join_rooms:[6,7],bathroom_drop_mm:10};
+ r.doorway_floor_policy=policy;
+ r.architecture=r.architecture.filter(a=>!a.id.startsWith('shared-wood-floor-doorway-')&&!a.id.startsWith('doorway-floor-'));
+ const shared=r.floor_finishes.find(f=>f.id==='apartment-shared-wood-floor'),tile=r.floor_finishes.find(f=>f.id==='entrance-wood-look-tile'),bath=r.floor_finishes.find(f=>f.room_id===2);
+ if(!shared||!tile||!bath)return;
+ const setZ=(a,h)=>{if(a)a.triangles=a.triangles.map(t=>t.map(p=>[p[0],p[1],h]));};
+ const shift=(a,dz)=>{if(a)a.triangles=a.triangles.map(t=>t.map(p=>[p[0],p[1],p[2]+dz]));};
+ const levels={};
+ for(const id of [1,3,4,5,6,7,9]){
+  const a=base(id);if(!a)continue;const old=zOf(a);levels[id]=old;setZ(a,z);
+  for(const p of r.architecture.filter(q=>q.id.startsWith('shared-wood-floor-'+id+'-')))setZ(p,z);
+  if(id===3)for(const p of r.architecture.filter(q=>q.id.startsWith('entrance-tile-floor-')))shift(p,z-old);
+ }
+ const bz=z-policy.bathroom_drop_mm;setZ(base(2),bz-.8);
+ for(const a of r.architecture.filter(q=>q.id.startsWith('bathroom-photo-floor-')))setZ(a,bz);
+ const obsolete=['face-3434118','face-3438278','face-3438305','living-entry-floor-level-junction','face-3440186'];
+ for(const a of r.architecture)if(obsolete.includes(a.id))a.render_suppressed_by='owner-doorway-floor-policy';
+ const living=room(5)?.geometry?.openings?.find(q=>q.kind==='door');
+ if(living){living.level_difference_mm=0;living.floor_transition_status=policy.source_status;setZ(r.architecture.find(a=>a.id==='living-entry-floor-level-junction'),z);}
+ const put=(id,roomId,p,h,wood,color,material)=>{const key=(wood?'shared-wood-floor-doorway-':'doorway-floor-')+id,q=p.map(v=>[...v,h]);r.architecture.push({id:key,room_id:roomId,kind:'finish',material_id:material,source_status:policy.source_status,field_verified:false,render_only:true,color,triangles:[[q[0],q[1],q[2]],[q[0],q[2],q[3]]]});return key;};
+ const wood=(id,roomId,p)=>put(id,roomId,p,z,true,shared.colors[0],shared.id);
+ const other=(id,roomId,p,h,color,material)=>put(id,roomId,p,h,false,color,material);
+ const transitions=[],note=(id,room_id,kind,delta,ids)=>transitions.push({id,room_id,kind,level_difference_mm:delta,surface_ids:ids,source_status:policy.source_status});
+ const office=room(4)?.working,od=office?.door;
+ if(od?.inner&&office.anchor){
+  const [a,b]=od.inner,y=office.anchor[1],ring=floor(3).rings[0];
+  const candidates=ring.filter(p=>p[0]>=od.outer[0]-.01&&p[0]<=od.outer[1]+.01&&p[1]<y&&y-p[1]<250).map(p=>p[1]);
+  if(candidates.length){const near=Math.max(...candidates);note('office-detail-door',4,'continuous_wood',0,[wood('office',4,[[a,near],[b,near],[b,y],[a,y]])]);}
+ }
+ const bed=room(1)?.geometry?.openings?.find(q=>q.id==='bedroom-entry')?.working_opening_bounds_mm;
+ if(bed){const [a,y,,b,Y]=bed,ring=floor(3).rings[0],edge=ring.filter(p=>Math.abs(p[0]-a)<.02||Math.abs(p[0]-b)<.02).filter(p=>Math.abs(p[1]-Y)<1),yA=edge.find(p=>Math.abs(p[0]-a)<.02)?.[1]??Y,yB=edge.find(p=>Math.abs(p[0]-b)<.02)?.[1]??Y;note('bedroom-entry',1,'continuous_wood',0,[wood('bedroom',1,[[a,y],[b,y],[b,yB],[a,yA]])]);}
+ if(living)note('living-entry',5,'continuous_wood',0,[]);
+ const bo=room(2)?.geometry?.openings?.find(q=>q.kind==='door'&&q.side==='entrance');
+ if(bo?.swing){
+  const [x,y1]=bo.swing.hinge_world_xy_mm,y0=bo.swing.free_edge_closed_world_xy_mm[1],ring=floor(3).rings[0],near0=ring.find(p=>Math.abs(p[1]-y0)<2&&p[0]>x&&p[0]-x<200)?.[0],near1=ring.find(p=>Math.abs(p[1]-y1)<2&&p[0]>x&&p[0]-x<200)?.[0];
+  if(Number.isFinite(near0)&&Number.isFinite(near1)){
+   const mid=x+(Math.min(near0,near1)-x)/2,ids=[wood('bathroom-hall',3,[[mid,y0],[near0,y0],[near1,y1],[mid,y1]]),other('bathroom-tile',2,[[x,y0],[mid,y0],[mid,y1],[x,y1]],bz,bath.colors[0],bath.id)];
+   const a=[mid,y0,bz],b=[mid,y1,bz],c=[mid,y1,z],d=[mid,y0,z],id='doorway-floor-bathroom-step';
+   r.architecture.push({id,room_id:2,kind:'finish',material_id:bath.id,source_status:policy.source_status,field_verified:false,render_only:true,color:bath.colors[0],triangles:[[a,b,c],[a,c,d]]});ids.push(id);
+   note('bathroom-door-63',2,'bathroom_step',policy.bathroom_drop_mm,ids);bo.floor_transition_status=policy.source_status;bo.level_difference_mm=policy.bathroom_drop_mm;
+  }
+ }
+ const kitchen=room(7)?.geometry?.openings?.find(q=>q.id==='kitchen-entry')?.working_opening_bounds_mm;
+ if(kitchen){const [a,y,,b,Y]=kitchen,mid=(y+Y)/2,ids=[other('kitchen-hall',3,[[a,y],[b,y],[b,mid],[a,mid]],z,tile.colors[0],tile.id),other('kitchen-room',7,[[a,mid],[b,mid],[b,Y],[a,Y]],z,base(7).color,'kitchen-floor')];note('kitchen-entry',7,'flush_material_joint',0,ids);}
+ if(room(6)?.geometry?.openings?.some(q=>q.id==='shower-entry'))note('shower-entry',6,'flush_material_joint',0,[]);
+ const dz6=z-levels[6];
+ if(Number.isFinite(dz6)&&Math.abs(dz6)>.01)for(const a of r.architecture.filter(q=>q.id.startsWith('shower-entry-detail-leaf-')))shift(a,dz6);
+ r.doorway_floor_transitions=transitions;
+}
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
@@ -1962,6 +2018,7 @@ function openDatabase(D,db){
  reconstructBedroomDoor(db);
  instantiateSharedInteriorDoors(db);
  completeSharedWoodFloor(db);
+ completeDoorwayFloorTransitions(db);
  completeEntryBaseboards(db);
  inventoryApartment(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
