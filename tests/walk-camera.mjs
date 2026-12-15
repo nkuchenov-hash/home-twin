@@ -42,3 +42,18 @@ let shown=true;const obstacle=furnitureCollision(syntheticFurniture,()=>shown);
 assert.ok(obstacle(300,300));assert.ok(!obstacle(1200,1200),'High shelves must not block walking');shown=false;assert.ok(!obstacle(300,300),'Hidden furniture must not block walking');
 const occupied=furnitureCollision(records);const bed=records.photo_objects.find(o=>o.id===1001);const part=bed.parts.find(p=>p[5]>100);assert.ok(occupied(part[0]+part[3]/2,part[1]+part[4]/2));
 console.log('Furniture collision and visibility checks passed');
+
+const {bathroomDoor,splitDoorMesh}=require('../walk-camera.js');
+const bathDoor=bathroomDoor(records);assert.ok(bathDoor&&bathDoor.length>600);
+function boxTriangles(x,y,z,X,Y,Z){const p=[[x,y,z],[X,y,z],[X,Y,z],[x,Y,z],[x,y,Z],[X,y,Z],[X,Y,Z],[x,Y,Z]],out=[];for(const f of [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]])for(const i of [f[0],f[1],f[2],f[0],f[2],f[3]])out.push(p[i]);return out}
+const [hx,hy]=bathDoor.hinge,W=bathDoor.length,H=bathDoor.height;
+const leaf=boxTriangles(hx+5,hy-W+7,20,hx+45,hy-7,H-25);
+const frame=boxTriangles(hx-8,hy+1,0,hx+145,hy+35,H+30);
+const fakeMesh=leaf.concat(frame),raw=new Uint8Array(fakeMesh.length*16),dv=new DataView(raw.buffer);
+fakeMesh.forEach((p,i)=>{p.forEach((v,j)=>dv.setFloat32(i*16+j*4,v,true));raw.set([150,100,60,255],i*16+12)});
+const descriptor={b:{id:63,n:fakeMesh.length},p:{size:3,type:5126,stride:16,offset:0},raw};
+const split=splitDoorMesh([descriptor],bathDoor);assert.ok(split,'Identify a separate leaf without moving the jamb');
+assert.equal(split.leafTriangles,leaf.length/3);assert.equal(split.frameTriangles,frame.length/3);
+assert.equal(splitDoorMesh([{...descriptor,b:{id:63,n:frame.length},raw:raw.slice(leaf.length*16)}],bathDoor),null,'No guessed door leaf when only the frame is available');
+
+console.log('Bathroom door leaf/frame separation verified on synthetic archive buffer');
