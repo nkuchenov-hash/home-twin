@@ -1856,15 +1856,42 @@ function completeCupboardJunction(db){
 }
 
 // Derive the missing cupboard corner cut from its existing physical wall faces.
+// Owner-confirmed ordinary right angle: align only the living-side face
+// above the left cupboard back wall. Preserve the cupboard below that plane.
+function reconcileLivingStraightCorner(db){
+ const r=db.records,room=r.rooms.find(q=>q.id===5),floor=r.floors.find(q=>q.id===room.geometry.floor_id),face=id=>r.architecture.find(q=>q.id===id);
+ const left=bounds(face('face-3438717').triangles.flat())[0],old=bounds(face('face-3438770').triangles.flat())[0],y=bounds(face('face-3437215').triangles.flat())[3],Y=bounds(face('face-3438678').triangles.flat())[3];
+ if(Math.abs(old-left)<.001)return;
+ assert(old>left&&Y>y&&old-left<100,'living straight corner owner correction');
+ const map=p=>p[0]>=left-.01&&p[0]<=old+.01&&p[1]>=y-.01&&p[1]<=Y+.01?[left,p[1],...p.slice(2)]:p;
+ const ring=floor.rings[0],before=area(ring);
+ floor.rings=floor.rings.map(q=>q.map(map));floor.area=area(floor.rings[0])/1e6;
+ for(const [kind,n] of [['floor',1],['ceiling',-1]]){
+  const q=face(kind+'-room-5'),z=q.triangles[0][0][2];
+  q.triangles=triangulateFace(floor.rings.map(ring=>ring.map(p=>[...p,z])),[0,0,n]);
+ }
+ room.geometry.bounds=bounds(floor.rings.flat());room.geometry.area_m2=floor.area;
+ const ids=['face-3436565','face-3437199','face-3437215','face-3438656','face-3438668','face-3438678','face-3438686','face-3438694','face-3438770','face-3438796'];
+ const triArea=t=>{const a=t[1].map((x,i)=>x-t[0][i]),b=t[2].map((x,i)=>x-t[0][i]);return Math.hypot(a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])/2;};
+ for(const q of r.architecture.filter(q=>ids.includes(q.id))){
+  q.triangles=q.triangles.map(tr=>tr.map(map)).filter(tr=>triArea(tr)>1e-7);
+  q.source_status='owner_confirmed_straight_living_corner_working_coordinates';q.field_verified=false;
+ }
+ r.architecture=r.architecture.filter(q=>!ids.includes(q.id)||q.triangles.length);
+ const w=r.walls.find(q=>q.id==='wall-section-12');
+ w.rings=w.rings.map(q=>q.map(map));
+ for(const q of r.segments.filter(q=>ids.includes('face-'+q.id))){q.a=map(q.a);q.b=map(q.b);q.length=Math.hypot(...q.a.map((v,i)=>v-q.b[i]));}
+ r.living_straight_corner_audit={old_inside_x_mm:old,new_inside_x_mm:left,range_y_mm:[y,Y],removed_offset_mm:old-left,added_clear_floor_mm2:area(floor.rings[0])-before,source_status:'owner_confirmed_no_step_working_coordinates',field_verified:false};
+}
 function reconcileLivingCornerJunctions(db){
  const r=db.records,face=id=>r.architecture.find(q=>q.id===id),wall=id=>r.walls.find(q=>q.id===id),B=id=>bounds(face(id).triangles.flat());
  const back=B('face-3437056'),side=B('face-3437072'),jamb=B('face-3438536'),room=B('face-3437215');
  const a=wall('wall-section-1'),b=wall('wall-section-12'),left=back[0],x=side[0],X=jamb[0],y=back[1],Y=room[3],front=jamb[1];
  assert(X>x&&Y>y&&y>front&&Math.abs(back[2]-x)<.01,'left cupboard physical returns');
- const oldBack=b.rings.filter(q=>q.every(p=>p[0]>=left-.01&&p[0]<=x+.01&&p[1]>=y-.01&&p[1]<=Y+.01));
- assert(oldBack.length>0,'left cupboard back wall section');
  const rect=(x,y,X,Y)=>[[x,y],[X,y],[X,Y],[x,Y],[x,y]];
- b.rings=b.rings.filter(q=>!oldBack.includes(q));b.rings.push(rect(left,y,x,Y));
+ // Snap the existing back wall's junction edge to the exact side face;
+ // preserve the rest of the section, including the straightened room corner.
+ b.rings=b.rings.map(q=>q.map(p=>Math.abs(p[0]-x)<.01&&p[1]>=y-.01&&p[1]<=Y+.01?[x,Math.abs(p[1]-y)<.01?y:Math.abs(p[1]-Y)<.01?Y:p[1]]:p));
  a.rings=[rect(x,front,X,Y)];
  a.source_refs=['face-3437072','face-3438536','face-3437215','face-3437056'];
  a.source_status='calculated_from_existing_left_cupboard_and_door_returns';
@@ -3264,6 +3291,7 @@ function openDatabase(D,db){
  alignLivingEntranceFront(db);
  reconcileBedroomEastPartition(db);
  reconcileLivingNorthPartition(db);
+ reconcileLivingStraightCorner(db);
  completeSharedWoodFloor(db);
  completeDoorwayFloorTransitions(db);
  completeEntryBaseboards(db);
