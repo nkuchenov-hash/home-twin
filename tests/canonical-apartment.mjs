@@ -857,6 +857,11 @@ assert.ok(fixturePatched.includes("for(const o of ph.objects){if(o.render_suppre
 assert.throws(()=>materialWindow.HomeOffice.patchFixtureMeshes('incompatible renderer'),/fixture geometry source/);
 const fixtureBody=fixturePatched.slice(0,fixturePatched.indexOf('for(const o of ph.objects)'));
 const fixtureMesh=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(()=>[255,255,255,255],()=>[]);
+const oval=photographedVanity.parts[5],cutVertices=fixtureMesh(photographedVanity.parts[1],photographedVanity,1);
+assert.ok(cutVertices.length>100,'Wood corners around elliptical inset basin are missing');
+assert.ok(cutVertices.every(p=>Math.hypot((p[0]-oval[0]-oval[3]/2)/(oval[3]/2),(p[1]-oval[1]-oval[4]/2)/(oval[4]/2))>=.93999),'Countertop must not cover oval basin');
+for(const id of [1029,1030]){const o=r.photo_objects.find(q=>q.id===id);const v=fixtureMesh(o.parts[0],o,0);assert.ok(v.length>1000,'Draped fabric not tessellated');assert.ok(o.parts.slice(1).every((p,i)=>fixtureMesh(p,o,i+1).length===0),'Detached fabric strips still rendered');assert.ok(v.every(p=>p.slice(0,3).every((x,i)=>x>=o.preview_bounds[0][i]-1e-6&&x<=o.preview_bounds[1][i]+1e-6)),'Fabric exceeds recorded bounds');}
+
 for(const [id,index,shape] of [[1015,5,'basin'],[1016,0,'ellipse_y'],[1018,2,'seat']]){
  const object=r.photo_objects.find(o=>o.id===id);assert.equal(object.part_shapes[index],shape);
  const q=object.parts[index],v=fixtureMesh(q,object,index);assert.ok(v.length>100,'Fixture shape not tessellated: '+id);
