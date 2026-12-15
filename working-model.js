@@ -2484,7 +2484,50 @@ function compile(D,g){
 
 // Closed, smooth rounded upholstery with continuous analytic normals.
 // Tessellation is a geometric detail, never a fabric grid or wireframe.
+// Office sofa: a sewn, stuffed cushion is a pair of curved fabric panels
+// joined at a thin continuous perimeter, not a chamfered cuboid.
+function sewnBackCushionVertices(q,color){
+ const [x,y,z,w,d,h]=q,m=q[7]||{},out=[],N=40,M=30;
+ const clamp01=v=>Math.max(0,Math.min(1,v));
+ const sub=(a,b)=>a.map((v,i)=>v-b[i]),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>{const n=Math.hypot(...a)||1;return a.map(t=>t/n)};
+ function point(u,v,side){
+  const U=2*u-1,V=2*v-1,au=Math.abs(U),av=Math.abs(V);
+  // Four lifted corners; the top and bottom hems sag toward the middle.
+  const taper=1-.065*Math.pow(1-av,1.2);
+  const yy=y+d*(.5+.5*U*taper);
+  const topDip=(m.top_center_dip_mm||42)*(1-Math.pow(au,2.4));
+  const bottomRise=12*(1-au*au);
+  const zz=z+bottomRise+v*(h-topDip-bottomRise);
+  const center=.38+.25*v+.025*Math.sin(Math.PI*U)*Math.sin(Math.PI*v);
+  const fullness=Math.pow(Math.max(0,(1-Math.pow(au,2.7))*(1-Math.pow(av,2.4))),.48);
+  const folds=(.019*Math.sin(U*29+V*3)*Math.exp(-Math.pow((au-.87)/.15,2))+
+    .027*Math.sin(U*23+V*5)*Math.exp(-Math.pow((v-.09)/.14,2)))*fullness;
+  const thickness=side<0?.46:.31;
+  const xx=x+w*clamp01(center+side*(.008+thickness*fullness+folds));
+  return [xx,yy,zz];
+ }
+ function vertex(u,v,side){const p=point(u,v,side),e=.0004;
+  const du=sub(point(Math.min(1,u+e),v,side),point(Math.max(0,u-e),v,side)),dv=sub(point(u,Math.min(1,v+e),side),point(u,Math.max(0,v-e),side));
+  let n=unit(cross(du,dv));if(n[0]*side<0)n=n.map(t=>-t);
+  return [...p,...n,color];
+ }
+ function emit(a,b,c){const n=cross(sub(b.slice(0,3),a.slice(0,3)),sub(c.slice(0,3),a.slice(0,3)));if(Math.hypot(...n)<1e-8)return;if(n.reduce((v,t,i)=>v+t*(a[i+3]+b[i+3]+c[i+3]),0)<0)out.push(a,c,b);else out.push(a,b,c);}
+ for(const side of [-1,1])for(let i=0;i<N;i++)for(let j=0;j<M;j++){
+  const a=vertex(i/N,j/M,side),b=vertex((i+1)/N,j/M,side),c=vertex((i+1)/N,(j+1)/M,side),e=vertex(i/N,(j+1)/M,side);emit(a,b,c);emit(a,c,e);
+ }
+ const path=[];for(let i=0;i<N;i++)path.push([i/N,0]);for(let i=0;i<M;i++)path.push([1,i/M]);for(let i=0;i<N;i++)path.push([1-i/N,1]);for(let i=0;i<M;i++)path.push([0,1-i/M]);
+ const seamR=m.edge_seams?.[0]?.radius_mm||2.6,seamColor=color.map((v,i)=>i===3?v:Math.round(v*.78));
+ const centers=path.map(([u,v])=>{const a=point(u,v,-1),b=point(u,v,1);return a.map((t,i)=>(t+b[i])/2)});
+ const rings=centers.map((p,i)=>{const a=centers[(i+centers.length-1)%centers.length],b=centers[(i+1)%centers.length],t=unit(sub(b,a)),S=unit(cross(t,[1,0,0])),R=unit(cross(S,t));return Array.from({length:10},(_,k)=>{const a=k*Math.PI/5,n=unit(R.map((v,j)=>v*Math.cos(a)+S[j]*Math.sin(a)));return [...p.map((v,j)=>Math.max(q[j],Math.min(q[j]+q[j+3],v+seamR*n[j]))),...n,seamColor]})});
+ for(let i=0;i<path.length;i++){
+  const A=path[i],B=path[(i+1)%path.length],p=centers[i],P=centers[(i+1)%path.length],n=unit(cross(sub(P,p),[1,0,0]));
+  const a=[...point(...A,-1),...n,color],b=[...point(...B,-1),...n,color],c=[...point(...B,1),...n,color],e=[...point(...A,1),...n,color];emit(a,b,c);emit(a,c,e);
+  for(let j=0;j<10;j++){const a=rings[i][j],b=rings[(i+1)%path.length][j],c=rings[(i+1)%path.length][(j+1)%10],d=rings[i][(j+1)%10];emit(a,b,c);emit(a,c,d);}
+ }
+ return out;
+}
 function smoothUpholsteryVertices(q,color){
+ if(q[7]?.sewn_back_cushion)return sewnBackCushionVertices(q,color);
  const h=q.slice(3,6).map(v=>v/2),c=q.slice(0,3).map((v,i)=>v+h[i]),meta=q[7]||{};
  const r=Math.max(.1,Math.min(meta.radius_mm||25,...h.map(v=>v*.96))),core=h.map(v=>v-r);
  const samples=h.map(v=>[-v,-v+r*.2,-v+r*.4,-v+r*.6,-v+r*.8,-v+r,...((meta.pillow_softness||meta.backrest_front_profile||meta.arm_panel_side||meta.seat_wrinkle_mm||meta.decorative_softness||meta.cloth_fold)?Array.from({length:meta.seat_wrinkle_mm?39:19},(_,i)=>-v+r+(2*v-2*r)*(i+1)/(meta.seat_wrinkle_mm?40:20)):[]),v-r,v-r*.8,v-r*.6,v-r*.4,v-r*.2,v]);
