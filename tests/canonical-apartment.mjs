@@ -853,6 +853,13 @@ const threshold=r.architecture.find(q=>q.id==='entrance-tile-floor-threshold');
 assert.ok(threshold?.triangles.length,'Measured entrance threshold not generated');
 const thresholdY=threshold.triangles.flat().map(p=>p[1]);
 assert.ok(Math.abs(Math.max(...thresholdY)-Math.min(...thresholdY)-1315)<.01,'Threshold must use owner clear span, not archive wall width');
+// Current hall photographs override obsolete archive spotlights.
+for(const id of [65,66,67,68,85]){assert.ok(!r.objects.some(q=>q.id===id),'Obsolete hall wall lamp '+id);assert.ok(result.skipObjects.has(id),'Obsolete hall mesh '+id);}
+const hallRack=r.photo_objects.find(q=>q.id===13128);
+assert.ok(hallRack?.parts.length>30&&engine.isHideableFurniture(hallRack),'Existing hall tree missing from furniture');
+assert.equal(hallRack.actual_dimensions_mm,null,'Do not certify photo-estimated rack dimensions');
+assert.ok(r.architecture.some(q=>q.id==='entry-kitchen-globe-preview'&&q.room_id===3),'Second hall globe missing');
+assert.ok(r.photo_objects.some(q=>q.id===13129&&!engine.isHideableFurniture(q)),'Second pendant suspension must remain visible');
 const shell=read('index.html');
 assert.match(shell,/<script src="office-update-loader\.js\?v=[^"]+"><\/script>/,'Published shell must load the versioned shared-drawing module');
 assert.ok(!shell.includes('office-sheet.js')&&!shell.includes('office-workspace.js'),'Published shell embeds an alternate office drawing');
