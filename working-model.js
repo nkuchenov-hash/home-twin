@@ -2535,7 +2535,7 @@ function architecturalPlan(r){
     if(Number.isFinite(near))return [{id:'corridor-measured-cross-section',room_id:3,a:[cut,near],b:[cut,near+e.entry_width_mm],length_mm:e.entry_width_mm,source_status:'calculated_working',axis:1}];
    }
   }
-  if(room.id===4||room.id===9){const labels=room.id===4?['Ширина у входа','Ширина у окна','Длина']:['Ширина','Длина'];const known=r.measurements.filter(d=>d.room_id===room.id&&labels.includes(d.label)&&d.a&&d.b);if(known.length===labels.length)return known.map(d=>({...d,axis:Math.abs(d.b[0]-d.a[0])>=Math.abs(d.b[1]-d.a[1])?0:1}));}
+  if(room.id===4||room.id===9){const labels=room.id===4?['Ширина у входа','Ширина у окна','Длина']:['Ширина','Длина'];const known=r.measurements.filter(d=>d.room_id===room.id&&labels.includes(d.label)&&d.a&&d.b);if(known.length===labels.length)return known.map(d=>({...d,overview_eligible:room.id!==9,axis:Math.abs(d.b[0]-d.a[0])>=Math.abs(d.b[1]-d.a[1])?0:1}));}
   const bounds=external?room.geometry.bounds:[x,y,X,Y], [a,b,c,d]=bounds;
   // Bounding envelopes are not clear wall-to-wall dimensions of L-shaped or sloped rooms.
   // Allow the overview only when the floor is rectangular within 5 mm of its boundary.
@@ -2570,6 +2570,44 @@ function architecturalPlan(r){
  return {cut_height_mm:1000,balcony_doors:balconyDoors,wall_sections:records.map(q=>({id:q.id,rings:q.rings,source_status:q.source_status})),openings,wall_boundary:result,room_dimensions:dims,source:'canonical_runtime_geometry'};
 }
 
+
+function alignLivingEntranceFront(db){
+ const r=db.records,a=r.living_wardrobe_geometry_audit.entry_cupboard;
+ const target=a.working_closed_frame_plane_y_mm,left=r.architecture.find(q=>q.id==='face-3438814');
+ const door=r.rooms.find(q=>q.id===5).geometry.openings.find(q=>q.id==='living-entry'),d=door.working_detail;
+ const old=Math.min(...left.triangles.flat().map(p=>p[1])),delta=target-old,near=(v,y)=>Math.abs(v-y)<.02;
+ if(Math.abs(delta)<.02)return;
+ const map=p=>near(p[1],old)?[p[0],target,...p.slice(2)]:p.slice();
+ const shift=(p,dy)=>[p[0],p[1]+dy,...p.slice(2)];
+ const faceIds=['face-3435203','face-3436565','face-3437072','face-3438159','face-3438536','face-3438612','face-3438619','face-3438647','face-3438705','face-3438770','face-3438814','face-3438828','face-3438922','face-3438941'];
+ for(const q of r.architecture.filter(q=>faceIds.includes(q.id)))q.triangles=q.triangles.map(tr=>tr.map(map));
+ for(const q of r.walls.filter(q=>['wall-section-1','wall-section-12'].includes(q.id)))q.rings=q.rings.map(ring=>ring.map(map));
+ for(const q of r.segments.filter(q=>faceIds.includes('face-'+q.id))){q.a=map(q.a);q.b=map(q.b);q.length=Math.hypot(...q.a.map((v,i)=>v-q.b[i]));}
+ for(const q of r.objects.filter(q=>[58,62].includes(q.id))){
+  const dy=target-(q.id===58?7732:7728);
+  q.min=shift(q.min,dy);q.max=shift(q.max,dy);q.outline=q.outline.map(ring=>ring.map(p=>shift(p,dy)));
+  q.asset_translation_mm=(q.asset_translation_mm||[0,0,0]).map((v,i)=>i===1?v+dy:v);
+ }
+ const dy=target-d.working_leaf_closed_bounds_mm[1];
+ for(const q of r.architecture.filter(q=>q.id.startsWith('living-entry-detail-')||q.id.startsWith('living-entry-shared-frame-')))q.triangles=q.triangles.map(tr=>tr.map(p=>shift(p,dy)));
+ for(const q of r.plan_features.filter(q=>q.entity_id==='living-entry')){
+  if(q.points)q.points=q.points.map(p=>shift(p,dy));
+  if(q.closed_leaf)q.closed_leaf=q.closed_leaf.map(p=>shift(p,dy));
+  if(q.swing?.points)q.swing.points=q.swing.points.map(p=>shift(p,dy));
+ }
+ d.working_hinge_world_xy_mm=shift(d.working_hinge_world_xy_mm,dy);
+ d.working_leaf_closed_bounds_mm=d.working_leaf_closed_bounds_mm.map((v,i)=>i===1||i===4?v+dy:v);
+ d.working_opening_bounds_mm[1]=target;
+ if(door.swing?.hinge_world_xy_mm)door.swing.hinge_world_xy_mm=shift(door.swing.hinge_world_xy_mm,dy);
+ const hall=r.rooms.find(q=>q.id===3),f=r.floors.find(q=>q.id===hall.geometry.floor_id),mesh=r.architecture.find(q=>q.id==='face-'+f.id);
+ f.rings=f.rings.map(ring=>ring.map(p=>p[0]>=3246-.1&&p[0]<=4196?map(p):p));
+ f.area=f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);
+ hall.geometry.area_m2=f.area;
+ if(mesh){const z=mesh.triangles[0][0][2];mesh.triangles=triangulateFace(f.rings.map(ring=>ring.map(p=>[...p,z])),[0,0,1]);}
+ r.living_wardrobe_geometry_audit.areas_m2.corridor=f.area;
+ r.living_entrance_front_audit={source_status:'owner_confirmed_coplanarity_archive_absolute_anchor_provisional',front_y_mm:target,old_left_front_y_mm:old,old_step_mm:-delta,door_translation_mm:dy,wardrobe_reference_plane_y_mm:r.rooms.find(q=>q.id===9).working.anchor[1],wardrobe_reference_status:'preserved_measured_envelope_archive_reference_not_equated_to_finished_facade',field_verified:false};
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
@@ -2590,6 +2628,7 @@ function openDatabase(D,db){
  reconstructLivingDoor(db);
  reconstructBedroomDoor(db);
  instantiateSharedInteriorDoors(db);
+ alignLivingEntranceFront(db);
  reconcileBedroomEastPartition(db);
  reconcileLivingNorthPartition(db);
  completeSharedWoodFloor(db);
