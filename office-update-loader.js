@@ -13,9 +13,30 @@ window.HomeOffice={
   for(let y=0;y<height;y++)for(let x=x0;x<x1;x++){const i=4*(y*width+x);for(let c=0;c<3;c++)pixels[i+c]=color[c];pixels[i+3]=255}
   return true;
  },
+ // Bathroom joints are produced exclusively by the canonical measured geometry.
+ // Legacy photo atlas must not repeat its own (unscaled) joints on these faces.
+ flattenBathroomWallAtlasPixels(pixels,width,height,swatches){
+  if(!Array.isArray(swatches)||!swatches.length||!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||pixels.length!==width*height*4)return [];
+  const changed=[];
+  for(const s of swatches){
+   const key=String(s.material||'').toLowerCase().replace(/[^a-z0-9]+/g,'_');
+   if(/floor|wood|plank|parquet|ground|ceiling|roof/.test(key))continue;
+   if(!(/tile|ceramic|faience|porcelain/.test(key)||/(bath|bathroom).*(wall|white)|(wall|white).*(bath|bathroom)/.test(key)))continue;
+   if(!Number.isInteger(s.index)||s.index<0||s.index>=swatches.length)continue;
+   const x0=Math.round(s.index*width/swatches.length),x1=Math.round((s.index+1)*width/swatches.length);
+   if(x1<=x0)continue;
+   // White is the neutral albedo multiplier; the ceramic and grout colours
+   // remain those of the canonical geometry, not the sampled photograph.
+   for(let y=0;y<height;y++)for(let x=x0;x<x1;x++){const p=4*(y*width+x);pixels[p]=pixels[p+1]=pixels[p+2]=pixels[p+3]=255;}
+   changed.push(s.material);
+  }
+  return changed;
+ },
  async prepareMaterials(html,state){
   const sofa=state.db.records.photo_objects.find(o=>o.id===1008&&Number(o.room)===4);
-  if(sofa?.upholstery_material?.pattern!=='none')return html;
+  const plainSofa=sofa?.upholstery_material?.pattern==='none';
+  const geometryOnlyBath=state.db.records.bathroom_tile_profile?.render_texture_policy==='canonical_geometry_only';
+  if(!plainSofa&&!geometryOnlyBath)return html;
   const re=/<script\b[^>]*\bid=(["'])material-data\1[^>]*>([\s\S]*?)<\/script>/i;
   const m=html.match(re);
   if(!m){console.warn('Home Twin: original material atlas unavailable');return html}
@@ -25,10 +46,13 @@ window.HomeOffice={
    const c=document.createElement('canvas');c.width=atlas.naturalWidth;c.height=atlas.naturalHeight;
    const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(atlas,0,0);
    const img=ctx.getImageData(0,0,c.width,c.height);
-   if(!this.flattenSofaAtlasPixels(img.data,c.width,c.height,md.swatches))return html;
+   const sofaChanged=plainSofa&&this.flattenSofaAtlasPixels(img.data,c.width,c.height,md.swatches);
+   const bathroomChanged=geometryOnlyBath?this.flattenBathroomWallAtlasPixels(img.data,c.width,c.height,md.swatches):[];
+   if(geometryOnlyBath&&!bathroomChanged.length)console.warn('Home Twin: no matching legacy wall-ceramic swatch; inspect material atlas names',md.swatches.map(s=>s.material));
+   if(!sofaChanged&&!bathroomChanged.length)return html;
    ctx.putImageData(img,0,0);md.atlas=c.toDataURL('image/png');
    return html.replace(re,()=>m[0].replace(m[2],JSON.stringify(md).replace(/</g,'\\u003c')));
-  }catch(e){console.warn('Home Twin: plain sofa material could not be prepared',e);return html}
+  }catch(e){console.warn('Home Twin: canonical material preparation failed',e);return html}
  },
  async load(key,entry){
   try{
