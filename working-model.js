@@ -599,22 +599,24 @@ function completeBathroomDetails(db){
   const wallRects=el.details.filter(q=>q.kind==='wall').map(q=>{const us=q.ring.map(v=>v[0]),hs=q.ring.map(v=>v[1]);return [Math.min(...us),Math.max(...us),Math.min(...hs),Math.max(...hs)]});
   const profile=r.bathroom_tile_profile;
   assert(profile?.profile_field_verified===false&&profile?.measured_grout_mm===joint&&profile?.measured_tile_dimensions_mm?.[0]===tw&&profile?.measured_tile_dimensions_mm?.[1]===th,'canonical tile profile or measured module mismatch');
-  const grout=wallRects.flatMap(v=>surf(...v,profile.grout_surface_offset_working_mm));
-  // One tile grid only. The previous separate bevel geometry made an
-  // extra, visibly displaced set of highlights, giving a double-grid effect.
-  // Keep the 180x115 ceramic face and 3 mm grout as separate material areas
-  // on the same canonical wall, with no secondary beveled outline.
-  const tiles=[];
+  // One measured planar mosaic; disjoint ceramic and grout polygons.
+  const grout=[],tiles=[];
   const faceOffset=profile.grout_surface_offset_working_mm+profile.face_raise_from_grout_working_mm;
   const gridStart=Number.isFinite(finish.horizontal_grid_start_mm)?finish.horizontal_grid_start_mm:(finish.horizontal_grid_anchor==='outer_corner'?(len%(tw+joint)-(tw+joint)):0);
-  const gridPitch=tw+joint,firstU=gridStart+Math.floor((0-gridStart)/gridPitch)*gridPitch;
-  for(let u=firstU;u<len;u+=gridPitch)for(let h=0;h<H;h+=th+joint){
-   // The physical tile is 180 x 115 mm, independent of the joint thickness.
-   const u0=u+joint/2,u1=u0+tw,h0=h+joint/2,h1=h0+th;
+  const gridPitch=tw+joint,verticalPitch=th+joint,firstU=gridStart+Math.floor((0-gridStart)/gridPitch)*gridPitch;
+  const emit=(out,u0,u1,h0,h1)=>{
    for(const [l,r,bot,top] of wallRects){
     const aa=Math.max(l,u0),bb=Math.min(r,u1),cc=Math.max(bot,h0),dd=Math.min(top,h1);
-    if(bb-aa>1&&dd-cc>1)tiles.push(...surf(aa,bb,cc,dd,faceOffset));
+    if(bb-aa>1e-4&&dd-cc>1e-4)out.push(...surf(aa,bb,cc,dd,faceOffset));
    }
+  };
+  for(let u=firstU;u<len;u+=gridPitch)for(let h=0;h<H;h+=verticalPitch){
+   const u0=u+joint/2,u1=u0+tw,h0=h+joint/2,h1=h0+th;
+   emit(tiles,u0,u1,h0,h1);
+   emit(grout,u,u0,h,h+verticalPitch);
+   emit(grout,u1,u+gridPitch,h,h+verticalPitch);
+   emit(grout,u0,u1,h,h0);
+   emit(grout,u0,u1,h1,h+verticalPitch);
   }
   const shared={room_id:2,kind:'finish',source_status:finish.source_status,
    render_only:true,field_verified:false,source_refs:finish.source_refs};
