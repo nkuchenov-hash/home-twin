@@ -2262,7 +2262,7 @@ function syncSharedExteriorWalls(db){
  const pier=(id,ring,room,refs,z0,z1)=>r.walls.push({id:pre+id,rings:[ring],room_ids:room?[room]:[],source_status:status,field_verified:false,vertical_range_mm:[z0,z1],source_refs:refs});
  for(const s of t.windows){
   const w=r.windows.find(w=>w.id===s.id),room=r.rooms.find(o=>o.id===s.room);if(!w||!room)continue;
-  const {axis,sign,inside,lo,hi,bottom,top}=s,onRun=run?.window_ids.includes(s.id),T=onRun?(facade-inside)*sign:defaultT,D=T-F-E;
+  const {axis,sign,inside,lo,hi,bottom,top}=s,onRun=run?.window_ids.includes(s.id),northReference=s.room===5&&axis===1&&sign===1?reference?.outer_end_y_mm:null,T=onRun?(facade-inside)*sign:Number.isFinite(northReference)?(northReference-inside)*sign:defaultT,D=T-F-E;
   assert(D>0,'positive internal reveal on common facade');
   const P=(a,d,z)=>axis===0?[inside+sign*d,a,z]:[a,inside+sign*d,z],at=d=>inside+sign*d;
   const oldDepth=Math.abs(s.old_outer-inside),z0=17.070033,z1=room.geometry?.ceiling?.world_z_mm??2518.070033,base=s.prefix,common={room_id:s.room,parent_window_id:s.id,render_only:true};
@@ -2365,6 +2365,38 @@ function reconcileMeasuredWallCuts(db){
  }
 }
 // Join the two reconstructed facade piers across the office/living partition.
+// Square the unmeasured bedroom partition using the existing entrance-end anchor.
+function reconcileBedroomEastPartition(db){
+ const r=db.records,room=r.rooms.find(q=>q.id===1),floor=r.floors.find(q=>q.id===room.geometry?.floor_id);
+ const inner=r.segments.find(q=>q.id===3436091),outer=r.segments.find(q=>q.id===3438369),spec=r.exterior_wall_template?.windows.find(q=>q.id===3435245);
+ if(!floor||!inner||!outer||!spec)return;
+ const [far,near]=[inner.a,inner.b].sort((a,b)=>a[1]-b[1]),[farOuter,nearOuter]=[outer.a,outer.b].sort((a,b)=>a[1]-b[1]);
+ const fixed=spec.hi,delta=near[0]-far[0],Y=near[1],y=far[1],targetOuter=nearOuter[0],targetInner=near[0];
+ assert(Y>y&&far[0]>fixed&&delta>0&&targetOuter>targetInner,'bedroom partition archive geometry');
+ const oldAt=(A,B,v)=>mix(A[0],B[0],clamp((v-A[1])/(B[1]-A[1]),0,1));
+ const move=p=>{
+  const [x,t,...rest]=p;if(x<fixed-.01||x>targetOuter+25||t< -400||t>Y+.01)return p;
+  const u=oldAt(far,near,t),v=oldAt(farOuter,nearOuter,t);
+  const x1=Math.abs(x-fixed)<.01?x:Math.abs(x-u)<.01?targetInner:Math.abs(x-v)<.1?targetOuter:x<=u?mix(fixed,targetInner,(x-fixed)/(u-fixed)):x<=v?mix(targetInner,targetOuter,(x-u)/(v-u)):x+targetOuter-v;
+  return [x1,t,...rest];
+ };
+ floor.rings=floor.rings.map(ring=>ring.map(move));floor.area=area(floor.rings[0])/1e6;
+ room.geometry={...room.geometry,bounds:bounds(floor.rings.flat()),area_m2:floor.area,source_status:'calculated_from_orthogonal_partition_entrance_anchor'};
+ for(const q of [...r.walls,...r.uncertain_walls])q.rings=q.rings.map(ring=>ring.map(move));
+ for(const q of r.architecture.filter(q=>q.kind==='architecture'&&q.triangles?.length)){
+  const ts=q.triangles;if(ts.some(tr=>tr.some(p=>move(p)!==p))){q.triangles=ts.map(tr=>tr.map(move));q.source_status='calculated_from_orthogonal_partition_entrance_anchor';q.field_verified=false;}
+ }
+ for(const q of r.segments){const A=move(q.a),B=move(q.b);if(A!==q.a||B!==q.b){q.a=A;q.b=B;q.length=Math.hypot(B[0]-A[0],B[1]-A[1]);q.source_status='working';}}
+ for(const q of r.measurements.filter(q=>q.source_status==='archive'&&q.a&&q.b)){const A=move(q.a),B=move(q.b);if(A!==q.a||B!==q.b){q.a=A;q.b=B;q.length_mm=Math.hypot(...A.map((v,j)=>B[j]-v));q.source_status='calculated_working';}}
+ spec.span=[spec.span[0],targetOuter];
+ for(const id of [inner.id,outer.id]){
+  const seg=r.segments.find(q=>q.id===id),face=r.faces.find(q=>q.id===id);
+  if(!face?.loops?.length)continue;const old=Math.max(...face.loops.flat().map(p=>p[0]));if(old>0)face.loops=face.loops.map(loop=>loop.map(p=>[p[0]*seg.length/old,p[1]]));
+  face.normal=[Math.sign(face.normal[0])||1,0,0];
+ }
+ r.bedroom_east_partition_audit={source_refs:[inner.id,outer.id],archive_inner_skew_mm:delta,inside_plane_x_mm:targetInner,outside_plane_x_mm:targetOuter,field_verified:false,anchor:'existing entrance end; actual width not measured'};
+}
+
 function reconcileNorthFacadeJunction(db){
  const r=db.records,id='shared-north-office-living-junction';
  const left=r.walls.find(q=>q.id==='office-envelope-far-pier-1'),right=r.walls.find(q=>q.id==='shared-exterior-3437783-pier-0');
@@ -2468,6 +2500,7 @@ function openDatabase(D,db){
  reconstructLivingDoor(db);
  reconstructBedroomDoor(db);
  instantiateSharedInteriorDoors(db);
+ reconcileBedroomEastPartition(db);
  completeSharedWoodFloor(db);
  completeDoorwayFloorTransitions(db);
  completeEntryBaseboards(db);
