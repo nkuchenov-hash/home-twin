@@ -868,6 +868,7 @@ assert.ok(fixturePatched.includes("for(const o of ph.objects){if(o.render_suppre
 assert.throws(()=>materialWindow.HomeOffice.patchFixtureMeshes('incompatible renderer'),/fixture geometry source/);
 const fixtureBody=fixturePatched.slice(0,fixturePatched.indexOf('for(const o of ph.objects)'));
 const fixtureMesh=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(()=>[255,255,255,255],()=>[]);
+const faucetMesh=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(x=>x,p=>[p]);const bathTap=r.photo_objects.find(q=>q.id===1027);for(const i of [3,4])assert.equal(faucetMesh(bathTap.parts[i],bathTap,i).length,4,'Cross handle must have stem, two crossbars and cap');assert.equal(faucetMesh(bathTap.parts[6],bathTap,6).length,2,'Hand shower head missing');
 const oval=photographedVanity.parts[5],cutVertices=fixtureMesh(photographedVanity.parts[1],photographedVanity,1);
 assert.ok(cutVertices.length>100,'Wood corners around elliptical inset basin are missing');
 assert.ok(cutVertices.every(p=>Math.hypot((p[0]-oval[0]-oval[3]/2)/(oval[3]/2),(p[1]-oval[1]-oval[4]/2)/(oval[4]/2))>=.93999),'Countertop must not cover oval basin');
