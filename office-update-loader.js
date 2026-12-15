@@ -97,20 +97,43 @@ window.HomeOffice={
   }
   return {material:'office-original-photo:'+name,width,height:h,variants:4,data:Array.from(data)};
  },
- // Owner-approved full floor texture. Its own staggered joints are the visual source;
- // sample it continuously in apartment coordinates, not once per geometric board.
+ // Preserve the approved photograph's grain, but extract individual board faces.
+ // The canonical world-space plank grid supplies the joints, never the photo's perspective.
  async loadApprovedWoodFloor(f){
   const res=await fetch(new URL('materials/approved-wood-floor-20261215.data',location.href),{cache:'no-store'});
   if(!res.ok)throw Error('Approved wood texture HTTP '+res.status);
   const uri=(await res.text()).trim();
   if(!uri.startsWith('data:image/jpeg;base64,'))throw Error('Invalid approved wood texture');
   const im=new Image();im.src=uri;await im.decode();
-  const c=document.createElement('canvas');c.width=1280;c.height=Math.round(c.width*im.naturalHeight/im.naturalWidth);
-  const ctx=c.getContext('2d',{willReadFrequently:true});ctx.imageSmoothingQuality='high';ctx.drawImage(im,0,0,c.width,c.height);
+  // Interior grain strips measured on the approved 1672x941 image:
+  // x start/end, top start/end, bottom start/end. No photographed plank joints.
+  const strips=[
+   [35,1500,18,28,66,87],
+   [35,730,85,96,145,156],
+   [795,1640,96,107,162,178],
+   [35,1230,170,191,229,254],
+   [475,1640,258,283,331,362],
+   [35,945,342,360,411,432],
+   [995,1640,358,375,430,449],
+   [145,1480,434,456,503,526],
+   [675,1640,535,553,607,632],
+   [35,1170,623,644,704,723],
+   [325,1640,736,755,812,841],
+   [35,830,833,849,910,925]
+  ];
+  const c=document.createElement('canvas'),sw=512,sh=64;
+  c.width=sw;c.height=sh*strips.length;
+  const ctx=c.getContext('2d',{willReadFrequently:true});ctx.imageSmoothingQuality='high';
+  const sx=im.naturalWidth/1672,sy=im.naturalHeight/941;
+  strips.forEach(([x0,x1,t0,t1,b0,b1],i)=>{
+   for(let x=0;x<sw;x++){
+    const u=(x+.5)/sw,top=t0+(t1-t0)*u,bottom=b0+(b1-b0)*u;
+    ctx.drawImage(im,(x0+(x1-x0)*x/sw)*sx,top*sy,(x1-x0)*sx/sw,(bottom-top)*sy,x,i*sh,1,sh);
+   }
+  });
   const bytes=ctx.getImageData(0,0,c.width,c.height).data;
   let str='';for(let i=0;i<bytes.length;i+=16384)str+=String.fromCharCode(...bytes.subarray(i,i+16384));
-  const across=f.plank_width_mm*10,along=across*im.naturalWidth/im.naturalHeight;
-  return {material:'owner-approved-wood-floor-20261215',width:c.width,height:c.height,variants:1,data_b64:btoa(str),grid:[...f.origin_xy_mm,across,along]};
+  return {material:'owner-approved-wood-floor-20261215',width:c.width,height:c.height,variants:strips.length,data_b64:btoa(str),grid:[...f.origin_xy_mm,f.plank_width_mm,f.plank_length_mm],joint:[...f.joint_color.slice(0,3).map(v=>v/255),f.joint_mm]};
  },
  async prepareMaterials(html,state){
   const sofa=state.db.records.photo_objects.find(o=>o.id===1008&&Number(o.room)===4);
@@ -288,7 +311,7 @@ window.HomeOffice={
   // Keep reconstructed door materials in the legacy overview.
   // Override only the uniforms of the canonical door draw, then restore them.
   // First-person renderer is an external script and does not go through this patch.
-  const floorRuntime = "<script>\nwindow.htWoodFloor=(function(){\n const node=document.getElementById('ht-wood-pixels'),src=node?JSON.parse(node.textContent):null,cache=new WeakMap(),bathNode=document.getElementById('ht-bath-wood-pixels'),bathSrc=bathNode?JSON.parse(bathNode.textContent):null,bathCache=new WeakMap();\n const declaration='uniform int htFloorMode;uniform sampler2D htFloorTexture;uniform vec4 htFloorGrid;';\n function glsl(is2){return declaration+'vec3 htFloorColor(vec3 p,vec3 joint){if(htFloorMode==3){vec2 b=(p.xy-htFloorGrid.xy)/htFloorGrid.zw;b.x+=mod(floor(b.y),2.0)*0.5;vec2 uv=1.0-abs(mod(b.yx,2.0)-1.0);return joint*(.35+1.3*'+(is2?'texture':'texture2D')+'(htFloorTexture,uv).r);}if(htFloorMode!=2)return joint;vec2 q=(p.xy-htFloorGrid.xy)/htFloorGrid.zw;vec2 uv=1.0-abs(mod(q.yx,2.0)-1.0);return '+(is2?'texture':'texture2D')+'(htFloorTexture,uv).rgb;}';}\n function patchShader(code){if(!/\\bout\\s+vec4\\s+outColor\\s*;/.test(code)||!code.includes('vec3 base=')||!code.includes('void main()'))return code;code=code.replace('void main()',glsl(true)+'void main()');const i=code.lastIndexOf('}');return code.slice(0,i)+'if(htFloorMode==4&&!clay&&!chosen){outColor.rgb=color.rgb*clamp(light,0.96,1.04);}else if(htFloorMode>0&&!clay&&!chosen){outColor.rgb=htFloorColor(world,color.rgb)*clamp(light,0.65,1.15);}'+code.slice(i);}\n function bind(gl,program,group){\n  const loc=gl.getUniformLocation(program,'htFloorMode');if(loc===null)return ()=>{};\n  const before=gl.getUniform(program,loc);const mode=group==='bathroom-floor'&&bathSrc?3:(group==='shared-floor'||group==='shared-floor-joints')&&src?2:group==='shared-floor'||group==='shared-floor-joints'?1:0;gl.uniform1i(loc,mode);\n  if(mode!==2&&mode!==3)return ()=>gl.uniform1i(loc,before);const material=mode===3?bathSrc:src,materialCache=mode===3?bathCache:cache;\n  const unit=Math.max(0,gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS)-1),active=gl.getParameter(gl.ACTIVE_TEXTURE);gl.activeTexture(gl.TEXTURE0+unit);const prev=gl.getParameter(gl.TEXTURE_BINDING_2D);\n  let tex=materialCache.get(gl);if(!tex){tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,material.width,material.height,0,gl.RGBA,gl.UNSIGNED_BYTE,material.data_b64?Uint8Array.from(atob(material.data_b64),c=>c.charCodeAt(0)):new Uint8Array(material.data));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);if(typeof gl.texStorage2D==='function'){gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);}materialCache.set(gl,tex);}else gl.bindTexture(gl.TEXTURE_2D,tex);\n  const sampler=gl.getUniformLocation(program,'htFloorTexture'),grid=gl.getUniformLocation(program,'htFloorGrid');gl.uniform1i(sampler,unit);gl.uniform4fv(grid,material.grid);\n  return ()=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,prev);gl.activeTexture(active);gl.uniform1i(loc,before);};\n }\n return {glsl,patchShader,bind,source:src?{material:src.material,width:src.width,height:src.height,variants:src.variants}:null};\n})();\nwindow.htWoodShaderSource=(gl,s,code)=>gl.shaderSource(s,window.htWoodFloor.patchShader(code));\n</script>";
+  const floorRuntime = "<script>\nwindow.htWoodFloor=(function(){\n const node=document.getElementById('ht-wood-pixels'),src=node?JSON.parse(node.textContent):null,cache=new WeakMap(),bathNode=document.getElementById('ht-bath-wood-pixels'),bathSrc=bathNode?JSON.parse(bathNode.textContent):null,bathCache=new WeakMap();\n const declaration='uniform int htFloorMode;uniform sampler2D htFloorTexture;uniform vec4 htFloorGrid;uniform vec4 htWoodJoint;';\n function glsl(is2){return declaration+'vec3 htFloorColor(vec3 p,vec3 joint){if(htFloorMode==3){vec2 b=(p.xy-htFloorGrid.xy)/htFloorGrid.zw;b.x+=mod(floor(b.y),2.0)*0.5;vec2 uv=1.0-abs(mod(b.yx,2.0)-1.0);return joint*(.35+1.3*'+(is2?'texture':'texture2D')+'(htFloorTexture,uv).r);}if(htFloorMode!=2)return joint;vec2 q=(p.xy-htFloorGrid.xy)/htFloorGrid.zw;float i=floor(q.x);q.y+=mod(i,3.0)/3.0;float j=floor(q.y);vec2 cell=fract(q);vec2 edge=min(cell,1.0-cell)*htFloorGrid.zw;if(min(edge.x,edge.y)<0.5*htWoodJoint.w)return htWoodJoint.rgb;float variant=mod(i*5.0+j*7.0+floor(i/3.0)*2.0+floor(j/5.0)*3.0,12.0);vec2 uv=vec2(mix(0.5/512.0,511.5/512.0,cell.y),(variant+mix(0.5/64.0,63.5/64.0,cell.x))/12.0);return '+(is2?'texture':'texture2D')+'(htFloorTexture,uv).rgb;}';}\n function patchShader(code){if(!/\\bout\\s+vec4\\s+outColor\\s*;/.test(code)||!code.includes('vec3 base=')||!code.includes('void main()'))return code;code=code.replace('void main()',glsl(true)+'void main()');const i=code.lastIndexOf('}');return code.slice(0,i)+'if(htFloorMode==4&&!clay&&!chosen){outColor.rgb=color.rgb*clamp(light,0.96,1.04);}else if(htFloorMode>0&&!clay&&!chosen){outColor.rgb=htFloorColor(world,color.rgb)*clamp(light,0.65,1.15);}'+code.slice(i);}\n function bind(gl,program,group){\n  const loc=gl.getUniformLocation(program,'htFloorMode');if(loc===null)return ()=>{};\n  const before=gl.getUniform(program,loc);const mode=group==='bathroom-floor'&&bathSrc?3:(group==='shared-floor'||group==='shared-floor-joints')&&src?2:group==='shared-floor'||group==='shared-floor-joints'?1:0;gl.uniform1i(loc,mode);\n  if(mode!==2&&mode!==3)return ()=>gl.uniform1i(loc,before);const material=mode===3?bathSrc:src,materialCache=mode===3?bathCache:cache;\n  const unit=Math.max(0,gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS)-1),active=gl.getParameter(gl.ACTIVE_TEXTURE);gl.activeTexture(gl.TEXTURE0+unit);const prev=gl.getParameter(gl.TEXTURE_BINDING_2D);\n  let tex=materialCache.get(gl);if(!tex){tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,material.width,material.height,0,gl.RGBA,gl.UNSIGNED_BYTE,material.data_b64?Uint8Array.from(atob(material.data_b64),c=>c.charCodeAt(0)):new Uint8Array(material.data));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);if(typeof gl.texStorage2D==='function'){gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);}materialCache.set(gl,tex);}else gl.bindTexture(gl.TEXTURE_2D,tex);\n  const sampler=gl.getUniformLocation(program,'htFloorTexture'),grid=gl.getUniformLocation(program,'htFloorGrid');gl.uniform1i(sampler,unit);gl.uniform4fv(grid,material.grid);if(mode===2)gl.uniform4fv(gl.getUniformLocation(program,'htWoodJoint'),material.joint);\n  return ()=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,prev);gl.activeTexture(active);gl.uniform1i(loc,before);};\n }\n return {glsl,patchShader,bind,source:src?{material:src.material,width:src.width,height:src.height,variants:src.variants}:null};\n})();\nwindow.htWoodShaderSource=(gl,s,code)=>gl.shaderSource(s,window.htWoodFloor.patchShader(code));\n</script>";
   html=html.replace(/\bgl\.shaderSource\s*\(/g,'window.htWoodShaderSource(gl,');
   replace('</head>',floorRuntime+'</head>');
   const overviewDrawSource = `<script>
