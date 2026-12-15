@@ -522,9 +522,8 @@ function completeSharedWoodFloor(db){
   }
   // Dry-room planks and joints form a single non-overlapping flat finish.
   // Keep the structural floor for plan/measurement use, not as a second render layer.
-  const flat=!entry;
-  if(flat)base.render_suppressed_by=f.id;
-  else base.color=f.joint_color;
+  const flat=true;
+  base.render_suppressed_by=f.id;
   const [x0,y0,x1,y1]=bounds(floor.rings.flat()),z=z0+(flat?0:.8),groups=f.colors.map(()=>[]),joints=[];
   const emitRect=(rect,target)=>{
    if(rect[1]-rect[0]<1e-8||rect[3]-rect[2]<1e-8)return;
