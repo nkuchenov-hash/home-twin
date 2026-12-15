@@ -504,6 +504,24 @@ function completeCommonBaseboards(db){
    const q=(box[i]-a[i])/u[i],w=(box[i+2]-a[i])/u[i];lo=Math.max(lo,Math.min(q,w));hi=Math.min(hi,Math.max(q,w));}
   return hi>lo?[lo,hi]:null;
  };
+ // Reclip the previously photo-traced entrance runs against the same door casing
+ // envelopes as the newly generated runs. Keep their measured wall-face anchors.
+ if(entry?.runs?.length){
+  const runs=[],triangles=[],quad=(a,b,c,d)=>triangles.push([a,b,c],[a,c,d]);
+  for(const old of entry.runs){
+   const {a,b,normal:n}=old,L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<.1)continue;
+   const u=[(b[0]-a[0])/L,(b[1]-a[1])/L];
+   let ranges=[[0,L]];for(const m of masks){const q=interval(a,u,L,m);if(q)ranges=clip(ranges,...q);}
+   for(const [lo,hi] of ranges){
+    if(hi-lo<.1)continue;
+    const A=[a[0]+u[0]*lo,a[1]+u[1]*lo],B=[a[0]+u[0]*hi,a[1]+u[1]*hi],C=[B[0]+n[0]*t,B[1]+n[1]*t],D=[A[0]+n[0]*t,A[1]+n[1]*t];
+    const l=[A,B,C,D].map(q=>[...q,z]),k=[A,B,C,D].map(q=>[...q,z+h]);
+    quad(l[3],l[2],k[2],k[3]);quad(k[0],k[1],k[2],k[3]);quad(l[0],l[3],k[3],k[0]);quad(l[2],l[1],k[1],k[2]);
+    runs.push({...old,a:A,b:B,length_mm:hi-lo,projection_mm:t});
+   }
+  }
+  entry.runs=runs;entry.triangles=triangles;
+ }
  for(const id of p.room_ids){
   const f=floor(id),ring=f?.rings?.[0];if(!ring?.length)continue;
   const closed=ring.length>1&&Math.hypot(ring[0][0]-ring.at(-1)[0],ring[0][1]-ring.at(-1)[1])<.001?ring.slice(0,-1):ring;
