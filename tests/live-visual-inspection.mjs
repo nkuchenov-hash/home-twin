@@ -5,6 +5,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
 import {checkReference,within} from './visual-reference.mjs';
+import {compareBathTileProfile} from './bath-tile-photo-profile.mjs';
 const root=path.resolve(fileURLToPath(new URL('../',import.meta.url)));
 const out=path.join(root,'live-inspection-output');
 fs.mkdirSync(out,{recursive:true});
@@ -106,6 +107,9 @@ try{
  const horizontal=medianPitch(measured.pixels.lines.hs),vertical=medianPitch(measured.pixels.lines.vs),ratio=horizontal&&vertical?horizontal/vertical:null;
  const stepMm=[horizontal*1500/measured.pixels.height,vertical*1500/measured.pixels.height];
  record('bath-tile-pixels',{horizontal,vertical,ratio,stepMm,expectedStepMm:[183,118],expected:183/118,pose:measured.state.pose});
+ report.bathTilePhotoProfile=compareBathTileProfile(path.join(out,'bath-orthographic.png'),measured.state.pose);
+ record('bath-tile-photo-profile',report.bathTilePhotoProfile);
+ console.log('BATH_TILE_PHOTO_PROFILE '+JSON.stringify(report.bathTilePhotoProfile));
  const meshes=await frame.evaluate(()=>window.homeTwinInspection.meshes());
  assert.ok(meshes.length>0&&meshes.every(m=>m.dimensionsMm.every(Number.isFinite)));
  fs.writeFileSync(path.join(out,'render-meshes.json'),JSON.stringify(meshes,null,2));
