@@ -1992,6 +1992,43 @@ function reconcileLivingRightWallSection(db){
 // Keep the independent owner observation separate from the calculated geometry.
 // A conflict with the provisional archive corner must remain visible, not be
 // overwritten by a derived length or silently resolved by moving another room.
+// Dimension endpoints follow the final physical geometry, not the archived
+// section offsets. Keep the original values separately for diagnostics.
+function syncFinalLivingDimensions(db){
+ const r=db.records,l=r.rooms.find(q=>q.id===5),w=r.rooms.find(q=>q.id===9),f=r.floors.find(q=>q.id===l.geometry.floor_id);
+ const [x0,,x1,north]=bounds(f.rings.flat()),z=w.working.anchor[2];
+ const door=l.geometry.openings.find(q=>q.id==='living-entry'),op=door.working_detail.working_opening_bounds_mm;
+ const wnd=l.geometry.openings.find(q=>q.id==='living-window').opening_bounds_world_mm;
+ const near=r.uncertain_walls.find(q=>q.id==='wall-living-right-near'),far=r.uncertain_walls.find(q=>q.id==='wall-living-right-far'),n=bounds(near.rings[0]);
+ const innerFar=far.rings.flat().filter(p=>Math.abs(p[0]-x1)<.01).map(p=>p[1]),farStart=Math.min(...innerFar),farEnd=Math.max(...innerFar);
+ const set=(id,A,B,refs,label)=>{
+  const d=r.measurements.find(q=>q.id===id);if(!d||d.observed_mm!=null)return;
+  d.archive_dimension??={a:d.a.slice(),b:d.b.slice(),length_mm:d.length_mm,label:d.label};
+  const length=Math.hypot(B[0]-A[0],B[1]-A[1]);
+  Object.assign(d,{a:[...A,z],b:[...B,z],length_mm:length,calculated_mm:length,source_status:'calculated_unverified',source_refs:refs});
+  if(label)d.label=label;
+ };
+ set(-9600,[x1,op[1]],[x1,north],['living-entry',f.id],'От фронтальной плоскости двери до оконной стены');
+ set(-9605,[x0,north],[x1,north],[f.id]);
+ set(-9606,[op[0],op[4]],[op[0],north],['living-entry',f.id]);
+ set(-9607,[x1,n[1]],[x1,n[3]],[near.id],'Длина ближнего участка общей стены');
+ set(-9608,[x1,farStart],[x1,farEnd],[far.id],'Длина дальнего участка по стороне гостиной');
+ set(-9610,[x0,north],[wnd[0],north],['living-window',f.id]);
+ set(-9611,[wnd[0],north],[wnd[3],north],['living-window']);
+ set(-9612,[wnd[3],north],[x1,north],['living-window',f.id]);
+ set(-9613,[op[0],op[1]],[op[3],op[1]],['living-entry']);
+ set(-9614,[op[0],op[1]],[op[0],op[4]],['living-entry']);
+ const y=(op[4]+w.geometry.bounds[3])/2;
+ set(-9615,[x0,y],[w.geometry.bounds[0],y],[f.id,'unverified-section-1','unverified-section-2']);
+ // The far wall has different lengths on its two faces. This elevation is
+ // explicitly the living-room side, not the longer balcony-side edge.
+ const e=r.elevations.find(q=>q.id===far.id);
+ const H=e.geometry.height,L=farEnd-farStart;
+ e.geometry.width=L;e.geometry.rings=[[[[0,0],[L,0],[L,H],[0,H]]]];
+ door.depth_mm=op[4]-op[1];
+ w.geometry.display_bounds=w.geometry.bounds.slice();
+ r.living_dimension_projection_audit={source_status:'calculated_from_final_geometry_not_field_measured',far_wall_living_side_mm:L,far_wall_other_side_mm:bounds(far.rings[0])[3]-bounds(far.rings[0])[1],door_opening_depth_mm:door.depth_mm,updated_ids:[-9600,-9605,-9606,-9607,-9608,-9610,-9611,-9612,-9613,-9614,-9615]};
+}
 function auditLivingMeasuredDepth(db){
  const obs=db.survey.living_main_zone_depth;if(!obs)return;
  const r=db.records,w=r.rooms.find(q=>q.id===9),l=r.rooms.find(q=>q.id===5),floor=r.floors.find(q=>q.id===l.geometry.floor_id);
@@ -3417,6 +3454,7 @@ function openDatabase(D,db){
  fitDoorCasingsAndLeafSections(db.records);
  completeCommonBaseboards(db);
  reconcileFinalRoomAreas(db);
+ syncFinalLivingDimensions(db);
  syncFinalElevationSchedules(db);
  syncLivingCeilingCornice(db);
  syncLivingCeilingPowerOpening(db);
