@@ -1078,7 +1078,9 @@ function officeMeasurementAudit(db){
  add('end-sill-width','Торцевой подоконник: длина',n.sill_length_mm,N.sill[1]-N.sill[0],'measured');
  add('end-sill-left','Торцевой подоконник: от левого угла',n.sill_edges_mm[0],N.sill[0]-x0,'measured');
  add('end-sill-right','Торцевой подоконник: до правого угла',p.far_width_mm-n.sill_edges_mm[1],x0+w.far_width_mm-N.sill[1],'measured');
- add('end-sill-proj','Торцевой подоконник: выступ',n.sill_projection_mm,far-N.sill_front_y,'measured');
+ const projections=n.front_projection_mm_by_end??[n.sill_projection_mm,n.sill_projection_mm];
+ add('end-sill-proj','Торцевой подоконник: выступ вперёд слева',projections[0],far-N.sill_front_y,'measured');
+ add('end-sill-proj-right','Торцевой подоконник: выступ вперёд справа',projections[1],far-(N.sill_front_y_right??N.sill_front_y),'measured');
  add('end-sill-left-overhang','Торцевой подоконник: левый выступ',n.side_overhang_mm[0],null,'measured','исходный обмер; не заменять расчётной центровкой');
  add('end-sill-right-overhang','Торцевой подоконник: правый выступ',n.side_overhang_mm[1],null,'measured','исходный обмер; не заменять расчётной центровкой');
  add('end-niche-residual','Разница ширины ниши по двум цепочкам',null,n.sill_length_mm-n.side_overhang_mm[0]-n.side_overhang_mm[1]-n.wall_plane_niche_width_mm,'calculated','сохранено исходное расхождение, не корректировать обмеры');
@@ -1541,6 +1543,27 @@ function completeOfficeRadiatorConnections(db,room){
  append('left-lower',[[lx,ly,lz[0]],[lx,sy-45,lz[0]],[sx,sy,lz[0]-25],[sx,sy,z0]],s.source_refs[1]);
 }
 
+// One continuous PVC sill: closed body and rounded downward nose share edges,
+ // never overlapping coplanar solids. ring starts with the two room-facing corners.
+function continuousPvcSill(ring,inward,z,body,profile){
+ const h=profile.fascia_height_mm,w=profile.working_nose_depth_mm,ru=profile.working_upper_radius_mm,rl=profile.working_lower_radius_mm;
+ assert(h>body&&body>ru&&w>Math.max(ru,rl)&&h>ru+rl,'PVC sill profile dimensions');
+ const shift=(p,d)=>[p[0]+inward[0]*d,p[1]+inward[1]*d],at=(p,d,zz)=>[...shift(p,d),z+zz];
+ const outline=[shift(ring[0],w),shift(ring[1],w),...ring.slice(2)],tris=[];
+ const face=(pts,n)=>{for(const tr of triangulateFace([pts],n)){const a=tr[1].map((v,i)=>v-tr[0][i]),b=tr[2].map((v,i)=>v-tr[0][i]),c=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];tris.push(c.reduce((sum,v,i)=>sum+v*n[i],0)<0?[tr[0],tr[2],tr[1]]:tr);}};
+ const quad=(a,b,c,d,n)=>face([a,b,c,d],n);
+ const winding=Math.sign(outline.reduce((sum,p,i)=>{const q=outline[(i+1)%outline.length];return sum+p[0]*q[1]-p[1]*q[0]},0));
+ face(outline.map(p=>[...p,z]),[0,0,1]);face(outline.map(p=>[...p,z-body]),[0,0,-1]);
+ for(let i=1;i<outline.length;i++){const a=outline[i],b=outline[(i+1)%outline.length],n=[winding*(b[1]-a[1]),winding*(a[0]-b[0]),0];quad([...a,z],[...b,z],[...b,z-body],[...a,z-body],n);}
+ const section=[[w,0]];
+ for(let i=0;i<=8;i++){const a=Math.PI/2+i*Math.PI/16;section.push([i===8?0:ru+ru*Math.cos(a),i===0?0:-ru+ru*Math.sin(a)]);}
+ for(let i=0;i<=8;i++){const a=Math.PI+i*Math.PI/16;section.push([i===0?0:rl+rl*Math.cos(a),i===8?-h:-h+rl+rl*Math.sin(a)]);}
+ section.push([w,-h],[w,-body]);
+ for(let i=0;i<section.length-1;i++){const [d,a]=section[i],[e,b]=section[i+1],n=[inward[0]*(b-a),inward[1]*(b-a),-(e-d)];quad(at(ring[0],d,a),at(ring[1],d,a),at(ring[1],e,b),at(ring[0],e,b),n);}
+ const tangent=ring[1].map((v,i)=>v-ring[0][i]);for(const [i,sign] of [[0,-1],[1,1]])face(section.map(([d,a])=>at(ring[i],d,a)),[tangent[0]*sign,tangent[1]*sign,0]);
+ return tris;
+}
+
 function completeOfficeDetails(db){
  const r=db.records,room=r.rooms.find(q=>q.id===db.survey.room_id),g=room?.measurement,w=room?.working;
  if(!g?.entrance||!w?.door||!w.end||!w.side||!w.anchor)return;
@@ -1637,19 +1660,30 @@ function completeOfficeDetails(db){
  };
  makeWindow('far',g.end_window,w.end,0,1,w.end.frame_y,x0);
  makeWindow('left',g.side_window,w.side,1,-1,w.side.frame_x,near);
- const thick=g.end_window.sill_thickness_mm??20;
- if(thick>0){
-  const ns=w.end,ss=w.side,sd=g.side_window.sill_dimensions_mm;
-  const endFront=[[ns.sill[0],far],[ns.sill[1],far],[ns.sill[1],ns.sill_front_y],[ns.sill[0],ns.sill_front_y]],endRecess=[[ns.niche[0],far],[ns.niche[1],far],[ns.frame[1],ns.frame_y],[ns.frame[0],ns.frame_y]];
-  for(const ring of [endFront,endRecess])prism('far-sill','sill',ring,ns.sill_z-thick,ns.sill_z);
-  detail('far','sill',ns.sill[0]-x0,ns.sill[1]-x0,ns.sill_z-thick,ns.sill_z);
-  ns.sill_thickness_mm=thick;ns.sill_thickness_status=g.end_window.sill_thickness_status??status;
+ const thick=g.end_window.sill_thickness_mm??20,profile=db.survey.window_sill_profile;
+ if(thick>0&&profile){
+  const ns=w.end,ss=w.side,sd=g.side_window.sill_dimensions_mm,[pl,pr]=g.end_window.front_projection_mm_by_end??[g.end_window.sill_projection_mm,g.end_window.sill_projection_mm];
+  ns.sill_front_y=far-pl;ns.sill_front_y_right=far-pr;ns.front_projection_mm_by_end=[pl,pr];
+  const [a,b]=ns.sill,[n0,n1]=ns.niche,[f0,f1]=ns.frame;
+  const endRing=[[a,far-pl],[b,far-pr],[b,far],[n1,far],[f1,ns.frame_y],[f0,ns.frame_y],[n0,far],[a,far]];
+  const putSill=(key,side,ring,inward,top,l,h,source)=>{
+   const id=prefix+key+'-sill';
+   const triangles=continuousPvcSill(ring,inward,top,thick,profile);
+   architecture.push({id,room_id:room.id,kind:'sill',source_status:source,material_id:profile.id,color:profile.color,triangles,plan_ring:ring,fascia_height_mm:profile.fascia_height_mm,field_verified:false});
+   plan.push({kind:'sill',entity_id:id,room_id:room.id,points:ring,status:source});
+   detail(side,'sill',l,h,top-profile.fascia_height_mm,top);
+  };
+  putSill('far','far',endRing,[0,1],ns.sill_z,a-x0,b-x0,'owner_measured_projection_and_fascia_working_radius');
+  ns.sill_thickness_mm=thick;ns.sill_thickness_status=g.end_window.sill_thickness_status??status;ns.sill_fascia_height_mm=profile.fascia_height_mm;ns.sill_plan_ring=endRing;
   if(sd){
    const [a,b]=sd.edge_positions_plan_y_mm.map(v=>near+v),p=sd.projection_mm,[s0,s1]=ss.opening;
-   const front=[[x0,a],[x0+p,a],[x0+p,b],[x0,b]],recess=[[x0,s0],[ss.frame_x,s0],[ss.frame_x,s1],[x0,s1]];
-   ss.sill={...sd,edges_world_y_mm:[a,b],front_world_x_mm:x0+p,thickness_mm:thick,thickness_status:sd.thickness_status??g.end_window.sill_thickness_status??status};
-   for(const ring of [front,recess])prism('left-sill','sill',ring,ss.sill_z-thick,ss.sill_z);
-   detail('left','sill',a-near,b-near,ss.sill_z-thick,ss.sill_z);
+   const ring=[[x0+p,a],[x0+p,b],[x0,b],[x0,s1],[ss.frame_x,s1],[ss.frame_x,s0],[x0,s0],[x0,a]];
+   ss.sill={...sd,edges_world_y_mm:[a,b],front_world_x_mm:x0+p,thickness_mm:thick,thickness_status:sd.thickness_status??g.end_window.sill_thickness_status??status,fascia_height_mm:profile.fascia_height_mm,plan_ring:ring};
+   putSill('left','left',ring,[-1,0],ss.sill_z,a-near,b-near,'owner_fascia_height_working_side_projection');
+  }
+  const oldDim=r.measurements.find(q=>q.room_id===room.id&&q.label==='Выступ подоконника');
+  if(oldDim){const make=(id,x,p,label)=>({...oldDim,id,a:[x,far-p,z],b:[x,far,z],length_mm:p,calculated_mm:p,observed_mm:p,residual_mm:0,label});
+   r.measurements=r.measurements.filter(q=>q.id!==oldDim.id&&q.id!==-19751);r.measurements.push(make(oldDim.id,a,pl,'Выступ подоконника слева'),make(-19751,b,pr,'Выступ подоконника справа'));
   }
  }
  // Replace only office detail surfaces; retain other rooms and original structural faces.
@@ -1657,7 +1691,7 @@ function completeOfficeDetails(db){
   return pts.every(p=>p[0]>=w.side.frame_x-.01&&p[0]<=x0+w.far_width_mm+.01&&p[1]>=near-.01&&p[1]<=w.end.frame_y+.01)&&pts.some(p=>Math.abs(p[0]-w.side.frame_x)<.01||Math.abs(p[1]-w.end.frame_y)<.01||Math.abs(p[2]-w.end.sill_z)<.01);
  };
  r.architecture=[...r.architecture.filter(a=>!a.id.startsWith(prefix)&&!atOfficeDetail(a)),...architecture];
- r.plan_features=[...r.plan_features.filter(f=>f.entity_id!==prefix+'door'),...plan];
+ r.plan_features=[...r.plan_features.filter(f=>f.entity_id!==prefix+'door'&&f.kind!=='sill'),...plan];
  for(const e of r.elevations.filter(e=>e.geometry?.room_id===room.id)){
   const side=e.geometry.side,extra=parts[side];if(!extra)continue;
   const old=e.geometry.details||[];
@@ -1665,7 +1699,7 @@ function completeOfficeDetails(db){
   e.geometry.details=[...retained,...extra];if(retained.length)e.geometry.rings=e.geometry.details.map(f=>[f.ring]);
   const replaceRows=(rows)=>{const names=new Set(rows.map(q=>q[0]));e.measurements=[...e.measurements.filter(q=>!names.has(q[0])),...rows];};
   if(side==='near')replaceRows([['Высота внутреннего проёма',door.height_mm,ep.actual_height_mm==null?(door.height_status==='calculated_from_confirmed_trim_dimensions'?'расчёт по подтверждённым размерам':door.height_status==='calculated_from_outer_trim_assumed_top_width'?'расчёт по высоте и ширине наличника':'архив SKP, не уточнено'):'обмер'],['Верхний внешний край наличника',door.outer_trim_height_mm??null,ep.outer_trim_height_mm==null?'не измерено':'обмер'],['Ширина верхнего наличника',door.top_trim_width_mm??null,door.top_trim_width_status==='owner_confirmed'?'подтверждено владельцем':door.top_trim_width_status==='assumed_equal_to_side_trim'?'предположительно как боковой':'обмер / расчёт'],['Высота полотна',dh,ep.leaf_height_mm==null?'расчёт, не уточнено':'обмер'],['Зазор под полотном',ep.leaf_bottom_clearance_mm??ep.leaf_bottom_clearance_working_mm??null,ep.leaf_bottom_clearance_mm!=null?'обмер':ep.leaf_bottom_clearance_working_mm!=null?'приближение, согласовано владельцем':'не измерено'],['Толщина полотна',leaf,ep.leaf_thickness_mm!=null?'обмер':'расчёт, не уточнено'],['Открывание',swing?.status==='owner_confirmed'?'Петли слева из кабинета (справа из коридора), внутрь к стене':null,swing?.status==='owner_confirmed'?'со слов владельца':'не уточнено']]);
-  else replaceRows([['Толщина подоконника',thick,g.end_window.sill_thickness_status==='owner_accepted_working'?'согласованный рабочий размер':'расчёт, не уточнено'],['Глубина оконного блока',depth??null,depth==null?'не уточнено':'типовой обмер']]);
+  else replaceRows([['Высота фасада подоконника',profile?.fascia_height_mm??null,'обмер владельца'],...(side==='far'?[['Выступ вперёд слева',w.end.front_projection_mm_by_end?.[0]??null,'обмер владельца'],['Выступ вперёд справа',w.end.front_projection_mm_by_end?.[1]??null,'обмер владельца']]:[]),['Толщина подоконника',thick,g.end_window.sill_thickness_status==='owner_accepted_working'?'согласованный рабочий размер':'расчёт, не уточнено'],['Глубина оконного блока',depth??null,depth==null?'не уточнено':'типовой обмер']]);
  }
  w.unresolved={...w.unresolved,door_leaf_thickness:ep.leaf_thickness_mm==null,door_swing:ep.swing==null,door_open_angle:ep.swing?.open_angle_deg==null,door_handle_geometry:!['measured','owner_accepted_projection_inset_estimated'].includes(ep.swing?.working_handle_estimate?.status),door_leaf_height:ep.leaf_height_mm==null,door_outer_trim_height:ep.outer_trim_height_mm==null,door_top_trim_width:ep.top_trim_width_mm==null,door_leaf_bottom_clearance:ep.leaf_bottom_clearance_mm==null&&ep.leaf_bottom_clearance_working_mm==null,sill_thickness:g.end_window.sill_thickness_mm==null};
  room.ceiling_actual_mm=g.plan.finished_ceiling_mm??room.ceiling_actual_mm;
@@ -2554,11 +2588,11 @@ function syncSharedExteriorWalls(db){
    pier(s.id+'-pier-'+i,ring,s.room,[s.id],z0,z1);
   }
   put(pre+s.id+'-wall-caps','wall',[...quad(P(a,oldDepth,z0),P(b,oldDepth,z0),P(b,T,z0),P(a,T,z0)),...quad(P(a,oldDepth,z1),P(b,oldDepth,z1),P(b,T,z1),P(a,T,z1))],wallColor,{room_id:s.room,parent_window_id:s.id});
-  put(pre+s.id+'-reveals','reveal',[...quad(P(lo,0,bottom),P(lo,T,bottom),P(lo,T,top),P(lo,0,top)),...quad(P(hi,T,bottom),P(hi,0,bottom),P(hi,0,top),P(hi,T,top)),...quad(P(lo,0,top),P(lo,T,top),P(hi,T,top),P(hi,0,top)),...quad(P(lo,T,bottom),P(lo,0,bottom),P(hi,0,bottom),P(hi,T,bottom))],wallColor,common);
+  put(pre+s.id+'-reveals','reveal',[...quad(P(lo,0,bottom),P(lo,T,bottom),P(lo,T,top),P(lo,0,top)),...quad(P(hi,T,bottom),P(hi,0,bottom),P(hi,0,top),P(hi,T,top)),...quad(P(lo,0,top),P(lo,T,top),P(hi,T,top),P(hi,0,top)),...quad(P(lo,T,bottom),P(lo,D,bottom),P(hi,D,bottom),P(hi,T,bottom))],wallColor,common);
   const p=Math.min(t.frame_face_width_mm,(hi-lo)/8,(top-bottom)/8);
   for(const [id,l,h,zl,zh] of [['bottom',lo,hi,bottom,bottom+p],['top',lo,hi,top-p,top],['left',lo,lo+p,bottom+p,top-p],['right',hi-p,hi,bottom+p,top-p]])put(base+'-frame-'+id,'frame',box(P,l,h,D,D+F,zl,zh),frameColor,common);
   put(base+'-glazing','glass',quad(P(lo,D+F/2,bottom),P(hi,D+F/2,bottom),P(hi,D+F/2,top),P(lo,D+F/2,top)),glassColor,{...common,plane_status:'window_depth_visual_estimate_not_measured'});
-  const proj=t.default_sill_projection_mm,th=s.sill_object_id?42:t.default_sill_thickness_mm;
+  const proj=t.default_sill_projection_mm,th=s.sill_object_id?42:t.default_sill_thickness_mm,profile=db.survey.window_sill_profile;
   if(s.sill_object_id){
    const o=r.photo_objects.find(q=>q.id===s.sill_object_id),old=o.parts[0],sillLo=old[1],sillHi=old[1]+old[4],x=inside+.1;
    o.parts=[[x,sillLo,bottom-th,proj-.1,sillHi-sillLo,th,old[6],...old.slice(7)]];
@@ -2566,15 +2600,23 @@ function syncSharedExteriorWalls(db){
    o.window_sill={parent_window_id:s.id,source_status:status,working_projection_mm:proj,working_reveal_depth_mm:D,actual_dimensions_mm:null};
    put(base+'-sill','sill',box(P,lo,hi,0,D,bottom-th,bottom),[73,54,42,255],common);
   }else{
-   put(base+'-sill','sill',box(P,lo,hi,0,D,bottom-th,bottom),sillColor,common);
-   put(pre+s.id+'-sill-projection','sill',box(P,lo-22,hi+22,-proj,0,bottom-th,bottom),sillColor,common);
+   if(profile){
+    const ring=[[lo-22,-proj],[hi+22,-proj],[hi+22,0],[hi,0],[hi,D],[lo,D],[lo,0],[lo-22,0]].map(([u,v])=>P(u,v,0).slice(0,2));
+    const inward=axis===0?[sign,0]:[0,sign],id=base+'-sill';
+    put(id,'sill',continuousPvcSill(ring,inward,bottom,th,profile),profile.color,{...common,material_id:profile.id,plan_ring:ring,fascia_height_mm:profile.fascia_height_mm});
+    r.plan_features=r.plan_features.filter(q=>q.entity_id!==id);r.plan_features.push({kind:'sill',entity_id:id,room_id:s.room,points:ring,status:'working_typical_pvc_profile'});
+    w.sill_profile={entity_id:id,plan_ring:ring,fascia_height_mm:profile.fascia_height_mm,body_thickness_mm:th};
+   }else{
+    put(base+'-sill','sill',box(P,lo,hi,0,D,bottom-th,bottom),sillColor,common);
+    put(pre+s.id+'-sill-projection','sill',box(P,lo-22,hi+22,-proj,0,bottom-th,bottom),sillColor,common);
+   }
   }
   w.archive_section_rings??=w.rings;w.rings=[[[...P(lo,0,0).slice(0,2)],[...P(lo,T,0).slice(0,2)],[...P(hi,T,0).slice(0,2)],[...P(hi,0,0).slice(0,2)],[...P(lo,0,0).slice(0,2)]]];w.depth=T;
   w.section={...w.section,template_id:t.id,internal_reveal_mm:D,internal_reveal_status:status,frame_depth_mm:F,external_reveal_mm:E,wall_thickness_mm:T,wall_thickness_status:status};
   w.frame_line=[P(lo,D+F/2,0).slice(0,2),P(hi,D+F/2,0).slice(0,2)];
    w.frame_profile_polygon=[P(lo,D,0),P(hi,D,0),P(hi,D+F,0),P(lo,D+F,0)].map(p=>p.slice(0,2));
    w.exterior_geometry_status=status;w.working_section={inside_plane_mm:inside,frame_inside_plane_mm:at(D),frame_outside_plane_mm:at(D+F),outside_plane_mm:at(T),axis,sign,actual_wall_thickness_mm:null,source_status:status};
-  if(s.room===5){const op=room.geometry.openings.find(q=>q.kind==='window');if(op){op.opening_bounds_world_mm=[lo,inside,bottom,hi,at(T),top];const q=op.working_detail;q.frame_plane_y_mm=at(D+F/2);q.frame_plane_status=status;q.source_status=status;q.sill={...q.sill,projection_into_room_mm:proj,thickness_mm:th,depth_mm:D+proj,working_bounds_mm:[lo,inside-proj,bottom-th,hi,at(D),bottom]};}}
+  if(s.room===5){const op=room.geometry.openings.find(q=>q.kind==='window');if(op){op.opening_bounds_world_mm=[lo,inside,bottom,hi,at(T),top];const q=op.working_detail;q.frame_plane_y_mm=at(D+F/2);q.frame_plane_status=status;q.source_status=status;q.sill={...q.sill,projection_into_room_mm:proj,thickness_mm:th,fascia_height_mm:profile?.fascia_height_mm??th,plan_ring:w.sill_profile?.plan_ring,depth_mm:D+proj,working_bounds_mm:[lo,inside-proj,bottom-th,hi,at(D),bottom]};}}
  }
  const bedSpec=t.windows.find(q=>q.id===3435302),bathSpec=t.windows.find(q=>q.id===3434296);
  const bridges=[{id:'west-bedroom-bath',a:5922.557127,b:6167.307638,x0:run?facade:195.462856-defaultT,x1:run?facade:218.462856-defaultT,old0:bedSpec.old_outer,old1:bathSpec.old_outer,refs:[3435401]},

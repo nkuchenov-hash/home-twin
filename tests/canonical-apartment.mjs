@@ -225,6 +225,18 @@ assert.equal(ow.side.sill.thickness_mm,20);
 assert.equal(ow.end.sill_thickness_status,'owner_accepted_working');
 assert.equal(ow.side.sill.thickness_status,'owner_accepted_working');
 assert.equal(ow.unresolved.sill_thickness,false);
+assert.deepEqual(ow.end.front_projection_mm_by_end,[75,50]);
+officeNear(ow.anchor[1]+ow.length_mm-ow.end.sill_front_y,75,'Left sill forward projection');
+officeNear(ow.anchor[1]+ow.length_mm-ow.end.sill_front_y_right,50,'Right sill forward projection');
+for(const id of ['office-detail-far-sill','office-detail-left-sill','bedroom-end-window-sill','bedroom-side-window-sill','living-window-sill']){
+ const a=r.architecture.find(q=>q.id===id);assert.ok(a?.triangles.length,'Continuous sill missing: '+id);
+ assert.equal(a.fascia_height_mm,50);assert.equal(a.material_id,'white-pvc-window-sill');
+ const p=a.triangles.flat(),zs=p.map(v=>v[2]);officeNear(Math.max(...zs)-Math.min(...zs),50,'Sill fascia: '+id);
+ assert.ok(new Set(zs.map(v=>v.toFixed(5))).size>6,'Rounded nose not tessellated: '+id);
+ const f=r.plan_features.filter(q=>q.kind==='sill'&&q.entity_id===id);
+ assert.equal(f.length,1,'Duplicate or missing sill plan contour: '+id);assert.deepEqual(f[0].points,a.plan_ring);
+}
+
 const photoOffice=r.photo_objects.filter(o=>Number(o.room)===office.id);
 const officeSofa=photoOffice.find(o=>o.id===1008);
 assert.ok(officeSofa&&officeSofa.parts.length===officeSofa.part_roles.length,'Office sofa must remain one canonical furniture object');
