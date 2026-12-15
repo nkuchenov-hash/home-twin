@@ -7,10 +7,13 @@ const d=load(),baseline=load();delete baseline.records.exterior_wall_template;wi
 const out={};win.HomeTwinWorking.openDatabase(out,d);
 const r=d.records,t=r.exterior_wall_template,near=(a,b)=>assert.ok(Math.abs(a-b)<.01);
 for(const s of t.windows){const w=r.windows.find(w=>w.id===s.id),q=w.working_section;
- near(Math.abs(q.frame_inside_plane_mm-q.inside_plane_mm),t.default_internal_reveal_mm);
+ const run=t.facade_runs?.find(f=>f.window_ids.includes(s.id));
+ const expectedDepth=run?Math.abs(r.rooms.find(a=>a.id===run.reference_room_id).working.exterior[run.reference_plane]-s.inside):t.default_internal_reveal_mm+t.frame_depth_mm+t.external_reveal_mm;
+ near(Math.abs(q.frame_inside_plane_mm-q.inside_plane_mm),expectedDepth-t.frame_depth_mm-t.external_reveal_mm);
+ if(run)near(q.outside_plane_mm,r.rooms.find(a=>a.id===run.reference_room_id).working.exterior[run.reference_plane]);
  near(Math.abs(q.frame_outside_plane_mm-q.frame_inside_plane_mm),t.frame_depth_mm);
  near(Math.abs(q.outside_plane_mm-q.frame_outside_plane_mm),t.external_reveal_mm);
- near(w.depth,t.default_internal_reveal_mm+t.frame_depth_mm+t.external_reveal_mm);
+ near(w.depth,expectedDepth);
  const glass=r.architecture.find(a=>a.id===s.prefix+'-glazing');assert.ok(glass);
  assert.ok(glass.triangles.flat().every(p=>Math.abs(p[s.axis]-(q.frame_inside_plane_mm+q.frame_outside_plane_mm)/2)<.01));
  assert.ok(out.working.surfaces.some(a=>a.entity_id===s.prefix+'-sill'));
@@ -21,5 +24,16 @@ assert.deepEqual(r.windows.filter(w=>[3439242,3439253].includes(w.id)),baseline.
 assert.deepEqual(r.floors.map(f=>[f.id,f.rings]),baseline.records.floors.map(f=>[f.id,f.rings]));
 const sill=r.photo_objects.find(o=>o.id===1022);assert.equal(sill.window_sill.actual_dimensions_mm,null);near(sill.parts[0][3]+.1,t.default_sill_projection_mm);
 assert.deepEqual(r.bathroom_geometry_audit.collision_candidates,[]);assert.deepEqual(r.bathroom_geometry_audit.outside_footprint_candidates,[]);
+const facade=r.rooms.find(a=>a.id===4).working.exterior.outer_left_x_mm;
+for(const id of ['west-bedroom-bath','west-bath-office']){
+ const wall=r.walls.find(a=>a.id==='shared-exterior-'+id);
+ near(wall.rings[0][0][0],facade);near(wall.rings[0][1][0],facade);
+ const skin=r.architecture.find(a=>a.id==='shared-exterior-'+id+'-skin');
+ for(const p of skin.triangles.slice(0,2).flat())near(p[0],facade);
+}
+for(const id of [3435302,3434296]){
+ const skin=r.architecture.find(a=>a.id==='shared-exterior-'+id+'-outer');
+ for(const p of skin.triangles.flat())near(p[0],facade);
+}
 const snap=JSON.stringify(r.windows.filter(w=>w.working_section));win.HomeTwinWorking.openDatabase({},d);assert.equal(JSON.stringify(r.windows.filter(w=>w.working_section)),snap);
 console.log('Shared exterior walls, 4 non-office windows, floor and balcony invariance passed');

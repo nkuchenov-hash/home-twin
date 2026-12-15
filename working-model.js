@@ -2139,9 +2139,12 @@ function completeDoorwayFloorTransitions(db){
 // Shared exterior construction derived from the office reference assembly.
 function syncSharedExteriorWalls(db){
  const r=db.records,t=r.exterior_wall_template;if(!t)return;
- const D=t.default_internal_reveal_mm,F=t.frame_depth_mm,E=t.external_reveal_mm,T=D+F+E,pre='shared-exterior-',status='owner_requested_office_reference_working_geometry';
- assert([D,F,E,T].every(v=>Number.isFinite(v)&&v>0),'common exterior section');
+ const defaultD=t.default_internal_reveal_mm,F=t.frame_depth_mm,E=t.external_reveal_mm,defaultT=defaultD+F+E,pre='shared-exterior-',status='owner_requested_office_reference_working_geometry';
+ assert([defaultD,F,E,defaultT].every(v=>Number.isFinite(v)&&v>0),'common exterior section');
  r.architecture=r.architecture.filter(a=>!a.id.startsWith(pre));r.walls=r.walls.filter(a=>!a.id.startsWith(pre));
+ const run=t.facade_runs?.find(q=>q.id==='west-bedroom-bath-office');
+ const facade=run? r.rooms.find(q=>q.id===run.reference_room_id)?.working?.exterior?.[run.reference_plane]:null;
+ if(run)assert(Number.isFinite(facade),'common west facade reference plane');
  const quad=(A,B,C,D)=>[[A,B,C],[A,C,D]],put=(id,kind,triangles,color,extra={})=>r.architecture.push({id,kind,triangles,color,source_status:status,field_verified:false,...extra});
  const wallColor=[235,235,229,255],frameColor=[247,246,242,255],glassColor=[178,209,221,95],sillColor=[241,241,234,255];
  const box=(P,a,b,d,e,l,h)=>{const A=P(a,d,l),B=P(b,d,l),C=P(b,e,l),D=P(a,e,l),Q=P(a,d,h),R=P(b,d,h),S=P(b,e,h),U=P(a,e,h);return [...quad(A,D,C,B),...quad(Q,R,S,U),...quad(A,B,R,Q),...quad(B,C,S,R),...quad(C,D,U,S),...quad(D,A,Q,U)];};
@@ -2149,7 +2152,9 @@ function syncSharedExteriorWalls(db){
  const pier=(id,ring,room,refs,z0,z1)=>r.walls.push({id:pre+id,rings:[ring],room_ids:room?[room]:[],source_status:status,field_verified:false,vertical_range_mm:[z0,z1],source_refs:refs});
  for(const s of t.windows){
   const w=r.windows.find(w=>w.id===s.id),room=r.rooms.find(o=>o.id===s.room);if(!w||!room)continue;
-  const {axis,sign,inside,lo,hi,bottom,top}=s,P=(a,d,z)=>axis===0?[inside+sign*d,a,z]:[a,inside+sign*d,z],at=d=>inside+sign*d;
+  const {axis,sign,inside,lo,hi,bottom,top}=s,onRun=run?.window_ids.includes(s.id),T=onRun?(facade-inside)*sign:defaultT,D=T-F-E;
+  assert(D>0,'positive internal reveal on common facade');
+  const P=(a,d,z)=>axis===0?[inside+sign*d,a,z]:[a,inside+sign*d,z],at=d=>inside+sign*d;
   const oldDepth=Math.abs(s.old_outer-inside),z0=17.070033,z1=room.geometry?.ceiling?.world_z_mm??2518.070033,base=s.prefix,common={room_id:s.room,parent_window_id:s.id,render_only:true};
   assert(hi>lo&&top>bottom&&oldDepth<T,'common exterior opening');
   suppress([...s.outer_faces,...s.reveal_faces],pre+s.id);
@@ -2181,14 +2186,14 @@ function syncSharedExteriorWalls(db){
   w.exterior_geometry_status=status;w.working_section={inside_plane_mm:inside,frame_inside_plane_mm:at(D),frame_outside_plane_mm:at(D+F),outside_plane_mm:at(T),axis,sign,actual_wall_thickness_mm:null,source_status:status};
   if(s.room===5){const op=room.geometry.openings.find(q=>q.kind==='window');if(op){op.opening_bounds_world_mm=[lo,inside,bottom,hi,at(T),top];const q=op.working_detail;q.frame_plane_y_mm=at(D+F/2);q.frame_plane_status=status;q.source_status=status;q.sill={...q.sill,projection_into_room_mm:proj,thickness_mm:th,depth_mm:D+proj,working_bounds_mm:[lo,inside-proj,bottom-th,hi,at(D),bottom]};}}
  }
- const bridges=[{id:'west-bedroom-bath',a:5922.557127,b:6167.307638,x0:195.462856-T,x1:218.462856-T,old:12.462856,refs:[3435401]},
- {id:'west-bath-office',a:8467.294947,b:8782.246255,x0:218.462856-T,x1:-174.112206,old:11.462856,refs:[3436331,3436504,3435567,3436303,3436312,3436497,3436699,3436706,3436715]}];
+ const bridges=[{id:'west-bedroom-bath',a:5922.557127,b:6167.307638,x0:run?facade:195.462856-defaultT,x1:run?facade:218.462856-defaultT,old:12.462856,refs:[3435401]},
+ {id:'west-bath-office',a:8467.294947,b:8782.246255,x0:run?facade:218.462856-defaultT,x1:run?facade:-174.112206,old:11.462856,refs:[3436331,3436504,3435567,3436303,3436312,3436497,3436699,3436706,3436715]}];
  for(const b of bridges){
   const A=[b.x0,b.a],B=[b.x1,b.b],C=[b.old,b.b],D=[b.old,b.a],ring=[A,B,C,D,A],z0=17.070033,z1=2518.070033;
   pier(b.id,ring,null,b.refs,z0,z1);suppress(b.refs,pre+b.id);
   put(pre+b.id+'-skin','wall',[...quad([...A,z0],[...B,z0],[...B,z1],[...A,z1]),...quad([...A,z1],[...B,z1],[...C,z1],[...D,z1]),...quad([...A,z0],[...D,z0],[...C,z0],[...B,z0])],wallColor);
  }
- const x=195.462856-T,y=136-T,corner=[[x,y],[12.462856,y],[12.462856,0],[x,0],[x,y]];
+ const x=run?facade:195.462856-defaultT,y=136-defaultT,corner=[[x,y],[12.462856,y],[12.462856,0],[x,0],[x,y]];
  pier('bedroom-corner',corner,1,[],17.070033,2518.070033);
  put(pre+'bedroom-corner-skin','wall',box((u,d,z)=>[u,d,z],x,12.462856,y,0,17.070033,2518.070033),wallColor,{room_id:1});
  db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,50])];
