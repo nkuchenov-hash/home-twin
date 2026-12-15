@@ -37,6 +37,7 @@ try {
   const A=p[0],B=p[1],L=Math.hypot(B[0]-A[0],B[1]-A[1]),tx=(B[0]-A[0])/L,ty=(B[1]-A[1])/L,nx=-ty,ny=tx;
   const z=room.geometry.ceiling.world_z_mm-room.geometry.ceiling.height_mm;
   const pose={pos:[(A[0]+B[0])/2+nx*950,(A[1]+B[1])/2+ny*950,z+1500],yaw:Math.atan2(-ny,-nx),pitch:0,fov:57};
+  window.inspectCanonicalDoor=()=>{const s=room.geometry.openings.find(q=>q.kind==='door').swing,h=s.hinge_world_xy_mm,f=s.free_edge_closed_world_xy_mm;return camera.inspect({pos:[h[0]-1150,(h[1]+f[1])/2,z+1100],yaw:0,pitch:0,fov:65})};
   const state=camera.inspect(pose),pixels=new Uint8Array(canvas.width*canvas.height*4);gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
   const runs=(axis,fixed)=>{let ranges=[],start=-1,N=axis==='x'?canvas.width:canvas.height;for(let i=0;i<N;i++){const x=axis==='x'?i:fixed,y=axis==='x'?fixed:i,j=4*(y*canvas.width+x),dark=Math.max(pixels[j],pixels[j+1],pixels[j+2])<110;if(dark&&start<0)start=i;if(!dark&&start>=0){ranges.push([start,i-1]);start=-1}}return ranges.filter(q=>q[1]-q[0]<10).map(q=>(q[0]+q[1])/2)};
   const hs=runs('x',Math.round(canvas.height*.52)),vs=runs('y',Math.round(canvas.width*.52));
@@ -55,5 +56,10 @@ try {
  assert.ok(result.horizontal&&result.vertical,'No measurable grout grid in actual WebGL pixels');
  assert.ok(Math.abs(result.ratio-result.expected)<.08,'Rendered tile ratio differs from measured module: '+JSON.stringify(result));
  assert.deepEqual(errors,[]);
+ const doorState=await page.evaluate(()=>window.inspectCanonicalDoor());
+ assert.equal(doorState.glError,0);
+ await page.locator('canvas').screenshot({path:'inspection-output/bath-door-canonical.png'});
+ console.log('BATH_DOOR_CANONICAL_CAMERA '+JSON.stringify(doorState));
+
  console.log('PASS production camera + actual canonical geometry pixel proportions');
 }finally{await browser.close()}

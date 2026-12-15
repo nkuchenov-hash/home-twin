@@ -13,7 +13,7 @@ assert.equal(db.unit, 'mm');
 assert.equal(db.version, 1);
 assert.equal(new Set(db.records.architecture.map(a=>a.id)).size,db.records.architecture.length,'Canonical architecture contains duplicate surface IDs');
 const result = {};
-engine.openDatabase(result, db);
+const geometry=engine.openDatabase(result, db);
 const r = db.records;
 assert.strictEqual(result.canonical,db,'A second apartment database was introduced');
 assert.strictEqual(result.models[0],result.models[1],'Plan and 3D are not reading the same model');
@@ -367,6 +367,11 @@ assert.equal(photographedDoorGlass.render_suppressed_by,'bath-door-photo-09');
 const bathPhotoFaces=r.architecture.filter(q=>q.id.startsWith('bath-door-photo-'));
 assert.ok(bathPhotoFaces.some(q=>q.id==='bath-door-photo-leaf-upper-glazing')&&bathPhotoFaces.some(q=>q.id==='bath-door-photo-leaf-lower-glazing'),'Both frosted glass sections must exist');
 assert.ok(bathPhotoFaces.some(q=>q.id.includes('-texture-'))&&bathPhotoFaces.some(q=>q.id.includes('-handle-lever')),'Door finish or hardware missing');
+assert.ok(geometry.skipObjects.has(63)&&geometry.skipObjects.has(57),'Archived door meshes still active');
+const bathProfile=photographedDoor.photo_review.surface_profile;
+assert.deepEqual(bathProfile.grid_size,[16,32]);
+assert.ok(Object.values(bathProfile.samples).every(s=>s.grid.length===512&&/^[0-9a-f]+$/.test(s.grid)),'Invalid photo sample grid');
+assert.ok(bathPhotoFaces.some(q=>q.id.includes('-joint-')),'Panel grooves must not be holes through the leaf');
 assert.ok(bathPhotoFaces.every(q=>q.field_verified===false),'Photo estimates treated as verified dimensions');
 assert.ok(result.working.surfaces.some(q=>q.entity_id==='bath-door-photo-leaf-upper-glazing'),'New bathroom leaf missing from shared 3D');
 const photographedVanity=r.photo_objects.find(q=>q.id===1015);
@@ -867,7 +872,7 @@ assert.ok(threshold?.triangles.length,'Measured entrance threshold not generated
 const thresholdY=threshold.triangles.flat().map(p=>p[1]);
 assert.ok(Math.abs(Math.max(...thresholdY)-Math.min(...thresholdY)-1315)<.01,'Threshold must use owner clear span, not archive wall width');
 // Current hall photographs override obsolete archive spotlights.
-for(const id of [65,66,67,68,85]){assert.ok(!r.objects.some(q=>q.id===id),'Obsolete hall wall lamp '+id);assert.ok(result.skipObjects.has(id),'Obsolete hall mesh '+id);}
+for(const id of [65,66,67,68,85]){assert.ok(!r.objects.some(q=>q.id===id),'Obsolete hall wall lamp '+id);assert.ok(geometry.skipObjects.has(id),'Obsolete hall mesh '+id);}
 const hallRack=r.photo_objects.find(q=>q.id===13128);
 assert.ok(hallRack?.parts.length>30&&engine.isHideableFurniture(hallRack),'Existing hall tree missing from furniture');
 assert.equal(hallRack.actual_dimensions_mm,null,'Do not certify photo-estimated rack dimensions');

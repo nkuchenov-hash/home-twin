@@ -1443,7 +1443,8 @@ function reconstructBathroomDoor(db){
   let ts=sides.flatMap(a=>quad(...a.map(i=>pts[i])));
   if(Array.isArray(mat)){ts.push(...quad(pts[0],pts[1],pts[2],pts[3]),...quad(pts[4],pts[7],pts[6],pts[5]));put(id,kind,color,ts);return}
   put(id+'-edges',kind,color,ts);
-  const sample=p.samples[mat],nx=8,ny=16,buckets=new Map();
+  const sample=p.samples[mat],[nx,ny]=p.grid_size,buckets=new Map();
+  assert(sample.grid.length===nx*ny,'bathroom door texture sample dimensions');
   for(const x of [x0,x1])for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){
    const u=u0+(u1-u0)*i/nx,v=u0+(u1-u0)*(i+1)/nx,a=z1+(z2-z1)*j/ny,b=z1+(z2-z1)*(j+1)/ny;
    const shift=(parseInt(sample.grid[(ny-1-j)*nx+i],16)-7)*1.3,key=String(shift);
@@ -1458,7 +1459,7 @@ function reconstructBathroomDoor(db){
  leaf('bottom-rail',A,B,0,L);leaf('middle-rail',A,B,M,N);leaf('top-rail',A,B,U,H);
  for(const [name,lo,hi,count] of [['lower',L,M,3],['upper',N,U,4]]){
   leaf(name+'-glass-stile',C,G,lo,hi,'stile');
-  for(let i=0;i<count;i++){const a=lo+(hi-lo)*i/count,b=lo+(hi-lo)*(i+1)/count;leaf(name+'-panel-'+i,A,C,a+(i?1:0),b-(i<count-1?1:0),'panel',2,t-2);}
+  for(let i=0;i<count;i++){const a=lo+(hi-lo)*i/count,b=lo+(hi-lo)*(i+1)/count;leaf(name+'-panel-'+i,A,C,a+(i?1:0),b-(i<count-1?1:0),'panel',2,t-2);if(i<count-1)box('leaf-'+name+'-joint-'+i,4,t-4,A,C,b-1,b+1,[63,49,39,255]);}
   box('leaf-'+name+'-glazing',t/2-2,t/2+2,G,B,lo,hi,[198,196,186,180],'glass');
  }
  const zHandle=Math.min(H-80,m.handle_height),uHandle=W-42,metal=[151,149,140,255];
