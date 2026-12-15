@@ -2899,6 +2899,47 @@ function reconcileLivingNorthPartition(db){
 // The bedroom's old engineering polygon was transcribed at lower precision
 // than the actual shifted archive surfaces. Use the already common west face,
 // including in the archive comparison mode where the window template is absent.
+// Existing physical source planes replace rounded archive floor coordinates.
+// Preserve the balcony's actual non-orthogonal outer edge and its openings.
+function deriveRemainingArchiveFloorPlanes(db){
+ const r=db.records,room=id=>r.rooms.find(q=>q.id===id),floor=id=>r.floors.find(q=>q.id===room(id)?.geometry?.floor_id),face=id=>r.architecture.find(q=>q.id===id);
+ const bed=floor(1),jamb=face('face-3434609'),east=face('face-3436091'),mesh=face('face-'+bed?.id);
+ if(bed&&jamb&&east&&mesh){
+  const y=jamb.triangles[0][0][1],old=Math.max(...bed.rings.flat().map(p=>p[1]));
+  assert(jamb.triangles.flat().every(p=>p[1]===y)&&Math.abs(Math.max(...east.triangles.flat().map(p=>p[1]))-y)<1e-8&&Math.abs(old-y)<.01,'bedroom south physical plane');
+  bed.rings=bed.rings.map(ring=>ring.map(p=>p[1]===old?[p[0],y]:p));
+  const z=mesh.triangles[0][0][2];
+  mesh.triangles=triangulateFace(bed.rings.map(ring=>ring.map(p=>[...p,z])),[0,0,1]);
+  mesh.source_status='derived_from_common_bedroom_finished_floor_planes';
+  bed.south_plane_source_refs=[jamb.id,east.id];
+ }
+ const balcony=floor(8),base=face('face-'+balcony?.id),south=face('face-3439348');
+ if(balcony&&base&&south){
+  const pts=base.triangles.flat(),z=pts[0][2],Y=Math.min(...pts.map(p=>p[1]));
+  assert(pts.every(p=>p[2]===z)&&south.triangles.flat().every(p=>p[1]===Y),'balcony structural floor and south wall plane');
+  const corners=[...pts,...['face-3434656','face-3439559'].flatMap(id=>face(id).triangles.flat())].map(p=>p.slice(0,2));
+  const dist=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+  balcony.rings=balcony.rings.map(ring=>ring.map(p=>{
+   const match=corners.filter(q=>dist(p,q)<.01).sort((a,b)=>dist(p,a)-dist(p,b))[0];
+   assert(match,'balcony floor transcription diverges from source '+p.join(','));
+   return match;
+  }));
+  balcony.source_refs=[base.id,south.id,'face-3434656','face-3439559'];
+  balcony.source_status='derived_from_existing_balcony_structural_floor_mesh';
+  for(const id of ['wall-section-16','wall-section-18']){
+   const q=r.walls.find(w=>w.id===id);if(!q)continue;
+   let count=0;q.rings=q.rings.map(ring=>ring.map(p=>{if(Math.abs(p[1]-Y)<.01){count++;return [p[0],Y];}return p;}));
+   assert(count>=2,'balcony south section edge '+id);
+   q.source_refs=[...new Set([...(q.source_refs||[]),south.id])];q.source_status='derived_from_existing_balcony_south_finished_face';q.field_verified=false;
+  }
+ }
+ for(const id of [1,8]){
+  const f=floor(id),g=room(id)?.geometry;if(!f||!g)continue;
+  f.area=f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);
+  g.bounds=bounds(f.rings.flat());g.area_m2=f.area;
+ }
+}
+
 function deriveBedroomWestFloorPlane(db){
  const r=db.records,room=r.rooms.find(q=>q.id===1),floor=r.floors.find(q=>q.id===room?.geometry?.floor_id);
  const ids=['face-3434482','face-3434520','face-3434537'],faces=ids.map(id=>r.architecture.find(q=>q.id===id)),base=r.architecture.find(q=>q.id==='face-'+floor?.id);
@@ -3590,6 +3631,7 @@ function openDatabase(D,db){
  alignLivingEntranceFront(db);
  reconcileBedroomEastPartition(db);
  deriveBedroomWestFloorPlane(db);
+ deriveRemainingArchiveFloorPlanes(db);
  reconcileLivingNorthPartition(db);
  reconcileLivingStraightCorner(db);
  reconcileCorridorFaceChains(db);

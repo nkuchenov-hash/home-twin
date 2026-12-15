@@ -480,3 +480,15 @@ console.log('Measured living depth drives physical wardrobe partition, floor and
   assert.ok(!r.wall_floor_intersection_audit.find(q=>q.room_id===2).section_overlaps.some(q=>['wall-section-5','wall-section-6','wall-section-11'].includes(q.wall_id)),'Bathroom masonry penetrates clear floor');
  }
  console.log('Bathroom exact finished planes and dependent corridor junction passed');
+
+{
+ const floor=id=>r.floors.find(f=>f.id===r.rooms.find(q=>q.id===id).geometry.floor_id);
+ const y=r.architecture.find(q=>q.id==='face-3434609').triangles[0][0][1];
+ assert.equal(Math.max(...floor(1).rings.flat().map(p=>p[1])),y);
+ const b=r.architecture.find(q=>q.id==='face-3434656').triangles[0][0][0];
+ assert.equal(Math.min(...floor(8).rings.flat().map(p=>p[0])),b);
+ const south=Math.min(...floor(8).rings.flat().map(p=>p[1]));
+ for(const id of ['wall-section-16','wall-section-18'])assert.ok(p.wall_sections.find(q=>q.id===id).rings.flat().filter(q=>Math.abs(q[1]-south)<.01).every(q=>q[1]===south));
+ for(const id of [1,8])assert.ok(Math.abs(r.final_room_area_audit.find(q=>q.room_id===id).mesh_minus_plan_m2)<1e-8,'Structural floor area differs from contour '+id);
+}
+console.log('Bedroom and balcony exact source floor geometry passed');
