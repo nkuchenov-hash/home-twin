@@ -127,3 +127,23 @@ console.log('Living entrance front is coplanar in plan and 3D');
  }
  assert.ok(frontageRuns.some(q=>Math.min(q.a[0],q.b[0])>=facadeX[1]-.1&&q.length_mm>100),'Adjacent pier lost its skirting');
  console.log('Built-in cupboard doors remain unobstructed; adjacent skirting preserved');
+
+ // The final schedule must be recomputed after every geometry correction.
+ // Mesh areas are independently integrated, not copied from the floor ring.
+ const finalAreas=r.final_room_area_audit;
+ assert.equal(finalAreas.length,r.rooms.length);
+ for(const room of r.rooms){
+  const q=finalAreas.find(q=>q.room_id===room.id),floor=r.floors.find(q=>q.id===room.geometry.floor_id);
+  assert.ok(q&&Number.isFinite(q.floor_mesh_m2),'Missing independent structural mesh audit '+room.id);
+  assert.ok(Math.abs(q.mesh_minus_plan_m2)<.001,'Floor mesh does not match final plan '+room.id);
+  assert.equal(q.plan_m2,floor.area);
+  assert.equal(q.plan_m2,room.geometry.area_type==='external_envelope'?room.geometry.clear_floor_area_m2:room.geometry.area_m2);
+ }
+ const schedule=r.living_wardrobe_geometry_audit.area_checks;
+ for(const [id,key] of [[3,'corridor'],[5,'living'],[9,'wardrobe']]){
+  const q=finalAreas.find(q=>q.room_id===id);
+  assert.equal(schedule[key+'_plan_m2'],q.plan_m2);
+  assert.equal(schedule[key+'_floor_3d_m2'],q.floor_mesh_m2);
+  if(q.ceiling_mesh_m2!=null)assert.equal(schedule[key+'_ceiling_3d_m2'],q.ceiling_mesh_m2);
+ }
+ console.log('Final room area schedule matches actual plan and independently measured floor meshes');
