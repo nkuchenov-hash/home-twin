@@ -51,7 +51,7 @@ try {
  fs.writeFileSync('inspection-output/report.json',JSON.stringify({result,errors,liveChecked:!!liveFrame},null,2));
  // A tightly cropped non-personal tile sample also travels via CI logs for automated image retrieval.
  const shot=await page.screenshot({clip:{x:310,y:220,width:380,height:340},type:'jpeg',quality:70});
- console.log('TILE_CROP_JPEG_BASE64 '+shot.toString('base64'));
+ // Do not publish image bytes to job logs.
  assert.equal(result.state.glError,0);
  assert.ok(result.horizontal&&result.vertical,'No measurable grout grid in actual WebGL pixels');
  assert.ok(Math.abs(result.ratio-result.expected)<.08,'Rendered tile ratio differs from measured module: '+JSON.stringify(result));
