@@ -1734,7 +1734,8 @@ function completeCupboardJunction(db){
  r.architecture=r.architecture.filter(q=>q.id!==id);
  r.architecture.push({id,kind:'architecture',feature_id:'entry-cupboard-right',source_status:'calculated_from_existing_wall_and_owner_confirmed_flush_front',field_verified:false,color:outer.color,triangles:quad([x,front,z0],[inner,front,z0],[inner,front,zTop],[x,front,zTop])});
  // The plan must include the same front plane and side wall as the renderer.
- for(const p of wall.rings[0])if(Math.abs(p[1]-Math.min(...wall.rings[0].map(v=>v[1])))<.03||Math.abs(p[1]-front)<.03)p[1]=front;
+ const oldFront=Math.min(...wall.rings[0].map(v=>v[1]));
+ for(const p of wall.rings[0])if(Math.abs(p[1]-oldFront)<.03||Math.abs(p[1]-front)<.03)p[1]=front;
  const seg=r.segments.find(q=>q.id===3439785);
  if(seg){seg.a=[x,front];seg.b=[x,yBack];seg.length=yBack-front;seg.source_status=outer.source_status;}
  const wf=r.floors.find(q=>q.id===ward.geometry.floor_id),hf=r.floors.find(q=>q.id===hall.geometry.floor_id),lf=r.floors.find(q=>q.id===living.geometry.floor_id);
