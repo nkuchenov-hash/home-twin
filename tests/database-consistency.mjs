@@ -135,6 +135,15 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
  }
 }
 
+
+ // Existing built-in cupboard uses true inclined blades, not painted shadow bars.
+ {
+  const o=r.photo_objects.find(q=>q.id===13101),slats=o.parts.filter(q=>q[7]?.shape==='louver_slat');
+  assert.equal(slats.length,o.louver_profile.slat_count);
+  assert.ok(slats.length>0&&slats.every(q=>{const p=q[7],a=p.angle_deg*Math.PI/180;return p.angle_deg>0&&p.angle_deg<90&&Math.abs(q[4]-(p.blade_width_mm*Math.sin(a)+p.blade_thickness_mm*Math.cos(a)))<.001&&Math.abs(q[5]-(p.blade_width_mm*Math.cos(a)+p.blade_thickness_mm*Math.sin(a)))<.001;}),'Invalid physical louver profile');
+  assert.ok(!o.parts.some(q=>q[6]==='#bdb6a9'&&q[4]===10),'Fake shadow bars remain in built-in cupboard');
+ }
+
 const known=new Map(p.known_conflicts.map(q=>[q.id,q]));for(const q of issues){console.log('OPEN',JSON.stringify(q));const k=known.get(q.id);assert.ok(k,'New contradiction: '+q.id);assert.ok(q.unit==='mm'&&q.residual<=k.maximum_residual_mm+0.001,'Worsened contradiction: '+q.id)}
 for(const k of known.keys())assert.ok(issues.some(q=>q.id===k),'Resolved exception must be removed: '+k);
 // Known conflicts are diagnostics, never a successful release check.
