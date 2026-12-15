@@ -1747,7 +1747,7 @@ function completeCupboardJunction(db){
   wc3.triangles=triangulateFace(wf.rings.map(ring=>ring.map(p=>[...p,z])),[0,0,-1]);
   ward.geometry.clear_floor_area_m2=wf.area;ward.working.clear_floor_area_m2=wf.area;
   audit.areas_m2.wardrobe_clear=wf.area;
-  audit.area_checks={...audit.area_checks,wardrobe_plan_m2:wf.area,wardrobe_floor_3d_m2:surfaceArea(wf3),wardrobe_ceiling_3d_m2:surfaceArea(wc3),corridor_plan_m2:hf.area,living_plan_m2:lf.area};
+  audit.area_checks={...audit.area_checks,wardrobe_plan_m2:wf.area,wardrobe_floor_3d_m2:surfaceArea(wf3),wardrobe_ceiling_3d_m2:surfaceArea(wc3),corridor_plan_m2:hf.area,corridor_floor_3d_m2:surfaceArea(face('face-'+hf.id)),living_plan_m2:lf.area};
   const gross=ward.measurement.width_mm*ward.measurement.length_mm/1e6;
   ward.geometry.area_m2=gross;ward.geometry.area_type='external_envelope';
   audit.area_checks.wardrobe_external_envelope_m2=gross;
@@ -2248,8 +2248,8 @@ function openDatabase(D,db){
  removeUnsupportedWardrobeLining(db);
  ensureCanonicalRoomFloors(db);
  reconcileEntryCupboard(db);
- completeCupboardJunction(db);
  reconcileEntryFloor(db);
+ completeCupboardJunction(db);
  syncEntryMeasurements(db);
  syncEntryProjections(db);
  completeBathroomDetails(db);
