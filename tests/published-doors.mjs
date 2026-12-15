@@ -89,7 +89,9 @@ try {
  assert.ok(wardrobe.clearLength>1950&&wardrobe.ceilingMatchesFarInside);
  result.wardrobe=wardrobe;
  await frame.locator('#roomfocus').selectOption('9');
- await frame.locator('#plan .dim-number').filter({hasText:'2635'}).first().waitFor({state:'visible',timeout:30000});
+ for(const length of ['1240','780','615','2635','1610']){
+  await frame.locator('#plan .dim-number').filter({hasText:new RegExp('^'+length+'$')}).first().waitFor({state:'visible',timeout:30000});
+ }
  await page.screenshot({path:out+'/wardrobe-plan.png',animations:'disabled',timeout:30000});
  const threeNav=frame.locator('#nav').getByText(/3D|3Д|Трёхмерная/i,{exact:false}).first();
  await threeNav.click({timeout:60000});

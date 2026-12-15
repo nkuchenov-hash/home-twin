@@ -1823,6 +1823,12 @@ function anchorWardrobeToLivingCorner(db){
   q.length_mm=q.calculated_mm=Math.round(length*1e6)/1e6;
   q.observed_mm=target;
   q.residual_mm=q.calculated_mm-target;
+  if(id===-9200)q.offset_mm=250;
+  if(id===-9201){
+   q.a[0]=cornerX;
+   q.b[0]=cornerX;
+   q.offset_mm=650;
+  }
   if(id===-9201||id===-9204)q.reference_source_ref=side.id;
   if(id===-9204)q.label='От внутреннего угла гостиной до прохода';
  }
