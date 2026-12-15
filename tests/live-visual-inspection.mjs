@@ -74,7 +74,16 @@ try{
   assert.equal(new Set(summary.doors).size,8,'Missing/duplicated door in rendered drawing');
   assert.equal(summary.roomLabels,9);
   assert.ok(summary.dimensions>=19,'Missing apartment dimension labels');
-  await plan.screenshot({path:path.join(out,'architectural-plan.png'),timeout:30000});
+  // The plan continuously refreshes its SVG bounds; an element screenshot may wait indefinitely for stability.
+  // Capture the actual viewport and verify all door symbols are visible before recording success.
+  const visibleDoors=await frame.evaluate(()=>[...document.querySelectorAll('#plan [data-door-id]')].map(e=>{
+   const box=e.getBoundingClientRect(),style=getComputedStyle(e);
+   return {id:e.getAttribute('data-door-id'),width:box.width,height:box.height,visible:style.visibility!=='hidden'&&style.display!=='none'&&box.width>0&&box.height>0};
+  }));
+  assert.ok(visibleDoors.every(d=>d.visible),'Hidden or zero-size door: '+JSON.stringify(visibleDoors));
+  summary.visibleDoors=visibleDoors;
+  assert.equal(visibleDoors.length,8,'Unexpected duplicate door symbols');
+  await page.screenshot({path:path.join(out,'architectural-plan.png'),animations:'disabled',timeout:30000});
   record('architectural-plan',summary);
   await nav.click();
   await frame.waitForFunction(()=>!!window.homeTwinInspection,undefined,{timeout:60000});
