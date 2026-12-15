@@ -182,7 +182,14 @@
   on(w,'wheel',e=>{if(active&&e.target===canvas){eat(e);pose.fov=clamp(pose.fov+Math.sign(e.deltaY)*3,45,105);request()}},{capture:true,passive:false});
   on(doc,'pointerlockchange',()=>{keys.clear();drag=null},false);
   const resize=new ResizeObserver(()=>request());resize.observe(canvas);const observer=new MutationObserver(()=>{if(!canvas.isConnected){disconnected=true;stop();observer.disconnect();resize.disconnect();listeners.forEach(f=>f());for(const b of ownedBuffers)gl.deleteBuffer(b);if(program)gl.deleteProgram(program);if(vao){if(is2)gl.deleteVertexArray(vao);else ext.deleteVertexArrayOES(vao)}}});observer.observe(doc.body,{childList:true,subtree:true});
-  return {get active(){return active},request,stop};
+  function inspect(next){
+   if(!next||!Array.isArray(next.pos)||next.pos.length!==3||!next.pos.every(Number.isFinite)||![next.yaw,next.pitch,next.fov].every(Number.isFinite))throw Error('Invalid diagnostic camera pose');
+   if(disconnected)throw Error('Viewer closed');
+   setup();resetLighting();Object.assign(pose,{pos:[...next.pos],yaw:next.yaw,pitch:clamp(next.pitch,-1.45,1.45),fov:clamp(next.fov,15,105)});
+   active=true;btn.textContent='Обзор';btn.setAttribute('aria-pressed','true');dirty=false;draw();
+   return {pose:{...pose,pos:[...pose.pos]},viewport:[canvas.width,canvas.height],batches:layouts.length,glError:gl.getError()};
+  }
+  return {get active(){return active},request,stop,inspect};
  }
  const api={mount,navigation,entrance,axes,pointer,layout,surfaceGroup,doorsFromRecords,doorEnd,pickDoor,furnitureCollision,markArchiveUpload,captureUpload,bathroomDoor,splitDoorMesh};if(typeof module!=='undefined'&&module.exports)module.exports=api;else global.HomeTwinWalk=api;
 })(typeof window!=='undefined'?window:globalThis);
