@@ -868,6 +868,8 @@ assert.ok(fixturePatched.includes("for(const o of ph.objects){if(o.render_suppre
 assert.throws(()=>materialWindow.HomeOffice.patchFixtureMeshes('incompatible renderer'),/fixture geometry source/);
 const fixtureBody=fixturePatched.slice(0,fixturePatched.indexOf('for(const o of ph.objects)'));
 const fixtureMesh=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(()=>[255,255,255,255],()=>[]);
+const textileMesh=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(x=>x,()=>[]);
+for(const id of [1033,1034,1036]){const o=r.photo_objects.find(q=>q.id===id),i=id===1034?1:0,p=o.parts[i],v=textileMesh(p,o,i);assert.ok(v.length>1000,'Hanging textile has no drape mesh: '+id);assert.ok(v.every(a=>a.slice(0,3).every((x,j)=>x>=p[j]-1e-6&&x<=p[j]+p[j+3]+1e-6)),'Textile escapes working envelope');if(id!==1036)assert.equal(new Set(v.map(a=>a[6])).size,2,'Striped towel lost its two colours');}
 const faucetMesh=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(x=>x,p=>[p]);const bathTap=r.photo_objects.find(q=>q.id===1027);for(const i of [3,4])assert.equal(faucetMesh(bathTap.parts[i],bathTap,i).length,4,'Cross handle must have stem, two crossbars and cap');assert.equal(faucetMesh(bathTap.parts[6],bathTap,6).length,2,'Hand shower head missing');
 const oval=photographedVanity.parts[5],cutVertices=fixtureMesh(photographedVanity.parts[1],photographedVanity,1);
 assert.ok(cutVertices.length>100,'Wood corners around elliptical inset basin are missing');
