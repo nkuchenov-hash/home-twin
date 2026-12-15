@@ -231,7 +231,8 @@
    return best;
   }
   function inspectPixels(){if(!active)throw Error('Inspection camera is not active');draw();const data=new Uint8Array(canvas.width*canvas.height*4);gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,data);if(gl.getError()!==0)throw Error('Pixel readback failed');const scan=(axis,fixed)=>{let ranges=[],start=-1,N=axis==='x'?canvas.width:canvas.height;for(let i=0;i<N;i++){const x=axis==='x'?i:fixed,y=axis==='x'?fixed:i,j=4*(y*canvas.width+x),dark=Math.max(data[j],data[j+1],data[j+2])<110;if(dark&&start<0)start=i;if(!dark&&start>=0){ranges.push([start,i-1]);start=-1;}}return ranges.filter(q=>q[1]-q[0]<10).map(q=>(q[0]+q[1])/2);};return {width:canvas.width,height:canvas.height,lines:{hs:scan('x',Math.round(canvas.height*.52)),vs:scan('y',Math.round(canvas.width*.52))}};}
-  return {get active(){return active},request,stop,inspect,inspectMeshes,inspectPixels,pickPixel};
+  function captureFrame(){if(!active)throw Error('Inspection camera is not active');draw();const W=canvas.width,H=canvas.height,raw=new Uint8Array(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,raw);if(gl.getError()!==0)throw Error('Frame readback failed');const image=doc.createElement('canvas');image.width=W;image.height=H;const ctx=image.getContext('2d'),data=ctx.createImageData(W,H);for(let y=0;y<H;y++)data.data.set(raw.subarray((H-1-y)*W*4,(H-y)*W*4),y*W*4);ctx.putImageData(data,0,0);return {png:image.toDataURL('image/png'),width:W,height:H,pose:{...pose,pos:[...pose.pos]}};}
+  return {get active(){return active},request,stop,inspect,inspectMeshes,inspectPixels,pickPixel,captureFrame};
  }
  const api={mount,navigation,entrance,axes,pointer,layout,surfaceGroup,doorsFromRecords,doorEnd,pickDoor,furnitureCollision,markArchiveUpload,captureUpload,bathroomDoor,splitDoorMesh};if(typeof module!=='undefined'&&module.exports)module.exports=api;else global.HomeTwinWalk=api;
 })(typeof window!=='undefined'?window:globalThis);

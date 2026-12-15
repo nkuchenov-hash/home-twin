@@ -56,10 +56,11 @@ try{
  stage='inspect production scene';
  const api=await frame.evaluate(()=>({geometry:window.homeTwinInspection.geometry(),methods:Object.keys(window.homeTwinInspection)}));
  assert.equal(api.geometry.revision,db.revision,'Viewer revision differs from checkout');
- for(const method of ['camera','selectRoom','meshes','pixels','pick','materials','overview','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
+ for(const method of ['camera','selectRoom','meshes','pixels','capture','pick','materials','overview','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
  report.interfaceOpened=true;
  const canvas=frame.locator('canvas').first();await canvas.waitFor({state:'visible'});
  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ function saveCapture(name,capture){assert.ok(capture.png.startsWith('data:image/png;base64,'),'Expected real GPU PNG');fs.writeFileSync(path.join(out,name),Buffer.from(capture.png.split(',')[1],'base64'));return {width:capture.width,height:capture.height,pose:capture.pose};}
  const roomList=await frame.evaluate(()=>{
   const g=window.twinGeometry,r=g.database.records;
   const inside=(p,ring)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
@@ -72,8 +73,11 @@ try{
    const c=room.geometry?.ceiling,eng=g.data?.engineering?.room_geometry?.[String(room.id)],zg=room.geometry;
    const levels=[[c?.world_z_mm,c?.height_mm],[eng?.ceiling_plane_z_mm,eng?.archive_ceiling_height_mm],[zg?.ceiling_plane_z_mm,zg?.archive_ceiling_height_mm]];
    const pair=levels.find(a=>a.every(Number.isFinite)),z=pair?pair[0]-pair[1]:-24.929967;
+   const bb=room.geometry.bounds,valid=p=>inside(p,ring)&&!floor.rings.slice(1).some(q=>inside(p,q));
+   const candidates=[];for(let i=1;i<12;i++)for(let j=1;j<12;j++){const p=[bb[0]+(bb[2]-bb[0])*i/12,bb[1]+(bb[3]-bb[1])*j/12];if(!valid(p))continue;const clearance=Math.min(...edges.map(({a,b,L})=>{const t=Math.max(0,Math.min(1,((p[0]-a[0])*(b[0]-a[0])+(p[1]-a[1])*(b[1]-a[1]))/(L*L)));return Math.hypot(p[0]-a[0]-t*(b[0]-a[0]),p[1]-a[1]-t*(b[1]-a[1]));}));candidates.push({p,clearance});}
+   candidates.sort((a,b)=>b.clearance-a.clearance);const center=candidates[0]?.p;
    for(const {a,b,L,i} of edges){const nx=sign*-(b[1]-a[1])/L,ny=sign*(b[0]-a[0])/L;
-    for(const d of [950,700,450,250]){const p=[(a[0]+b[0])/2+nx*d,(a[1]+b[1])/2+ny*d];if(inside(p,ring)&&!floor.rings.slice(1).some(q=>inside(p,q)))return {id:room.id,name:room.name,edge:i,floorZSource:pair?'geometry':'archive walk default',pose:{pos:[...p,z+1500],yaw:Math.atan2(-ny,-nx),pitch:0,fov:57}};}
+    for(const d of [950,700,450,250]){const p=[(a[0]+b[0])/2+nx*d,(a[1]+b[1])/2+ny*d];if(inside(p,ring)&&!floor.rings.slice(1).some(q=>inside(p,q)))return {id:room.id,name:room.name,edge:i,floorZSource:pair?'geometry':'archive walk default',pose:{pos:[...p,z+1500],yaw:Math.atan2(-ny,-nx),pitch:0,fov:57},views:[0,1,2,3].map(k=>({pos:[...(center||p),z+1450],yaw:Math.atan2(-ny,-nx)+Math.PI*k/2,pitch:-.12,fov:85}))};}
    }
    throw Error('No interior camera pose for room '+room.id);
   });
@@ -81,10 +85,14 @@ try{
  assert.deepEqual(roomList.map(r=>String(r.id)).sort(),db.records.rooms.map(r=>String(r.id)).sort(),'Incomplete room coverage');
  record('room-coverage',roomList.map(({id,name,edge,floorZSource})=>({id,name,edge,floorZSource})));
  for(const room of roomList){
-  const result=await frame.evaluate(({id,pose})=>{const a=window.homeTwinInspection;a.selectRoom(id);return {state:a.camera(pose),selected:a.geometry().room};},room);
+  const result=await frame.evaluate(({id,pose})=>{const a=window.homeTwinInspection;a.selectRoom(id);return {state:a.camera(pose),selected:a.geometry().room,capture:a.capture()};},room);
   assert.equal(String(result.selected),String(room.id));assert.equal(result.state.glError,0);assert.ok(result.state.batches>0);
-  await canvas.screenshot({timeout:30000,path:path.join(out,'room-'+room.id+'.png')});
-  record('room-'+room.id,result);
+  const primary=saveCapture('room-'+room.id+'.png',result.capture),views=[];
+  for(const [i,pose] of room.views.entries()){const v=await frame.evaluate(p=>{const a=window.homeTwinInspection;const s=a.camera(p);if(s.glError)throw Error('WebGL camera error');return a.capture();},pose);views.push(saveCapture('room-'+room.id+'-view-'+i+'.png',v));}
+  await frame.evaluate(id=>window.homeTwinInspection.overview(id),room.id);
+  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  await canvas.screenshot({timeout:30000,path:path.join(out,'room-'+room.id+'-overview.png')});
+  record('room-'+room.id,{state:result.state,selected:result.selected,primary,views});
  }
  const bath=roomList.find(x=>Number(x.id)===2);assert.ok(bath);
  const atlas=await frame.evaluate(id=>{const a=window.homeTwinInspection;a.overview(id);return a.materials();},bath.id);
@@ -92,11 +100,12 @@ try{
  await canvas.screenshot({timeout:30000,path:path.join(out,'bath-overview-materials.png')});
  fs.writeFileSync(path.join(out,'materials.json'),JSON.stringify(atlas,null,2));
  record('material-inspector',{swatches:atlas.swatches.length,atlasPresent:atlas.atlasPresent,mode:atlas.mode});
- const measured=await frame.evaluate(({id,pose})=>{const a=window.homeTwinInspection;a.selectRoom(id);const state=a.camera({...pose,orthoHeight:1500});return {state,pixels:a.pixels()};},bath);
+ const measured=await frame.evaluate(({id,pose})=>{const a=window.homeTwinInspection;a.selectRoom(id);const state=a.camera({...pose,orthoHeight:1500});return {state,pixels:a.pixels(),capture:a.capture()};},bath);
  assert.equal(measured.state.glError,0);assert.equal(measured.state.pose.orthoHeight,1500);
- await canvas.screenshot({timeout:30000,path:path.join(out,'bath-orthographic.png')});
+ saveCapture('bath-orthographic.png',measured.capture);
  const horizontal=medianPitch(measured.pixels.lines.hs),vertical=medianPitch(measured.pixels.lines.vs),ratio=horizontal&&vertical?horizontal/vertical:null;
- record('bath-tile-pixels',{horizontal,vertical,ratio,expected:183/118,pose:measured.state.pose});
+ const stepMm=[horizontal*1500/measured.pixels.height,vertical*1500/measured.pixels.height];
+ record('bath-tile-pixels',{horizontal,vertical,ratio,stepMm,expectedStepMm:[183,118],expected:183/118,pose:measured.state.pose});
  const meshes=await frame.evaluate(()=>window.homeTwinInspection.meshes());
  assert.ok(meshes.length>0&&meshes.every(m=>m.dimensionsMm.every(Number.isFinite)));
  fs.writeFileSync(path.join(out,'render-meshes.json'),JSON.stringify(meshes,null,2));
@@ -112,6 +121,7 @@ try{
  report.liveChecked=true;
  assert.ok(horizontal&&vertical,'No measurable grout grid on production canvas');
  assert.ok(Math.abs(ratio-183/118)<.08,'Production tile ratio differs from measured module');
+ assert.ok(stepMm.every((v,i)=>Math.abs(v-[183,118][i])<=2),'Absolute tile module differs by more than 2 mm');
  assert.deepEqual(report.errors,[]);
  report.geometryGate='passed';
  // An automatic geometry pass is not approval of uncalibrated photo appearance.
@@ -126,9 +136,9 @@ try{
   assert.ok(/^[a-zA-Z0-9_-]+$/.test(view.id),'Invalid reference id');
   assert.ok(view.pose&&view.pose.pos,'Explicit calibrated camera pose required');
   assert.ok(!results.some(r=>r.id===view.id),'Duplicate reference id');
-  await frame.evaluate(({roomId,pose})=>{const a=window.homeTwinInspection;a.selectRoom(roomId);const s=a.camera(pose);if(s.glError)throw Error('WebGL error');},view);
+  const captured=await frame.evaluate(({roomId,pose})=>{const a=window.homeTwinInspection;a.selectRoom(roomId);const s=a.camera(pose);if(s.glError)throw Error('WebGL error');return a.capture();},view);
   const actualPath=path.join(out,'reference-'+view.id+'.png');
-  await canvas.screenshot({timeout:30000,path:actualPath});
+  saveCapture('reference-'+view.id+'.png',captured);
   const metrics=checkReference({actualPath,referencePath:within(path.dirname(reference),view.file),view});
   results.push({id:view.id,kind:view.kind,roomId:view.roomId,source:view.source,...metrics});
  }
