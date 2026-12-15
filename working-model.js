@@ -3338,6 +3338,37 @@ function syncLivingCeilingCornice(db){
  const idx=arch.findIndex(q=>q.id===id);if(idx<0)arch.push(item);else arch[idx]=item;
 }
 
+// Existing ceiling aperture: owner's approximate marked position, not a new fixture.
+function syncLivingCeilingPowerOpening(db){
+ const r=db.records,l=r.lighting,s=db.survey.living_lighting?.existing_power_opening;
+ if(!l||!s)return;
+ const room=r.rooms.find(q=>q.id===5),floor=r.floors.find(q=>q.id===room.geometry.floor_id),ceiling=r.architecture.find(q=>q.id==='ceiling-room-5');
+ if(!floor?.rings?.length||!ceiling?.triangles?.length)return;
+ const b=bounds(l.region),x=b[0]+(b[2]-b[0])*s.fraction_across_width,y=b[1]+s.offset_into_main_zone_mm,z=room.geometry.ceiling_plane_z_mm??l.z,R=s.diameter_mm/2,N=48;
+ assert(R>0&&x-R>b[0]&&x+R<b[2]&&y-R>b[1]&&y+R<b[3],'living ceiling opening bounds');
+ const circle=Array.from({length:N},(_,i)=>[x+R*Math.cos(2*Math.PI*i/N),y+R*Math.sin(2*Math.PI*i/N)]);
+ const ringAt=h=>circle.map(p=>[...p,h]);
+ const hole=ringAt(z),back=ringAt(z+s.recess_depth_mm),surface=triangulateFace([...floor.rings.map(q=>q.map(p=>[p[0],p[1],z])),hole],[0,0,-1]);
+ ceiling.triangles=surface;
+ const apertureArea=area(circle);
+ ceiling.openings=[{id:'living-ceiling-power-opening',kind:'electrical_opening',center_mm:[x,y,z],diameter_mm:s.diameter_mm,area_mm2:apertureArea,source_status:s.position_status,field_verified:false}];
+ const walls=[];for(let i=0;i<N;i++){const j=(i+1)%N;walls.push([hole[i],hole[j],back[j]],[hole[i],back[j],back[i]]);}
+ const recess=back.slice(1,-1).map((_,i)=>[back[0],back[i+1],back[i+2]]);
+ const upsert=item=>{const i=r.architecture.findIndex(q=>q.id===item.id);if(i<0)r.architecture.push(item);else r.architecture[i]=item;};
+ upsert({id:'living-ceiling-power-opening-reveal',kind:'ceiling_opening_reveal',room_id:5,source_status:s.recess_depth_status,field_verified:false,color:[111,106,94,255],triangles:walls});
+ upsert({id:'living-ceiling-power-opening-recess',kind:'ceiling_opening_recess',room_id:5,source_status:s.recess_depth_status,field_verified:false,color:[39,36,31,255],triangles:recess});
+ l.existing_power_opening={...ceiling.openings[0],recess_depth_mm:s.recess_depth_mm,position_reference:s.anchor_reference};
+ l.existing_power_anchor_status='approximate_owner_markup_exact_xy_not_measured';
+ // The historical lighting layouts are not re-approved as an installation plan.
+ l.design_feed_status='legacy_concepts_feed_anchor_not_aligned_to_owner_markup';
+ // The isolated reflected-ceiling view uses the same opening, including its reveal.
+ const plane=l.ceiling.filter(f=>f.role==='ceiling_plane'),trim=l.ceiling.filter(f=>f.role==='ceiling_cornice');
+ const sides=plane.filter(f=>Math.max(...f.pts.map(p=>p[2]))-Math.min(...f.pts.map(p=>p[2]))>1e-6);
+ const levels=[...new Set(plane.flatMap(f=>f.pts.map(p=>p[2])))];
+ const panels=levels.flatMap(h=>triangulateFace([l.region.map(p=>[...p,h]),ringAt(h)],[0,0,-1]).map(pts=>({pts,color:plane[0]?.color||[235,232,223,255],role:'ceiling_plane'})));
+ l.ceiling=[...sides,...panels,...trim,...walls.map(pts=>({pts,color:[111,106,94,255],role:'ceiling_plane'})),...recess.map(pts=>({pts,color:[39,36,31,255],role:'ceiling_plane'}))];
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  // Runtime derived bodies must be rebuilt from source on every load.
@@ -3384,6 +3415,7 @@ function openDatabase(D,db){
  reconcileFinalRoomAreas(db);
  syncFinalElevationSchedules(db);
  syncLivingCeilingCornice(db);
+ syncLivingCeilingPowerOpening(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
