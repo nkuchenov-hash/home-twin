@@ -2411,7 +2411,13 @@ function architecturalPlan(r){
   const rec=room.measurement,external=room.geometry.area_type==='external_envelope';
   if(room.id===4||room.id===9){const labels=room.id===4?['Ширина у входа','Ширина у окна','Длина']:['Ширина','Длина'];const known=r.measurements.filter(d=>d.room_id===room.id&&labels.includes(d.label)&&d.a&&d.b);if(known.length===labels.length)return known.map(d=>({...d,axis:Math.abs(d.b[0]-d.a[0])>=Math.abs(d.b[1]-d.a[1])?0:1}));}
   const bounds=external?room.geometry.bounds:[x,y,X,Y], [a,b,c,d]=bounds;
-  return [{id:'overall-room-width-'+room.id,room_id:room.id,a:[a,d],b:[c,d],length_mm:c-a,source_status:'calculated_working',axis:0},{id:'overall-room-length-'+room.id,room_id:room.id,a:[a,b],b:[a,d],length_mm:d-b,source_status:'calculated_working',axis:1}];
+  // Bounding envelopes are not clear wall-to-wall dimensions of L-shaped or sloped rooms.
+  // Allow the overview only when the floor is rectangular within 5 mm of its boundary.
+  const rect=(f.rings.length===1)&&ring.every((p,i)=>{
+   const q=ring[(i+1)%ring.length],dx=Math.abs(q[0]-p[0]),dy=Math.abs(q[1]-p[1]);
+   return Math.min(dx,dy)<=5&&((Math.abs(p[0]-x)<=5||Math.abs(p[0]-X)<=5)||(Math.abs(p[1]-y)<=5||Math.abs(p[1]-Y)<=5));
+  })&&Math.abs(area(ring)-(X-x)*(Y-y))<=5*2*((X-x)+(Y-y));
+  return [{id:'overall-room-width-'+room.id,room_id:room.id,a:[a,d],b:[c,d],length_mm:c-a,source_status:'calculated_working',axis:0,overview_eligible:rect,dimension_kind:rect?'clear_room_extent':'bounding_envelope'},{id:'overall-room-length-'+room.id,room_id:room.id,a:[a,b],b:[a,d],length_mm:d-b,source_status:'calculated_working',axis:1,overview_eligible:rect,dimension_kind:rect?'clear_room_extent':'bounding_envelope'}];
  });
  return {cut_height_mm:1000,balcony_doors:balconyDoors,wall_sections:records.map(q=>({id:q.id,rings:q.rings,source_status:q.source_status})),openings,wall_boundary:result,room_dimensions:dims,source:'canonical_runtime_geometry'};
 }
