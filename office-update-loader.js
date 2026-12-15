@@ -166,6 +166,27 @@ window.HomeOffice={
    const [r,script]=await Promise.all([fetch(new URL('apartment-db.json',location.href),{cache:'no-store'}),fetch(new URL('working-model.js?v=shared-floor-20261215-r2',location.href),{cache:'no-store'})]);
    if(!r.ok||!script.ok)throw Error('Не загружена единая рабочая база квартиры');
    const db=await r.json();
+   // Choose a non-destructive design option from the same canonical apartment.
+   const entryChoice=new URL(location.href).searchParams.get('entryProject');
+   if(['A','B','C'].includes(entryChoice)){
+    const u=db.records.rooms.find(q=>q.id===3)?.measurement?.upper_entrance_recess;
+    const variant=u?.furniture_design?.catalog_design_options?.variants.find(q=>q.id===entryChoice);
+    if(variant){
+     const a=u.design_candidate.anchor,world=q=>[a.world_x_left-q.x-q.w,a.world_y_back+q.y,a.world_z_floor+q.z,q.w,q.dep,q.h,q.color,...(q.profile?[q.profile]:[])];
+     const shoe=db.records.photo_objects.find(q=>q.id===13130),cab=db.records.photo_objects.find(q=>q.id===13120);
+     const exclude=new Set(['Электрощиток','Окно счетчика','Замок','Роутер (условно)','Антенна (условно)']);
+     if(shoe&&cab){
+      shoe.parts=variant.parts.map(world);shoe.name='Обувница — вариант '+variant.id+': '+variant.name;
+      const x0=a.world_x_left-variant.extent_mm.x[1],x1=a.world_x_left-variant.extent_mm.x[0],y0=a.world_y_back+15,y1=a.world_y_back+300,z=a.world_z_floor;
+      shoe.preview_bounds=[[x0,y0,z],[x1,y1,z+540]];shoe.design_dimensions_mm=[variant.width,285,540];
+      shoe.plan_rings=[[[x0,y0],[x1,y0],[x1,y1],[x0,y1],[x0,y0]]];
+      cab.parts=variant.upper_parts.filter(q=>!exclude.has(q.name)).map(world);
+      u.design_candidate.local_parts=variant.upper_parts;u.furniture_design.active_catalog_view=entryChoice;
+      u.furniture_design.active_catalog_view_status='temporary comparison, no change to as-is measurements';
+     }
+    }
+   }
+
    if(db.schema!=='home-twin-apartment'||db.version!==1||db.unit!=='mm'||!db.records||!db.survey)throw Error('Неверная схема базы');
    return {d:db.survey,db,engine:await script.text(),error:''};
   }catch(e){return {d:null,error:'Единая база не загружена: '+e.message};}
