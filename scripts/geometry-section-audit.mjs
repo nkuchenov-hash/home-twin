@@ -62,7 +62,8 @@ function pointSegment(p,e){
 }
 const roomProximity=(p,rooms)=>rooms.filter(r=>r.edges.some(e=>pointSegment(p,e)<=600)).map(r=>r.id);
 // 600 mm is a spatial search radius for triage only; it does not assert ownership.
-// Independent planar arrangement: exact slab integration in floating point.\nfunction wallFloorUnionArea(floor, walls, openings){
+// Independent planar arrangement: exact slab integration in floating point.
+function wallFloorUnionArea(floor, walls, openings){
  const eps=1e-8, bounds=g=>{const p=g.rings.flat();return [Math.min(...p.map(v=>v[0])),Math.min(...p.map(v=>v[1])),Math.max(...p.map(v=>v[0])),Math.max(...p.map(v=>v[1]))];};
  const fb=bounds(floor),intersects=g=>{const b=bounds(g);return b[0]<fb[2]&&b[2]>fb[0]&&b[1]<fb[3]&&b[3]>fb[1];};
  const ws=walls.filter(intersects),os=openings.filter(intersects),groups=[floor,...ws,...os],edges=[],xs=[fb[0],fb[2]];
@@ -295,4 +296,7 @@ const first=db.records.resolved_geometry.solids.find(q=>q.id==='office-envelope-
 assert.ok(Math.abs(Math.min(...first.footprint.map(p=>p[0]))-Math.min(...second.footprint.map(p=>p[0]))-10)<.01,'Source reveal did not update common solid');
 assert.equal(report.rooms.length,db.records.rooms.length);
 assert.ok(report.plan.plan_length_mm>0&&report.plan.matched_mm>0&&report.mesh.source_count>0);
+// A compact summary is also visible in CI logs when JSON stdout is redirected.
+console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
+console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
 console.log(JSON.stringify(report,null,2));
