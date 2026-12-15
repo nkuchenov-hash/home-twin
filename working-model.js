@@ -1628,6 +1628,7 @@ function openDatabase(D,db){
  completeBathroomDetails(db);
  reconstructBathroomDoor(db);
  reconstructLivingDoor(db);
+ reconstructBedroomDoor(db);
  completeSharedWoodFloor(db);
  completeEntryBaseboards(db);
  inventoryApartment(db);
