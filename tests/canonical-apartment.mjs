@@ -922,3 +922,14 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
 {
  const bdb=JSON.parse(readFileSync(new URL('../apartment-db.json',import.meta.url),'utf8')),w={};new Function('window',readFileSync(new URL('../working-model.js',import.meta.url),'utf8'))(w);const view={};w.HomeTwinWorking.openDatabase(view,bdb);const rr=bdb.records,bed=rr.rooms.find(q=>q.id===1),door=bed.geometry.openings.find(q=>q.id==='bedroom-entry');assert.ok(door&&door.actual_leaf_dimensions_mm===null);assert.equal(door.working_glazing_count,2);assert.equal(rr.plan_features.filter(q=>q.kind==='door_swing'&&q.entity_id==='bedroom-entry').length,1);const glass=rr.architecture.filter(q=>q.id.startsWith('bedroom-entry-detail-leaf-')&&q.kind==='glass');assert.equal(glass.length,2);assert.ok(door.element_ids.every(id=>view.working.surfaces.some(s=>s.entity_id===id)));const before=JSON.stringify(rr.architecture.filter(q=>q.id.startsWith('bedroom-entry-detail-')));w.HomeTwinWorking.openDatabase({},bdb);assert.equal(JSON.stringify(rr.architecture.filter(q=>q.id.startsWith('bedroom-entry-detail-'))),before,'Bedroom regeneration must be idempotent');
 }
+
+// Shared door leaf colours and shape must remain identical in every room instance.
+{
+ const raw=JSON.parse(readFileSync(new URL('../apartment-db.json',import.meta.url),'utf8')),w={};new Function('window',readFileSync(new URL('../working-model.js',import.meta.url),'utf8'))(w);const view={};w.HomeTwinWorking.openDatabase(view,raw);
+ const r=raw.records,template=r.interior_door_template,prefixes=['bedroom-entry-detail-leaf-','bath-door-photo-leaf-','living-entry-detail-leaf-','office-detail-door-shared-','shower-entry-detail-leaf-'];
+ const signature=prefix=>r.architecture.filter(a=>a.id.startsWith(prefix)).map(a=>[a.id.slice(prefix.length),a.kind,a.color,a.triangles.length]).sort((a,b)=>a[0].localeCompare(b[0]));
+ assert.ok(signature(prefixes[0]).length>10);for(const prefix of prefixes.slice(1))assert.deepEqual(signature(prefix),signature(prefixes[0]),'Shared door mismatch: '+prefix);
+ assert.equal(template.instances.length,5);const sh=r.rooms.find(x=>x.id===6).geometry.openings.find(x=>x.id==='shower-entry');assert.equal(sh.kind,'door');assert.equal(sh.actual_leaf_dimensions_mm,null);assert.ok(Math.abs(sh.working_opening_bounds_mm[4]-sh.working_opening_bounds_mm[1]-645)<.01);assert.ok(sh.element_ids.every(id=>view.working.surfaces.some(s=>s.entity_id===id)));
+ const kitchen=r.rooms.find(x=>x.id===7).geometry.openings.find(x=>x.id==='kitchen-entry');assert.equal(kitchen.kind,'passage');assert.equal(kitchen.actual_door_presence,null);
+ console.log('PASS: identical shared door leaf materials and construction in five instances; unverified kitchen passage preserved');
+}
