@@ -1,0 +1,39 @@
+name: Build and publish entrance catalog options
+on:
+  push:
+    branches: [design/entry-real-component-options]
+    paths: ['.github/workflows/entry-real-component-options.yml']
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply catalog options to latest main without replacing other edits
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp scripts/build-entry-catalog-options.mjs scripts/install-entry-catalog-view.mjs /tmp/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4; do
+            git fetch origin main
+            git checkout --detach origin/main
+            mkdir -p scripts
+            cp /tmp/build-entry-catalog-options.mjs /tmp/install-entry-catalog-view.mjs scripts/
+            node scripts/build-entry-catalog-options.mjs
+            node scripts/install-entry-catalog-view.mjs
+            node --check office-update-loader.js
+            node tests/canonical-apartment.mjs
+            node tests/database-consistency.mjs --strict
+            git add apartment-db.json office-update-loader.js scripts/build-entry-catalog-options.mjs scripts/install-entry-catalog-view.mjs
+            git commit -m "Add three real catalog furniture comparison options in the canonical apartment"
+            if git push origin HEAD:refs/heads/main; then
+              echo "Canonical commit $(git rev-parse HEAD)"
+              exit 0
+            fi
+          done
+          exit 1
