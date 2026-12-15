@@ -29,3 +29,35 @@ for(const key of ['countertop-top','countertop-thickness','hatch-width','hatch-h
 assert.equal(dimension('hatch-depth').value_mm,null);
 assert.equal(dimension('hatch-depth-working').status,'calculated_unverified');
 for(const key of ['tub-toilet','tub-vanity','toilet-vanity','radiator-sill']){const row=dimension(key);assert.ok(row.value_mm>0);assert.equal(row.status,'calculated_unverified');}
+
+const bc=r.rooms.find(q=>q.id===2);
+assert.equal(bc.ceiling_construction.type,'lowered_gypsum_board');
+assert.equal(bc.ceiling_construction.source_status,'owner_confirmed');
+assert.equal(bc.ceiling_construction.actual_finished_height_mm,null);
+assert.equal(bc.ceiling_construction.installed_luminaire_count,null);
+assert.equal(bc.ceiling_actual_mm,null);
+const lp=ob(1039).parts[0];close(lp[2]+lp[5],bc.geometry.ceiling.world_z_mm);
+assert.equal(r.architecture.find(q=>q.id==='bathroom-derived-ceiling').material,'gypsum_board');
+assert.equal(ob(1015).sink_installation.type,'inset_oval');
+assert.equal(ob(1015).sink_installation.actual_cutout_mm,null);
+// Test the actual browser fixture renderer's vertices, not only its AABB.
+const ldr=read('office-update-loader.js');
+const line=ldr.split('\n').find(l=>l.includes('function meshFixture(q,o,i)'));
+const start=line.indexOf('"function meshFixture'),end=line.lastIndexOf('");');
+const src=JSON.parse(line.slice(start,end+1)).split('\nfor(const o of ph.objects)')[0];
+const rgb=c=>[parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16),255];
+const mesh=new Function('rgb','partVertices',src+';return meshFixture;')(rgb,()=>[]);
+const vv=ob(1015),sink=vv.parts[5],counter=vv.parts[1],top=counter[2]+counter[5];
+const vertices=mesh(counter,vv,1);
+assert.ok(vertices.length>0);
+const center=[sink[0]+sink[3]/2,sink[1]+sink[4]/2];
+const cut=vv.sink_installation.working_cutout_fraction;
+const topRing=vertices.filter(v=>Math.abs(v[2]-top)<1e-7&&v[0]>=sink[0]-1e-6&&v[0]<=sink[0]+sink[3]+1e-6&&v[1]>=sink[1]-1e-6&&v[1]<=sink[1]+sink[4]+1e-6);
+assert.ok(topRing.some(v=>Math.abs(Math.hypot((v[0]-center[0])/(sink[3]/2),(v[1]-center[1])/(sink[4]/2))-cut)<1e-6),'Oval cutout corners missing');
+assert.ok(topRing.every(v=>Math.hypot((v[0]-center[0])/(sink[3]/2),(v[1]-center[1])/(sink[4]/2))>=cut-1e-6),'Countertop covers basin');
+assert.ok(mesh(sink,vv,5).some(v=>JSON.stringify(v[6])===JSON.stringify(rgb('#45423f'))),'Sink drain missing');
+const shifted=load(),shiftRoom=shifted.records.rooms.find(q=>q.id===2);shiftRoom.ceiling_actual_mm=2480;
+const sr=run(shifted),sl=sr.photo_objects.find(q=>q.id===1039).parts[0];
+close(sl[2]+sl[5],shiftRoom.geometry.ceiling.world_z_mm);
+assert.equal(shiftRoom.geometry.ceiling.height_mm,2480);
+console.log('Bathroom recessed ceiling and oval sink geometry passed');

@@ -629,7 +629,7 @@ function applyBathroomShaftSurvey(db){
  const q=[[X,y],[X,Y],[x,Y]],ring=[...p.slice(0,6),...q,...p.slice(7)];
  f.rings=[ring];f.area=area(ring.slice(0,-1))/1e6;f.source_status='mixed_archive_and_owner_shaft_survey';
  room.geometry.area_m2=f.area;room.geometry.source_status=f.source_status;room.geometry.status='archive_contour_with_owner_measured_shaft';
- const z0=room.geometry.ceiling.world_z_mm-room.geometry.ceiling.height_mm,z1=room.geometry.ceiling.world_z_mm;
+ const z0=room.geometry.ceiling.world_z_mm-room.geometry.ceiling.height_mm,z1=z0+(room.ceiling_actual_mm??room.geometry.ceiling.height_mm);
  const sr=[[x,Y],[X,Y],[X,y],[x,y],[x,Y]],id=s.id;
  r.walls=r.walls.filter(w=>w.id!==id);r.walls.push({id,rings:[sr],room_ids:[2],source_status:'owner_measured_finished_enclosure_archived_anchor',field_verified:false,dimensions_mm:{depth:s.depth_mm,width_range:s.width_range_mm,working_width:s.working_width_mm},vertical_range_mm:[z0,z1],source_refs:[s.photo_reference],material:s.material,hidden_construction_status:'unknown'});
  syncBathroomMeasuredAssembly(db,X,Y,y,z0);
@@ -661,6 +661,14 @@ function completeBathroomDetails(db){
  const range=a=>{const z=a.triangles.flat().map(q=>q[2]);return [Math.min(...z),Math.max(...z)]};
  const [z0,z1]=range(wall),H=room.ceiling_actual_mm??z1-z0,[wlo,whi]=range(jamb).map(v=>v-z0),dh=range(doorHead)[1]-z0;
  if(!(H>2000&&wlo>0&&whi<H&&dh<H&&dh>0))return false;
+ // Recessed luminaire follows the finished ceiling plane.
+ const ceilingFixture=r.photo_objects.find(q=>q.id===1039);
+ if(ceilingFixture?.ceiling_mount?.type==='recessed'){
+  const part=ceilingFixture.parts[0],trim=ceilingFixture.ceiling_mount.working_visible_trim_mm;
+  assert(trim>0&&trim<part[3]&&trim<part[4],'bathroom recessed light trim');
+  part[2]=z0+H-trim;part[5]=trim;
+  ceilingFixture.preview_bounds=[[part[0],part[1],part[2]],[part[0]+part[3],part[1]+part[4],part[2]+part[5]]];
+ }
  const status='calculated_unverified',prefix='bathroom-elevation-',rect=(a,b,c,d)=>[[a,c],[b,c],[b,d],[a,d]];
  const shaft=p.length===12;
  const specs=[
@@ -710,7 +718,7 @@ function completeBathroomDetails(db){
  const ceilingId='bathroom-derived-ceiling',outline=p.slice(0,-1),tris=triangulateFace([outline.map(q=>[...q,z0+H])],[0,0,1]);
  assert(Math.abs(tris.reduce((n,t)=>n+area(t.map(q=>q.slice(0,2))),0)-area(outline))<.1,'площадь потолка ванной');
  r.architecture=r.architecture.filter(q=>q.id!==ceilingId);
- r.architecture.push({id:ceilingId,room_id:2,kind:'ceiling',source_status:status,color:[241,240,236,255],triangles:tris});
+ r.architecture.push({id:ceilingId,room_id:2,kind:'ceiling',source_status:room.ceiling_actual_mm!=null?'owner_measured':status,material:room.ceiling_construction?.material??null,construction_status:room.ceiling_construction?.source_status??null,color:[241,240,236,255],triangles:tris});
 
  // Photo-observed bathroom tile finish: generated from canonical wall endpoints.
  // This is surface material only; it never creates, fills or modifies a structural wall.
@@ -853,7 +861,7 @@ function completeBathroomDetails(db){
   }
  }
 
- room.geometry.ceiling={height_mm:H,world_z_mm:z0+H,area_m2:area(outline)/1e6,source_status:status,actual_height_mm:room.ceiling_actual_mm??null};
+ room.geometry.ceiling={height_mm:H,world_z_mm:z0+H,area_m2:area(outline)/1e6,source_status:room.ceiling_actual_mm!=null?'owner_measured':status,actual_height_mm:room.ceiling_actual_mm??null,construction_type:room.ceiling_construction?.type??null,construction_status:room.ceiling_construction?.source_status??null,recessed_luminaires:room.ceiling_construction?.recessed_luminaires??null};
  room.geometry.openings=r.elevations.filter(e=>e.geometry.room_id===2&&e.geometry.opening).map(e=>({...e.geometry.opening,side:e.geometry.side}));
  // Bathroom door: the direction and hinge side are an owner-confirmed
  // observation; the width and jamb coordinates are archived geometry.
