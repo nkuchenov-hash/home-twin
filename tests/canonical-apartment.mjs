@@ -832,9 +832,11 @@ function signature() {
  assert.ok(sa[1]>=10362.246255&&sb[1]<=living.geometry.bounds[3]&&sb[0]<=living.geometry.bounds[2],'Planned sofa extends outside living area');
  assert.ok(sb[2]<living.geometry.ceiling_plane_z_mm,'Planned sofa extends above ceiling');
  assert.ok(sofa.parts.every(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0)),'Sofa contains invalid geometry');
- assert.ok(result.photo_layer.objects.includes(sofa),'3D preview did not use canonical sofa record');
+ assert.ok(!result.photo_layer.objects.includes(sofa),'Undelivered sofa must not appear in the actual apartment');
+ assert.ok(result.photo_layer.planned_objects.includes(sofa),'Canonical planned sofa record lost');
+ assert.deepEqual(result.photo_layer.objects.filter(q=>q.room===5).map(q=>q.id).sort(),[15001,15005],'Living room must remain empty except existing curtains and radiator');
  const sofaInventory=r.inventory.items.find(x=>x.id==='photo-15006');
- assert.ok(sofaInventory&&sofaInventory.source_id===sofa.id,'One canonical furniture inventory must include sofa');
+ assert.ok(sofaInventory&&sofaInventory.source_id===sofa.id&&sofaInventory.physical_status==='planned_not_delivered','One canonical inventory must distinguish the future sofa from current furniture');
  const sofaFloor=r.floors.find(q=>q.id===living.geometry.floor_id);
  assert.ok([sa[0],sb[0]].every(x=>[sa[1],sb[1]].every(y=>(()=>{const ring=sofaFloor.rings[0];let inside=false;for(let i=0,k=ring.length-1;i<ring.length;k=i++){const a=ring[i],b=ring[k];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])inside=!inside;}return inside})())),'Sofa footprint is not fully within living polygon');
  const rad=livingObjects.find(q=>q.id===15005);
