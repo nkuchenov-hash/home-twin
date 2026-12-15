@@ -15,6 +15,34 @@ assert.equal(new Set(db.records.architecture.map(a=>a.id)).size,db.records.archi
 const result = {};
 const geometry=engine.openDatabase(result, db);
 const r = db.records;
+ // Individual door fit is tested before unrelated room checks. Dimensions are
+ // per opening, not an equality requirement between different door blocks.
+ {
+  const ids=['bedroom-entry','bathroom-door-63','living-entry','shower-entry','kitchen-entry'];
+  const fit=r.local_door_rebate_audit;
+  assert.deepEqual(fit.map(q=>q.id),ids);
+  assert.equal(new Set(fit.map(q=>Math.round(q.leaf_width_mm))).size,ids.length);
+  for(const q of fit){
+   assert.ok(q.side_gaps_mm.every(v=>v>=0)&&q.head_gap_mm>=0,q.id+' closed leaf intersects jamb');
+   assert.ok(Math.abs(q.opening_width_mm-q.leaf_width_mm-q.side_gaps_mm.reduce((a,b)=>a+b,0))<.001,q.id+' local opening arithmetic');
+   for(const name of ['left','right','head']){
+    const id='local-door-rebate-'+q.id+'-jamb-'+name+'-edges';
+    const p=r.architecture.find(a=>a.id===id);
+    assert.ok(p&&p.triangles.length&&result.working.surfaces.some(s=>s.entity_id===id),q.id+' missing stop '+name);
+    assert.equal(p.field_verified,false,'Do not certify estimated rebate depth');
+   }
+  }
+  const o=r.rooms.find(q=>q.id===4),od=o.working.door;
+  assert.equal(od.leaf.height_mm,o.measurement.entrance.leaf_height_mm);
+  assert.equal(od.outer_trim_height_mm,o.measurement.entrance.outer_trim_height_mm);
+  assert.ok(result.working.surfaces.some(s=>s.entity_id==='office-entry-rebate-header-edges'));
+  for(const id of ['face-3438885','face-3438839','face-3438869','face-3438877']){
+   assert.ok(r.architecture.find(a=>a.id===id)?.render_suppressed_by);
+   assert.ok(!result.working.surfaces.some(s=>s.entity_id===id),'Old office casing visible: '+id);
+  }
+  console.log('PASS: six individually fitted door openings, stops and preserved office measurements');
+ }
+
 assert.strictEqual(result.canonical,db,'A second apartment database was introduced');
 assert.strictEqual(result.models[0],result.models[1],'Plan and 3D are not reading the same model');
 assert.strictEqual(result.engineering.floors,r.floors,'Plan floor data diverges from canonical records');
