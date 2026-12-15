@@ -14,6 +14,35 @@ for(const k of ['rooms','floors','walls','objects','photo_objects','architecture
 const segmentKeys=r.segments.map(q=>JSON.stringify([q.id,...[q.a,q.b].sort()]));
 assert.equal(new Set(segmentKeys).size,segmentKeys.length,'Duplicate physical segment with same source and endpoints');
 for(const room of r.rooms){const f=r.floors.find(q=>q.id===room.geometry?.floor_id);assert.ok(f?.rings?.length,'Missing room floor: '+room.id);for(const ring of f.rings){assert.ok(ring.length>=4&&ring.every(pt=>pt.length===2&&pt.every(Number.isFinite)),'Invalid floor ring: '+room.id);assert.ok(Math.hypot(ring[0][0]-ring.at(-1)[0],ring[0][1]-ring.at(-1)[1])<.001,'Open floor ring: '+room.id)}const actual=f.rings.reduce((a,q,i)=>a+(i?-1:1)*area(q),0);assert.ok(actual>0,'Invalid floor area: '+room.id);report('floor-area-'+room.id,actual,f.area,p.area_tolerance_m2,'m2');report('room-clear-area-'+room.id,actual,room.geometry.area_type==='external_envelope'?room.geometry.clear_floor_area_m2:room.geometry.area_m2,p.area_tolerance_m2,'m2')}
+// Cross-room topology: correct individual areas do not imply non-overlapping rooms.
+const signedArea=ring=>ring.reduce((s,a,i)=>{const b=ring[(i+1)%ring.length];return s+a[0]*b[1]-a[1]*b[0]},0)/2;
+const side=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+function triangleOverlap(a,b){
+ let p=a;const sign=Math.sign(signedArea(b));if(!sign)return 0;
+ for(let i=0;i<3;i++){const u=b[i],v=b[(i+1)%3],out=[];
+  for(let j=0;j<p.length;j++){const x=p[j],y=p[(j+1)%p.length],cx=side(u,v,x)*sign,cy=side(u,v,y)*sign;
+   if(cx>=0)out.push(x);
+   if((cx>=0)!==(cy>=0)){const t=cx/(cx-cy);out.push([x[0]+t*(y[0]-x[0]),x[1]+t*(y[1]-x[1])]);}
+  }p=out;
+ }return Math.abs(signedArea(p));
+}
+const fixture=[[0,0],[10,0],[0,10]];
+assert.ok(Math.abs(triangleOverlap(fixture,fixture)-50)<1e-8,'Overlap fixture: identical triangles');
+assert.ok(triangleOverlap(fixture,[[10,0],[20,0],[10,10]])<1e-8,'Overlap fixture: touching edges');
+assert.ok(Math.abs(triangleOverlap(fixture,[[5,0],[15,0],[5,10]])-12.5)<1e-8,'Overlap fixture: partial intersection');
+const roomTriangles=r.rooms.map(room=>{
+ const f=r.floors.find(q=>q.id===room.geometry.floor_id);
+ const triangles=win.HomeTwinWorking.triangulateFace(f.rings.map(ring=>ring.map(pt=>[...pt,0])),[0,0,1]).map(t=>t.map(pt=>pt.slice(0,2)));
+ assert.ok(triangles.length,'Missing triangulation: '+room.id);
+ report('floor-triangulation-area-'+room.id,triangles.reduce((sum,t)=>sum+Math.abs(signedArea(t))/1e6,0),f.area,p.area_tolerance_m2,'m2');
+ return {id:room.id,triangles};
+});
+for(let i=0;i<roomTriangles.length;i++)for(let j=i+1;j<roomTriangles.length;j++){
+ const a=roomTriangles[i],b=roomTriangles[j];let overlap=0;
+ for(const t of a.triangles)for(const u of b.triangles)overlap+=triangleOverlap(t,u);
+ report('room-floor-overlap-'+a.id+'-'+b.id,overlap/1e6,0,p.area_tolerance_m2,'m2');
+}
+
 for(const d of r.measurements.filter(q=>q.observed_mm!=null)){const actual=Math.hypot(...d.a.map((v,j)=>v-d.b[j]));report('dimension-'+d.id,actual,d.observed_mm,p.linear_tolerance_mm,'mm')}
 const e=db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone'),m=e.owner_measurements_mm,f=r.floor_finishes.find(q=>q.id==='entrance-wood-look-tile'),room=r.rooms.find(q=>q.id===3),floor=r.floors.find(q=>q.id===room.geometry.floor_id);
 const c=win.HomeTwinWorking.entryConstraints(db),expected=c.width;
@@ -27,6 +56,11 @@ report('entry-room-wall-width',room.measurement.entrance_zone.entry_width_mm,exp
 report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm');
 const a=room.measurement.upper_entrance_recess;
 report('entry-recess-width',a.design_candidate.anchor.world_x_left-Math.min(...floor.rings[0].filter(q=>Math.abs(q[1]-a.design_candidate.anchor.world_y_back)<.01).map(q=>q[0])),a.width_mm,p.linear_tolerance_mm,'mm');
+// Both measured reveals are constraints on actual floor-contour junctions.
+const recessAnchor=a.design_candidate.anchor,edgeX=recessAnchor.world_x_left;
+const leftCorner=floor.rings[0].filter(pt=>Math.abs(pt[0]-edgeX)<.01).map(pt=>pt[1]).filter(y=>y>recessAnchor.world_y_back+.01);
+assert.ok(leftCorner.length,'Missing left reveal endpoint');
+report('entry-floor-left-reveal',Math.min(...leftCorner)-recessAnchor.world_y_back,a.recess_depth_left_mm,p.linear_tolerance_mm,'mm');
 for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.conflicts||[]){issues.push({id:'room-audit-'+room.id+'-'+JSON.stringify(conflict),residual:Infinity,unit:'mm'})}
 const known=new Map(p.known_conflicts.map(q=>[q.id,q]));for(const q of issues){console.log('OPEN',JSON.stringify(q));const k=known.get(q.id);assert.ok(k,'New contradiction: '+q.id);assert.ok(q.unit==='mm'&&q.residual<=k.maximum_residual_mm+0.001,'Worsened contradiction: '+q.id)}
 for(const k of known.keys())assert.ok(issues.some(q=>q.id===k),'Resolved exception must be removed: '+k);
