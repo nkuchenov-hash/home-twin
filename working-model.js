@@ -2265,7 +2265,9 @@ function syncSharedExteriorWalls(db){
   }
   w.archive_section_rings??=w.rings;w.rings=[[[...P(lo,0,0).slice(0,2)],[...P(lo,T,0).slice(0,2)],[...P(hi,T,0).slice(0,2)],[...P(hi,0,0).slice(0,2)],[...P(lo,0,0).slice(0,2)]]];w.depth=T;
   w.section={...w.section,template_id:t.id,internal_reveal_mm:D,internal_reveal_status:status,frame_depth_mm:F,external_reveal_mm:E,wall_thickness_mm:T,wall_thickness_status:status};
-  w.exterior_geometry_status=status;w.working_section={inside_plane_mm:inside,frame_inside_plane_mm:at(D),frame_outside_plane_mm:at(D+F),outside_plane_mm:at(T),axis,sign,actual_wall_thickness_mm:null,source_status:status};
+  w.frame_line=[P(lo,D+F/2,0).slice(0,2),P(hi,D+F/2,0).slice(0,2)];
+   w.frame_profile_polygon=[P(lo,D,0),P(hi,D,0),P(hi,D+F,0),P(lo,D+F,0)].map(p=>p.slice(0,2));
+   w.exterior_geometry_status=status;w.working_section={inside_plane_mm:inside,frame_inside_plane_mm:at(D),frame_outside_plane_mm:at(D+F),outside_plane_mm:at(T),axis,sign,actual_wall_thickness_mm:null,source_status:status};
   if(s.room===5){const op=room.geometry.openings.find(q=>q.kind==='window');if(op){op.opening_bounds_world_mm=[lo,inside,bottom,hi,at(T),top];const q=op.working_detail;q.frame_plane_y_mm=at(D+F/2);q.frame_plane_status=status;q.source_status=status;q.sill={...q.sill,projection_into_room_mm:proj,thickness_mm:th,depth_mm:D+proj,working_bounds_mm:[lo,inside-proj,bottom-th,hi,at(D),bottom]};}}
  }
  const bedSpec=t.windows.find(q=>q.id===3435302),bathSpec=t.windows.find(q=>q.id===3434296);
@@ -2281,6 +2283,45 @@ function syncSharedExteriorWalls(db){
  put(pre+'bedroom-corner-skin','wall',box((u,d,z)=>[u,d,z],x,bedSpec.old_outer,y,0,17.070033,2518.070033),wallColor,{room_id:1});
  db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,50])];
 }
+
+// Derived architectural cut: union the canonical wall sections, not their individual outlines.
+// Split every crossing before classifying each edge against the occupied material.
+function architecturalPlan(r){
+ const records=[...r.walls,...r.uncertain_walls], openings=[...r.windows.map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.points]}))];
+ const polygons=records.map(w=>w.rings),holes=openings.map(w=>w.rings);
+ const insideRing=(p,ring)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
+ const inside=(p,rings)=>rings.reduce((v,ring)=>v!==insideRing(p,ring),false);
+ const occupied=p=>polygons.some(q=>inside(p,q))&&!holes.some(q=>inside(p,q));
+ const sub=(a,b)=>a.map((v,i)=>v-b[i]),cross=(a,b)=>a[0]*b[1]-a[1]*b[0],dot=(a,b)=>a[0]*b[0]+a[1]*b[1];
+ const edges=[...polygons,...holes].flatMap(rings=>rings.flatMap(ring=>ring.map((a,i)=>[a,ring[(i+1)%ring.length]]))).filter(([a,b])=>Math.hypot(...sub(a,b))>.0001);
+ const result=[],keys=new Set();
+ for(const [a,b] of edges){
+  const u=sub(b,a),len=Math.hypot(...u),ts=[0,1];
+  for(const [c,d] of edges){
+   const v=sub(d,c),z=sub(c,a),k=cross(u,v);
+   if(Math.abs(k)>1e-8){const t=cross(z,v)/k,q=cross(z,u)/k;if(t>0&&t<1&&q>=-1e-8&&q<=1+1e-8)ts.push(t);}
+   else if(Math.abs(cross(z,u))/len<1e-6)for(const p of [c,d]){const t=dot(sub(p,a),u)/(len*len);if(t>0&&t<1)ts.push(t);}
+  }
+  ts.sort((a,b)=>a-b);
+  for(let i=1;i<ts.length;i++){
+   const t0=ts[i-1],t1=ts[i];if((t1-t0)*len<.0001)continue;
+   const point=t=>a.map((x,j)=>x+t*u[j]),m=point((t0+t1)/2),eps=Math.min(.0002,(t1-t0)*len/10),n=[-u[1]/len*eps,u[0]/len*eps];
+   const A=occupied(m.map((x,j)=>x+n[j])),B=occupied(m.map((x,j)=>x-n[j]));if(A===B)continue;
+   const p=point(t0),q=point(t1),key=[p,q].map(v=>v.map(x=>Math.round(x*10000)).join(',')).sort().join(';');
+   if(keys.has(key))continue;keys.add(key);result.push({a:p,b:q});
+  }
+ }
+ const dims=r.rooms.flatMap(room=>{
+  const f=r.floors.find(q=>q.id===room.geometry?.floor_id),ring=f?.rings[0];if(!ring?.length)return [];
+  const min=j=>Math.min(...ring.map(p=>p[j])),max=j=>Math.max(...ring.map(p=>p[j]));
+  const x=min(0),X=max(0),y=min(1),Y=max(1);
+  const rec=room.measurement,external=room.geometry.area_type==='external_envelope';
+  const bounds=external?room.geometry.bounds:[x,y,X,Y], [a,b,c,d]=bounds;
+  return [{id:'overall-room-width-'+room.id,room_id:room.id,a:[a,d],b:[c,d],length_mm:c-a,source_status:'calculated_working',axis:0},{id:'overall-room-length-'+room.id,room_id:room.id,a:[a,b],b:[a,d],length_mm:d-b,source_status:'calculated_working',axis:1}];
+ });
+ return {cut_height_mm:1000,wall_sections:records.map(q=>({id:q.id,rings:q.rings,source_status:q.source_status})),openings,wall_boundary:result,room_dimensions:dims,source:'canonical_runtime_geometry'};
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBathroomFloor(db);
@@ -2318,6 +2359,7 @@ function openDatabase(D,db){
  D.photo_layer={...m.photo,objects:r.photo_objects};D.room_measurements=room_measurements;
  D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
  D.working.surfaces=uniqueRenderTriangles(D.working.surfaces);
+ D.working.architectural_plan=architecturalPlan(r);
  D.source_records=m.source_records;D.canonical=db;D.root_faces_2018=[];
  const translations=new Map(r.objects.map(o=>[o.id,o.asset_translation_mm||[0,0,0]]));
  const skipObjects=new Set([0,...m.skip_asset_ids]);const point=(p,id)=>{const t=translations.get(id)||[0,0,0];return p.map((v,j)=>v+(t[j]||0));};

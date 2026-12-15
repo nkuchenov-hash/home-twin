@@ -27,3 +27,7 @@ jobs:
       - name: Validate first-person navigation across the apartment
         if: ${{ always() }}
         run: node tests/walk-camera.mjs
+
+      - name: Validate architectural drawing derivation
+        if: ${{ !cancelled() }}
+        run: node tests/architectural-plan.mjs
