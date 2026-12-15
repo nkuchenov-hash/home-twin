@@ -87,11 +87,16 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
 {
  const wardrobe=r.rooms.find(q=>q.id===9);
  const cornerFace=r.architecture.find(q=>q.id==='face-3439785');
- const referenceY=Math.max(...cornerFace.triangles.flat().map(p=>p[1]));
- report('wardrobe-origin-at-living-inside-corner',wardrobe.working.anchor[1],referenceY,p.linear_tolerance_mm,'mm');
+ const reference=r.living_wardrobe_geometry_audit.wardrobe_length_reference,referenceY=reference.corner_world_xy_mm[1],sideYs=cornerFace.triangles.flat().map(p=>p[1]);
+ assert.equal(reference.physical_corner_verified,false,'Do not mislabel provisional absolute datum');
+ assert.ok(referenceY>=Math.min(...sideYs)-.01&&referenceY<=Math.max(...sideYs)+.01,'Solved datum must lie on existing side return');
+ report('wardrobe-origin-at-solved-longitudinal-datum',wardrobe.working.anchor[1],referenceY,p.linear_tolerance_mm,'mm');
  const partition=r.uncertain_walls.find(q=>q.id==='unverified-section-3');
  const farY=Math.max(...partition.rings[0].map(p=>p[1]));
- report('wardrobe-length-from-living-inside-corner',farY-referenceY,wardrobe.measurement.length_mm,p.linear_tolerance_mm,'mm');
+ report('wardrobe-length-from-solved-datum',farY-referenceY,wardrobe.measurement.length_mm,p.linear_tolerance_mm,'mm');
+ const living=r.rooms.find(q=>q.id===5),floor=r.floors.find(q=>q.id===living.geometry.floor_id);
+ const north=Math.max(...floor.rings.flat().map(p=>p[1]));
+ report('living-measured-depth-physical-partition',north-far,db.survey.living_main_zone_depth.value_mm,p.linear_tolerance_mm,'mm');
 }
 
 const a=room.measurement.upper_entrance_recess;
