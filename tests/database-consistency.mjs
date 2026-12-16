@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const db=JSON.parse(read('apartment-db.json')),win={};
 new Function('window',read('working-model.js'))(win);
-win.HomeTwinWorking.openDatabase({},db);
+const measuredView={};win.HomeTwinWorking.openDatabase(measuredView,db);
 const r=db.records,p=db.meta.consistency_policy,issues=[];
 // Owner-directed removals are scoped to office; bathroom ID 1022 is unrelated.
 const officeRemovedSource=new Set([1011,1013,1021,1022]),officeRemovedActive=new Set([1011,1013,14021,14022]);
@@ -101,6 +101,23 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
  const living=r.rooms.find(q=>q.id===5),floor=r.floors.find(q=>q.id===living.geometry.floor_id);
  const north=Math.max(...floor.rings.flat().map(p=>p[1]));
  report('living-measured-depth-physical-partition',north-farY,db.survey.living_main_zone_depth.value_mm,p.linear_tolerance_mm,'mm');
+}
+
+// HT-Z6-C06-Q02-CD: independently read the actual compiled separator planes.
+{
+ const s=db.survey.small_corridor_cupboard_photo;
+ if(s?.separator_height_observation){
+  const ids=['face-3438619','face-3438612'],a=r.small_cupboard_photo_audit;
+  assert.deepEqual(s.separator_height_observation.source_ids,ids);
+  const zs=ids.map(id=>{
+   const pts=measuredView.working.surfaces.filter(q=>q.entity_id===id).flatMap(q=>q.pts);
+   assert.ok(pts.length,'Missing measured cupboard separator face '+id);
+   const z=pts[0][2];assert.ok(pts.every(q=>Math.abs(q[2]-z)<1e-6),'Nonplanar cupboard separator face '+id);
+   assert.ok(pts.some(q=>Math.abs(q[1]-a.closed_frame_plane_y_mm)<1e-6),'Measured cupboard separator face not at facade');
+   return z;
+  });
+  report('small-cupboard-separator-height',zs[1]-zs[0],s.actual_dimensions_mm.separator_height,p.linear_tolerance_mm,'mm');
+ }
 }
 
 // Owner-measured living casing constraints, checked against installed geometry.

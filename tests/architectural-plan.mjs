@@ -214,6 +214,42 @@ if(shard==='structure'){
   console.log('Zone 6 photo facade: 81 physical louvers, both left handles, right hinges, ceiling cap, archive retention, depth and independent mutation PASS');
  }
 
+ const verifySeparator=(d,v,requireMatch=true)=>{
+  const s=d.survey.small_corridor_cupboard_photo,obs=s.separator_height_observation;
+  if(!obs)return null;
+  assert.equal(obs.id,'HT-Z6-C06-Q02-CD');assert.equal(obs.source_status,'owner_measured');
+  const ids=['face-3438619','face-3438612'],observed=s.actual_dimensions_mm.separator_height,a=d.records.small_cupboard_photo_audit;
+  assert.ok(Number.isFinite(observed)&&observed>0,'Zone 6 measured separator height');
+  assert.deepEqual(obs.source_ids,ids);
+  const planes=ids.map(id=>{
+   const pts=v.working.surfaces.filter(q=>q.entity_id===id).flatMap(q=>q.pts);
+   assert.ok(pts.length>0,'Zone 6 missing separator face '+id);
+   const z=pts[0][2];assert.ok(pts.every(p=>Math.abs(p[2]-z)<1e-6),'Zone 6 nonplanar separator face '+id);
+   assert.ok(pts.some(p=>Math.abs(p[1]-a.closed_frame_plane_y_mm)<1e-6),'Zone 6 separator does not reach facade');
+   return z;
+  });
+  const actual=planes[1]-planes[0];assert.ok(actual>0);
+  assert.deepEqual(a.separator_height.source_ids,ids);assert.equal(a.separator_height.observation_id,obs.id);
+  assert.ok(Math.abs(a.separator_height.actual_mm-actual)<1e-6&&a.separator_height.observed_mm===observed&&Math.abs(a.separator_height.residual_mm-(actual-observed))<1e-6,'Zone 6 separator audit mismatch');
+  if(requireMatch)assert.ok(Math.abs(actual-observed)<=d.meta.consistency_policy.linear_tolerance_mm,'Zone 6 separator height mismatch');
+  return actual;
+ };
+ if(db.survey.small_corridor_cupboard_photo?.separator_height_observation){
+  const actual=verifySeparator(db,view);assert.equal(verifySeparator(fixture,changed),actual);
+  const bad={...view,working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='face-3438612')}};
+  assert.throws(()=>verifySeparator(db,bad),/Zone 6 missing separator face/);
+  const moved={...view,working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3438612'?{...q,pts:q.pts.map(p=>[p[0],p[1],p[2]+2])}:q)}};
+  assert.throws(()=>verifySeparator(db,moved),/Zone 6 separator audit mismatch/);
+  const reload=JSON.parse(JSON.stringify(db)),reloaded={};win.HomeTwinWorking.openDatabase(reloaded,reload);
+  assert.equal(verifySeparator(reload,reloaded),actual);
+  const differentDb=JSON.parse(read('apartment-db.json')),different={};
+  differentDb.survey.small_corridor_cupboard_photo.actual_dimensions_mm.separator_height+=2;
+  win.HomeTwinWorking.openDatabase(different,differentDb);
+  assert.equal(verifySeparator(differentDb,different,false),actual);
+  assert.throws(()=>verifySeparator(differentDb,different),/Zone 6 separator height mismatch/);
+  console.log('HT-Z6-C06-Q02-CD measured separator matches actual facade faces; mutation, negative fixtures and reopen PASS');
+ }
+
  console.log('Zone 6: 1870 multi-height samples including retained recess and door header, three negative fixtures and independent depth mutation passed');
 }
 

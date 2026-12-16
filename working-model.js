@@ -5888,7 +5888,7 @@ function reconstructSmallCupboardPhoto(db){
    if(inside)count++;return inside?dark.slice():old[i];
   });finished.push({id,interior_triangles:count});
  }
- r.small_cupboard_photo_audit={source_id:s.id,source_status:'photo_observed_provisional_working_geometry',archive_ids:s.profile.archive_ids.slice(),replacement_ids:s.profile.replacement_ids.slice(),closed_frame_plane_y_mm:front,closed_inner_plane_y_mm:inner,working_leaf_thickness_mm:thickness,clear_depth_mm:a.depth_mm,working_ceiling_z_mm:ceiling,working_archive_upper_max_z_mm:upper.max[2],separator_z_mm:[splitLow,splitHigh],layouts,finished,observed_interior:s.observations,concealed_assembly_verified:false,field_verified:false};
+ r.small_cupboard_photo_audit={source_id:s.id,source_status:'photo_observed_provisional_working_geometry',archive_ids:s.profile.archive_ids.slice(),replacement_ids:s.profile.replacement_ids.slice(),closed_frame_plane_y_mm:front,closed_inner_plane_y_mm:inner,working_leaf_thickness_mm:thickness,clear_depth_mm:a.depth_mm,working_ceiling_z_mm:ceiling,working_archive_upper_max_z_mm:upper.max[2],separator_z_mm:[splitLow,splitHigh],...(s.separator_height_observation?{separator_height:{observation_id:s.separator_height_observation.id,source_ids:['face-3438619','face-3438612'],observed_mm:s.actual_dimensions_mm.separator_height,actual_mm:splitHigh-splitLow,residual_mm:(splitHigh-splitLow)-s.actual_dimensions_mm.separator_height,source_status:'owner_measured_height_only'}}:{}),layouts,finished,observed_interior:s.observations,concealed_assembly_verified:false,field_verified:false};
 }
 
 /* K06 photo-observed exterior, using canonical wall planes and archive width chain.
