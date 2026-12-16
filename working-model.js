@@ -753,8 +753,8 @@ function completeSharedWoodFloor(db){
   for(let i=0;i<groups.length;i++)if(groups[i].length)r.architecture.push({id:prefix+room.id+'-'+i,room_id:room.id,kind:'finish',parent_floor_id:floor.id,material_id:f.id,source_status:f.source_status,source_refs:f.source_refs,field_verified:false,render_only:true,color:f.colors[i],triangles:groups[i]});
  }
 }
-// Render the photo-observed checkerboard as a partition of the canonical
-// kitchen floor, not as overlapping decals or a replacement for its geometry.
+// One measured grid, shared by the clear floor and the existing entrance
+// transition. Partition each source polygon; never overlay a second floor.
 function completeKitchenCheckerboard(db){
  const r=db.records,f=r.floor_finishes?.find(q=>q.id==='kitchen-checkerboard-floor'),room=r.rooms.find(q=>q.id===7);
  if(!f||!room)return;
@@ -762,28 +762,45 @@ function completeKitchenCheckerboard(db){
  if(!floor?.rings?.length||!base?.triangles?.length)return;
  const side=f.actual_dimensions_mm[0],g=f.actual_joint_mm,pitch=side+g;
  assert(f.actual_dimensions_mm[1]===side&&Number.isFinite(side)&&side>20&&Number.isFinite(g)&&g>=0&&g<side/4,'Kitchen checkerboard module');
- const [x0,y0,x1,y1]=bounds(floor.rings.flat()),[ox,oy]=f.actual_origin_xy_mm??[x0,y0],z=base.triangles[0][0][2],h=g/2;
+ const [x0,y0]=bounds(floor.rings.flat()),[ox,oy]=f.actual_origin_xy_mm??[x0,y0],z=base.triangles[0][0][2],h=g/2;
  const ts=triangulateFace(floor.rings.map(ring=>ring.map(p=>[p[0],p[1],z])),[0,0,1]);
  assert(ts.length>0&&Number.isFinite(z),'Kitchen checkerboard canonical floor');
- const groups=[[],[],[]],prefix='kitchen-checkerboard-';
+ const prefix='kitchen-checkerboard-',colors=[...f.colors,f.joint_color];
+ r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix));
  function clip(poly,axis,val,sign){
   const out=[];for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length],da=sign*(a[axis]-val),db=sign*(b[axis]-val);if(da>=0)out.push(a);if((da>=0)!==(db>=0)){const t=da/(da-db);out.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);}}return out;
  }
- function emit(a,b,c,d,group){
-  if(b-a<1e-8||d-c<1e-8)return;
-  for(const tri of ts){let p=tri.map(v=>v.slice(0,2));p=clip(p,0,a,1);p=clip(p,0,b,-1);p=clip(p,1,c,1);p=clip(p,1,d,-1);
-   for(let k=1;k+1<p.length;k++){const A=p[0],B=p[k],C=p[k+1],cross=(B[0]-A[0])*(C[1]-A[1])-(B[1]-A[1])*(C[0]-A[0]);if(Math.abs(cross)>1e-8)groups[group].push([A,B,C].map(v=>[...v,z]));}
+ function partition(domain,source,key,parent){
+  assert(domain.every(tr=>tr.every(p=>Math.abs(p[2]-z)<1e-6)),'Kitchen finish domain must be at the canonical finished level');
+  const [x,y,X,Y]=bounds(domain.flat()),groups=[[],[],[]],ids=[];
+  function emit(a,b,c,d,group){
+   if(b-a<1e-8||d-c<1e-8)return;
+   for(const tri of domain){let p=tri.map(v=>v.slice(0,2));p=clip(p,0,a,1);p=clip(p,0,b,-1);p=clip(p,1,c,1);p=clip(p,1,d,-1);
+    for(let k=1;k+1<p.length;k++){const A=p[0],B=p[k],C=p[k+1],cross=(B[0]-A[0])*(C[1]-A[1])-(B[1]-A[1])*(C[0]-A[0]);if(Math.abs(cross)>1e-8)groups[group].push([A,B,C].map(v=>[...v,z]));}
+   }
   }
+  for(let i=Math.floor((x-ox)/pitch);ox+i*pitch<X;i++)for(let j=Math.floor((y-oy)/pitch);oy+j*pitch<Y;j++){
+   const a=ox+i*pitch,b=a+pitch,c=oy+j*pitch,d=c+pitch;
+   emit(a+h,b-h,c+h,d-h,((i+j+f.working_phase)%2+2)%2);
+   if(g){emit(a,a+h,c,d,2);emit(b-h,b,c,d,2);emit(a+h,b-h,c,c+h,2);emit(a+h,b-h,d-h,d,2);}
+  }
+  source.render_suppressed_by=f.id;
+  for(let i=0;i<groups.length;i++)if(groups[i].length){
+   const id=prefix+key+['black','white','joints'][i];ids.push(id);
+   r.architecture.push({id,room_id:7,kind:'finish',parent_floor_id:parent,source_surface_id:source.id,material_id:f.id,source_status:f.source_status,source_refs:f.source_refs,field_verified:false,module_field_verified:f.field_verified,layout_verified:f.layout_verified,render_only:true,color:colors[i],triangles:groups[i]});
+  }
+  return ids;
  }
- for(let i=Math.floor((x0-ox)/pitch);ox+i*pitch<x1;i++)for(let j=Math.floor((y0-oy)/pitch);oy+j*pitch<y1;j++){
-  const a=ox+i*pitch,b=a+pitch,c=oy+j*pitch,d=c+pitch;
-  emit(a+h,b-h,c+h,d-h,((i+j+f.working_phase)%2+2)%2);
-  if(g){emit(a,a+h,c,d,2);emit(b-h,b,c,d,2);emit(a+h,b-h,c,c+h,2);emit(a+h,b-h,d-h,d,2);}
+ partition(ts,base,'',floor.id);
+ const transition=r.architecture.find(q=>q.id==='doorway-floor-kitchen-room');
+ if(transition?.triangles?.length){
+  // The door's kitchen-side transition is outside the clear-floor domain.
+  // Leave the hall side and the established flush material joint unchanged.
+  assert(transition.triangles.flat().every(p=>p[1]<=y0+1e-6),'Kitchen entrance transition overlaps clear floor');
+  const ids=partition(transition.triangles,transition,'entry-',null);
+  const rec=r.doorway_floor_transitions?.find(q=>q.id==='kitchen-entry');
+  if(rec){rec.source_surface_ids=rec.surface_ids.slice();rec.surface_ids=rec.surface_ids.flatMap(id=>id===transition.id?ids:[id]);}
  }
- r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix));
- base.render_suppressed_by=f.id;
- const colors=[...f.colors,f.joint_color];
- for(let i=0;i<groups.length;i++)if(groups[i].length)r.architecture.push({id:prefix+['black','white','joints'][i],room_id:7,kind:'finish',parent_floor_id:floor.id,material_id:f.id,source_status:f.source_status,source_refs:f.source_refs,field_verified:f.field_verified,render_only:true,color:colors[i],triangles:groups[i]});
 }
 function ensureCanonicalRoomFloors(db){
  const r=db.records;
