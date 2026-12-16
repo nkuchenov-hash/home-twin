@@ -1216,3 +1216,37 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
  const again=JSON.parse(read('apartment-db.json'));win.HomeTwinWorking.openDatabase({},again);assert.equal(verify(again.records),before);
  console.log('Living window section, current dimension, archive and common wall dimensions passed');
 }
+
+
+// K03: photo-observed checkerboard covers the canonical floor once.
+{
+ const verify=(r,w)=>{
+  const f=r.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor'),room=r.rooms.find(q=>q.id===7),floor=r.floors.find(q=>q.id===room.geometry.floor_id),base=r.architecture.find(q=>q.id==='face-'+floor.id);
+  assert.equal(base.render_suppressed_by,f.id);
+  assert.ok(!w.surfaces.some(s=>s.entity_id===base.id),'Kitchen base must not render below coplanar finish');
+  const finish=r.architecture.filter(q=>q.material_id===f.id),surfaces=w.surfaces.filter(q=>q.material_id===f.id);
+  assert.equal(finish.length,3);assert.ok(surfaces.length>0);
+  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  const area=surfaces.reduce((s,t)=>s+Math.abs(cross(...t.pts))/2,0);
+  assert.ok(Math.abs(area-floor.area*1e6)<.01,'Kitchen finish does not preserve floor area');
+  const [x,y,X,Y]=room.geometry.bounds,z=base.triangles[0][0][2],pitch=f.actual_dimensions_mm[0]+f.actual_joint_mm;
+  assert.ok(surfaces.every(s=>s.pts.every(p=>p[2]===z&&p[0]>=x-1e-7&&p[0]<=X+1e-7&&p[1]>=y-1e-7&&p[1]<=Y+1e-7)));
+  const at=p=>surfaces.filter(s=>{const [a,b,c]=s.pts,k=[cross(a,b,p),cross(b,c,p),cross(c,a,p)];return k.every(v=>v>1e-7)||k.every(v=>v< -1e-7)});
+  for(let i=0;i<Math.floor((X-x)/pitch);i++)for(let j=0;j<Math.floor((Y-y)/pitch);j++){
+   const p=[x+(i+.39)*pitch,y+(j+.53)*pitch],s=at(p);
+   assert.equal(s.length,1,'Kitchen tile gap or overlap');assert.deepEqual(s[0].color,f.colors[(i+j+f.working_phase)%2]);
+  }
+  for(let i=0;i<19;i++)for(let j=0;j<17;j++)assert.equal(at([x+(X-x)*(i+.37)/19,y+(Y-y)*(j+.61)/17]).length,1,'Kitchen floor coverage');
+  return {area,count:surfaces.length};
+ };
+ assert.deepEqual(r.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor').actual_dimensions_mm,[315,315]);
+ assert.equal(r.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor').actual_joint_mm,3);
+ const wall=r.wall_finishes.find(q=>q.id==='kitchen-cooking-wall-tile');assert.deepEqual([wall.actual_tile_width_mm,wall.actual_tile_height_mm,wall.actual_grout_mm],[98,98,3]);
+ assert.deepEqual([r.baseboard_standard.kitchen.actual_height_mm,r.baseboard_standard.kitchen.actual_projection_mm],[55,10]);
+ const before=verify(r,view.working),fixture=JSON.parse(read('apartment-db.json')),changed={};
+ fixture.records.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor').actual_dimensions_mm=[335,335];
+ win.HomeTwinWorking.openDatabase(changed,fixture);
+ const after=verify(fixture.records,changed.working);
+ assert.ok(Math.abs(after.area-before.area)<.01);assert.notEqual(after.count,before.count);
+ console.log('Kitchen checkerboard: coverage, parity, no coplanar base, area and module mutation passed');
+}
