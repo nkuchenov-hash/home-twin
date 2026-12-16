@@ -387,6 +387,24 @@ function verifyBathroomWestContact(db,view){
  return {id:wall.id,contact_length_mm:length(e),sampled_heights:5,field_verified:false,source_refs:contact.source_refs};
 }
 
+function verifyBedroomBathroomContacts(db,view){
+ const r=db.records,south=r.walls.find(q=>q.id==='wall-section-5'),c=south.junction_contacts;
+ assert.ok(c&&c.field_verified===false,'Bedroom bathroom contact provenance');
+ const neighbors=c.neighbors.map(id=>r.walls.find(q=>q.id===id)),boundary=view.working.architectural_plan.wall_boundary;
+ const arch=id=>r.architecture.find(q=>q.id===id);
+ const inside=(p,t)=>{const a=t.map((v,i)=>{const q=t[(i+1)%3];return (q[0]-v[0])*(p[1]-v[1])-(q[1]-v[1])*(p[0]-v[0]);});return a.every(v=>v>=-1e-6)||a.every(v=>v<=1e-6);};
+ const upper=[...arch(c.source_refs[0]).triangles,...arch(c.source_refs[2]).triangles],lower=[...arch(c.source_refs[1]).triangles,...arch(c.source_refs[3]).triangles];
+ for(const [i,[a,b]] of c.edges.entries()){
+  const e={a,b},L=length(e);
+  for(const w of [south,neighbors[i]])assert.ok(Math.abs(coverage(e,ringEdges([w]),1e-6).matched_mm-L)<1e-6,'Missing common bedroom bathroom contact');
+  assert.ok(coverage(e,boundary,1e-6).matched_mm<1e-6,'False internal bedroom bathroom boundary');
+  assert.ok(wallFloorUnionArea(south,[neighbors[i]],[]).raw_union_overlap_mm2<1e-6,'Double ownership at bedroom bathroom contact');
+  for(const k of [.1,.5,.9]){const p=[a[0]+k*(b[0]-a[0]),a[1]+k*(b[1]-a[1])];assert.ok([upper,lower].every(ts=>ts.some(t=>inside(p,t))),'Contact lacks top/bottom archive evidence');}
+ }
+ for(const z of [100,500,1000,1500,2000]){const m=meshSection(view.working.surfaces,z).edges;for(const id of ['face-3434882','face-3436929','face-3434586'])assert.ok(m.some(q=>q.id===id),'Existing finished face must remain '+id);}
+ return {id:south.id,contact_lengths_mm:c.edges.map(([a,b])=>length({a,b})),sampled_heights:5,field_verified:false,source_refs:c.source_refs};
+}
+
 function fixtures(){
  const eq=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,String(a)+' != '+b);
  const e={a:[0,0],b:[10,0]};
@@ -422,6 +440,7 @@ report.shaft_recess_section=verifyShaftRecessSection(db,view);
 report.bedroom_end_return=verifyBedroomEndReturn(db,view);
 report.bathroom_partition_contact=verifyBathroomPartitionContact(db,view);
 report.bathroom_west_contact=verifyBathroomWestContact(db,view);
+report.bedroom_bathroom_contacts=verifyBedroomBathroomContacts(db,view);
 report.prism_shell_fixtures=verifyPrismFixtures(win.HomeTwinWorking);
 report.wall_component_union=verifyWallComponentUnion(db,view,win.HomeTwinWorking);
 report.resolved_body_shells=db.records.resolved_geometry.solids.map(b=>verifyPrismShell(b,db.records.architecture.find(q=>q.id===b.id).triangles));
@@ -434,6 +453,7 @@ report.partial_partition_mutation=verifyPartialPartition(changed,changedView,win
 report.bedroom_end_return_mutation=verifyBedroomEndReturn(changed,changedView);
 report.bathroom_partition_contact_mutation=verifyBathroomPartitionContact(changed,changedView);
 report.bathroom_west_contact_mutation=verifyBathroomWestContact(changed,changedView);
+report.bedroom_bathroom_contacts_mutation=verifyBedroomBathroomContacts(changed,changedView);
 // Move the measured opening above the cut in a test copy only.
 const shaftMutation=JSON.parse(read('apartment-db.json')),shaftMutationView={};
 shaftMutation.records.bathroom_shaft_survey.countertop_measurement_mm.top_above_finished_floor+=400;

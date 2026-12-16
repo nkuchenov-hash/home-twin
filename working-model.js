@@ -3362,7 +3362,17 @@ function reconcileJunctionCuts(db){
   if(a&&b&&X>x&&h<y&&H>=Y){
    // Preserve the complete finished face at the cut, not its bounding diagonal.
    const chain=[...new Map(hall.map(p=>[p.slice(0,2).map(v=>v.toFixed(5)).join(','),p.slice(0,2)])).values()].sort((a,b)=>a[1]-b[1]||a[0]-b[0]);
-   const ring=[a,b,...chain,[x,Y],[x,y],a];
+   const cap=face('face-3436171'),lower=face('face-3434746'),back=face('face-3436224'),base=face('face-3436906'),bed=face('face-3434882'),returnFace=face('face-3434586');
+   const A=[x,y],B=[max(bed,0),min(bed,1)],C=[min(returnFace,0),min(returnFace,1)];
+   const dist=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+   assert([cap,lower].every(q=>q.some(p=>dist(p,B)<1e-8)&&q.some(p=>dist(p,C)<1e-8))&&[back,base].every(q=>q.some(p=>dist(p,A)<1e-8)),'bedroom bathroom junction source contact');
+   const southRing=south.rings[0],near=southRing.find(p=>dist(p,a)<1e-8),far=southRing.find(p=>dist(p,B)<.01),D=[B[0],C[1]],end=pier.rings[0].find(p=>dist(p,D)<1e-8);
+   assert(near&&far&&end,'bedroom bathroom junction contact endpoints');
+   // D is an internal partition of the material, not a measured corner.
+   // Both neighboring sections must use the same contact segments.
+   south.rings[0]=southRing.flatMap(p=>p===near?[A,D]:p===far?[B]:[p]);
+   const ring=[A,D,b,...chain,[x,Y],A];
+   south.junction_contacts={edges:[[A,D],[D,B]],neighbors:[bath.id,pier.id],source_refs:['face-3436171','face-3434746','face-3436224','face-3436906','face-3434882','face-3434586'],field_verified:false};
    bath.rings=[ring];bath.source_status='calculated_from_existing_bathroom_hall_and_bedroom_pier_faces';bath.source_refs=['face-3436594','face-3436921','face-3436946',pier.id,south.id];
   }
  }
