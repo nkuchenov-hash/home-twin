@@ -4599,6 +4599,7 @@ function syncFinalElevationSchedules(db){
   set(id,'Длина участка',e.geometry.width,computed);
  }
  const door=r.rooms.find(q=>q.id===5).geometry.openings.find(q=>q.id==='living-entry');
+ set('living-entrance-wall','Глубина входа',door.depth_mm,computed);
  set('living-entrance-wall','Перепад пола',door.level_difference_mm,'подтверждено владельцем');
 }
 

@@ -558,6 +558,12 @@ console.log('Living entrance front is coplanar in plan and 3D');
    same('wardrobe-left','От противоположной наружной стены до прохода',m.external_wall_to_opening_mm);
    for(const id of ['wall-living-right-near','wall-living-right-far'])
     same(id,'Длина участка',v.engineering.wallgroups[id].width);
+   const livingDoor=rr.rooms.find(q=>q.id===5).geometry.openings.find(q=>q.id==='living-entry');
+   const jamb=rr.architecture.find(q=>q.id==='face-3438536').triangles.flat();
+   const depth=Math.max(...jamb.map(p=>p[1]))-Math.min(...jamb.map(p=>p[1]));
+   assert.ok(Math.abs(livingDoor.depth_mm-depth)<1e-6,'Living entrance depth differs from its actual left return');
+   same('living-entrance-wall','Глубина входа',depth);
+   assert.equal(rr.elevations.find(q=>q.id==='living-entrance-wall').measurements.find(q=>q[0]==='Глубина входа')[2],'расчёт по итоговой геометрии, не обмер');
    same('living-entrance-wall','Перепад пола',rr.rooms.find(q=>q.id===5).geometry.openings.find(q=>q.id==='living-entry').level_difference_mm);
   };
   check(db,view);
