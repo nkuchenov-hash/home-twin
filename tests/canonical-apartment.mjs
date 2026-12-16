@@ -88,6 +88,20 @@ const r = db.records;
    assert.ok(Math.abs(ja.outer_casing_span.actual_mm-ea.entrance_gap.working_outer_casing_span_mm)<1e-7);
    assert.ok(Math.abs(ja.outer_casing_span.residual_mm)<1e-7);
    assert.ok(Math.abs(ea.entrance_gap.residual_mm)<1e-7);
+   // The newly exposed jamb front is a real boundary, not a separate patch.
+   const range=(pts,k)=>[Math.min(...pts.map(p=>p[k])),Math.max(...pts.map(p=>p[k]))],mesh=id=>r.architecture.find(q=>q.id===id);
+   const top=range(mesh('shower-entry-shared-frame-trim-room-head-edges').triangles.flat(),2)[0];
+   for(const [k,side] of ['left','right'].entries()){
+    const jamb=mesh('shower-entry-shared-frame-jamb-'+side+'-edges'),casing=mesh('shower-entry-shared-frame-trim-room-'+side+'-edges'),pts=jamb.triangles.flat(),x=range(pts,0)[0],z=range(pts,2)[0],j=range(pts,1),c=range(casing.triangles.flat(),1),lo=k===0?c[1]:j[0],hi=k===0?j[1]:c[0];
+    const caps=jamb.triangles.filter(tr=>tr.every(p=>Math.abs(p[0]-x)<1e-7)),expected=(hi-lo)*(top-z);
+    assert.ok(expected>=-1e-7);
+    assert.equal(caps.length,expected>1e-7?2:0);
+    const area=caps.reduce((n,[A,B,C])=>n+Math.abs((B[1]-A[1])*(C[2]-A[2])-(B[2]-A[2])*(C[1]-A[1]))/2,0);
+    assert.ok(Math.abs(area-expected)<1e-6);
+    assert.ok(caps.flat().every(p=>p[1]>=lo-1e-7&&p[1]<=hi+1e-7&&p[2]>=z-1e-7&&p[2]<=top+1e-7));
+    assert.equal(result.working.surfaces.filter(v=>v.entity_id===jamb.id&&v.pts.every(p=>Math.abs(p[0]-x)<1e-7)).length,caps.length);
+   }
+
   }
   assert.equal(ea.field_verified,false);
  }
