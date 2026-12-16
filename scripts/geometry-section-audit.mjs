@@ -1843,6 +1843,38 @@ assert.throws(()=>verifyRoomFootprintCoverage(db,shiftedCeiling),/Footprint mism
 const missingOpeningRing={...db,records:{...db.records,architecture:db.records.architecture.map(q=>q.id==='ceiling-room-5'?{...q,openings:q.openings.map(({ring_mm,...o})=>o)}:q)}};
 assert.throws(()=>verifyRoomFootprintCoverage(missingOpeningRing,view),/Missing canonical ceiling aperture ring/);
 
+// CORE-P64: the visible parquet is a partition of the structural floor.
+// Include lower tile grout and raised threshold as real separate levels in
+// corridor coverage; do not treat their intentional vertical overlap as a
+// coplanar collision. All active same-level cells must remain disjoint.
+function verifyActiveWoodFloorCoverage(db,view){
+ const r=db.records,eps=1e-4;
+ const finish=r.floor_finishes.find(q=>q.id==='apartment-shared-wood-floor');
+ assert.ok(finish?.room_ids?.length,'Missing shared wood finish scope');
+ return r.rooms.filter(room=>finish.room_ids.includes(room.id)).map(room=>{
+  const f=r.floors.find(q=>q.id===room.geometry.floor_id);
+  const surfaces=view.working.surfaces.filter(q=>q.kind==='finish'&&(q.entity_id.startsWith('shared-wood-floor-'+room.id+'-')||(room.id===3&&q.entity_id.startsWith('entrance-tile-floor-'))));
+  assert.ok(surfaces.length&&surfaces.every(q=>q.pts.every(p=>Math.abs(p[2]-q.pts[0][2])<EPS)),'Nonplanar or missing active finish '+room.id);
+  const calc=ss=>wallFloorUnionArea(f,ss.map((q,i)=>({id:i,rings:[q.pts.map(p=>p.slice(0,2))]})),[]);
+  const u=calc(surfaces),missing=u.floor_area_mm2-u.raw_union_overlap_mm2;
+  assert.ok(Math.abs(missing)<eps,'Active floor finish gap room '+room.id+': '+missing);
+  const levels=[...new Set(surfaces.map(q=>q.pts[0][2]))].sort((a,b)=>a-b).map(z=>{
+   const v=calc(surfaces.filter(q=>q.pts[0][2]===z));
+   assert.ok(v.multiple_wall_coverage_mm2<eps,'Active coplanar finish overlap room '+room.id);
+   return {z_mm:z,coverage_mm2:v.raw_union_overlap_mm2,coplanar_overlap_mm2:v.multiple_wall_coverage_mm2};
+  });
+  return {room_id:room.id,triangle_count:surfaces.length,missing_mm2:missing,levels};
+ });
+}
+report.active_wood_floor_coverage=verifyActiveWoodFloorCoverage(db,view);
+const reopenedWoodCoverage=verifyActiveWoodFloorCoverage(reopened,reopenedView);
+for(const [i,row] of report.active_wood_floor_coverage.entries()){
+ const next=reopenedWoodCoverage[i];assert.equal(row.room_id,next.room_id);assert.equal(row.triangle_count,next.triangle_count);
+ assert.ok(Math.abs(row.missing_mm2-next.missing_mm2)<1e-4,'Active wood coverage changes on reopen');
+}
+const droppedWoodCells={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='shared-wood-floor-3-joints'||Math.abs(cross(sub(q.pts[1],q.pts[0]),sub(q.pts[2],q.pts[0])))>=0.02)}};
+assert.throws(()=>verifyActiveWoodFloorCoverage(db,droppedWoodCells),/Active floor finish gap room 3/);
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
