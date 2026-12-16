@@ -5664,8 +5664,19 @@ function syncShowerMeasuredFinish(db){
     const M=measure('shower-room-outer-casing-span',casing[1]-low,obs?.room_outer_casing_span_mm,[wetLeft.id,parts[1].id],[[planes[1],low],[planes[1],casing[1]]]);
     const gap=room.geometry.shower_entry_observation_audit.entrance_gap;
     const targetShift=K.observed_mm!=null&&L.observed_mm!=null?L.observed_mm-K.observed_mm:null;
-    if(gap&&targetShift!=null)gap.conditional_room_corner_y_mm=gap.conditional_outer_casing_y_mm[1]+targetShift+entry.room_corner_to_outer_casing_mm;
-    room.geometry.shower_entry_observation_audit.casing_to_passage={source_id:'SH-Q05',status:[K,L,M].every(q=>q.observed_mm!=null)?'owner_measurements_present':'awaiting_owner',K,L,M,actual_wet_minus_corridor_outer_edge_mm:L.actual_mm-K.actual_mm,target_wet_minus_corridor_outer_edge_mm:targetShift,field_verified:[K,L,M].every(q=>q.field_verified)};
+    if(gap&&targetShift!=null){
+     gap.conditional_room_corner_y_mm=gap.conditional_outer_casing_y_mm[1]+targetShift+entry.room_corner_to_outer_casing_mm;
+     gap.conditional_status='relative_to_working_entrance_casing; wet_side_alignment_from_SH-Q05';
+    }
+    // Independent dimension chain anchored to the outer corridor casing, not to an archive stop.
+    const C=m.contour_observations?.clear_door_mm,J=m.junction_observations?.corridor_outer_casing_span_mm;
+    let targetProfile=null;
+    if(gap&&[C,J,K.observed_mm,L.observed_mm,M.observed_mm].every(Number.isFinite)){
+     const high=gap.conditional_outer_casing_y_mm[1],clearHigh=high-K.observed_mm,clearLow=clearHigh-C,wetHigh=high+targetShift;
+     const jamb=r.architecture.find(q=>q.id==='shower-entry-shared-frame-jamb-right-edges'),jambInner=Math.min(...jamb.triangles.flat().map(p=>p[1]));
+     targetProfile={reference:'relative_to_working_entrance_casing_not_absolute',corridor_outer_mm:[high-J,high],wet_outer_mm:[wetHigh-M.observed_mm,wetHigh],clear_mm:[clearLow,clearHigh],corridor_other_side_outer_to_clear_mm:J-K.observed_mm-C,wet_other_side_outer_to_clear_mm:M.observed_mm-L.observed_mm-C,required_clear_edge_shift_mm:clearHigh-edge,working_high_jamb_inner_mm:jambInner,target_edge_beyond_working_jamb_inner_mm:clearHigh-jambInner,field_verified:false};
+    }
+    room.geometry.shower_entry_observation_audit.casing_to_passage={source_id:'SH-Q05',status:[K,L,M].every(q=>q.observed_mm!=null)?'owner_measurements_present':'awaiting_owner',K,L,M,actual_wet_minus_corridor_outer_edge_mm:L.actual_mm-K.actual_mm,target_wet_minus_corridor_outer_edge_mm:targetShift,target_profile:targetProfile,field_verified:[K,L,M].every(q=>q.field_verified)};
    }
    room.geometry.shower_entry_observation_audit.local_chain={target_corner_to_inner_casing_mm:offsets.map((v,i)=>v+wanted[i]),working_corner_to_inner_casing_mm:corners.map((v,i)=>v-spans[i][0]),target_corner_delta_if_inner_edges_aligned_mm:offsets[0]+wanted[0]-offsets[1]-wanted[1],actual_corner_delta_mm:corners[0]-corners[1],actual_inner_casing_delta_mm:spans[0][0]-spans[1][0],field_verified:false};
   }

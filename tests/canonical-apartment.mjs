@@ -82,6 +82,15 @@ const r = db.records;
     assert.equal(q.observed_mm,observed);assert.equal(q.residual_mm,observed==null?null:q.actual_mm-observed);
    }
    assert.equal(q05.actual_wet_minus_corridor_outer_edge_mm,q05.L.actual_mm-q05.K.actual_mm);
+   if(q05.target_profile){
+    const t=q05.target_profile,j=m.junction_observations,o=m.casing_to_passage_observations;
+    assert.ok(Math.abs(t.clear_mm[1]-t.clear_mm[0]-m.contour_observations.clear_door_mm)<1e-7);
+    assert.ok(Math.abs(t.corridor_outer_mm[1]-t.corridor_outer_mm[0]-j.corridor_outer_casing_span_mm)<1e-7);
+    assert.ok(Math.abs(t.wet_outer_mm[1]-t.wet_outer_mm[0]-o.room_outer_casing_span_mm)<1e-7);
+    assert.ok(Math.abs(t.corridor_outer_mm[1]-t.clear_mm[1]-o.corridor_outer_to_clear_edge_mm)<1e-7);
+    assert.ok(Math.abs(t.wet_outer_mm[1]-t.clear_mm[1]-o.room_outer_to_clear_edge_mm)<1e-7);
+    assert.equal(t.field_verified,false);
+   }
    if(q05.K.observed_mm==null||q05.L.observed_mm==null){
     assert.equal(q05.target_wet_minus_corridor_outer_edge_mm,null);
     if(ea.entrance_gap)assert.equal(ea.entrance_gap.conditional_room_corner_y_mm,null);
