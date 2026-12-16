@@ -993,17 +993,43 @@ assert.ok(audit.observations.some(o=>o.type==='toilet_adjacent_space'&&o.dimensi
 assert.ok(r.architecture.some(a=>a.id==='wall-bathroom-corridor-shaft'&&a.triangles?.some(t=>Math.max(...t.map(p=>p[2]))-Math.min(...t.map(p=>p[2]))>1)),'Bathroom partition missing vertical faces');
 assert.ok(result.working.surfaces.length>100,'Incomplete shared 3D surfaces');
 const seenTriangles=new Set();
+// CORE-P64: exact parquet cells must not be mistaken for degenerate mesh.
+// Verify physical provenance independently of the renderer's ID-prefix filter.
+const woodPartition=r.floor_finishes.find(f=>f.id==='apartment-shared-wood-floor');
+const woodCellSources=new Map(r.architecture.filter(a=>a.material_id===woodPartition?.id&&a.kind==='finish'&&a.parent_floor_id!=null).map(a=>[a.id,a]));
+const exactTriangleKey=pts=>pts.map(p=>p.join(',')).sort().join(';');
+const area2=pts=>{const [p,q,t]=pts,ab=q.map((v,j)=>v-p[j]),ac=t.map((v,j)=>v-p[j]);return Math.hypot(ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]);};
+function verifiedSmallWoodCell(face,doubledArea){
+ const source=woodCellSources.get(face.entity_id);
+ const room=r.rooms.find(q=>q.id===source?.room_id);
+ return !!(source&&room&&woodPartition&&doubledArea>1e-8&&face.kind==='finish'&&face.material_id===woodPartition.id&&
+  /^shared-wood-floor-\d+-(joints|\d+)$/.test(face.entity_id)&&
+  source.parent_floor_id===room.geometry?.floor_id&&woodPartition.room_ids.includes(room.id)&&
+  face.pts.every(p=>p[2]===face.pts[0][2])&&
+  source.triangles.some(t=>exactTriangleKey(t)===exactTriangleKey(face.pts)));
+}
+let smallWoodCells=0;
 for(const face of result.working.surfaces){
  assert.equal(face.pts.length,3,'Renderer surface must be triangular');
  assert.ok(face.pts.every(p=>p.length===3&&p.every(Number.isFinite)),'Non-finite 3D coordinates');
  const [p,q,t]=face.pts,ab=q.map((v,j)=>v-p[j]),ac=t.map((v,j)=>v-p[j]);
  const doubledArea=Math.hypot(ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]);
- assert.ok(doubledArea>=.02,'Degenerate mesh sliver in 3D display');
+ if(doubledArea<.02){
+  assert.ok(verifiedSmallWoodCell(face,doubledArea),'Degenerate or unproven mesh sliver in 3D display: '+face.entity_id);
+  smallWoodCells++;
+  // Negative controls: a fabricated ID, mismatched coordinates or zero area
+  // cannot use the exact parquet-partition contract.
+  assert.ok(!verifiedSmallWoodCell({...face,entity_id:'unrelated-sliver'},doubledArea));
+  const shifted=face.pts.map(p=>[p[0]+.123456,p[1],p[2]]);
+  assert.ok(!verifiedSmallWoodCell({...face,pts:shifted},area2(shifted)));
+  assert.ok(!verifiedSmallWoodCell({...face,pts:[face.pts[0],face.pts[0],face.pts[2]]},0));
+ }
  const key=face.kind+'|'+(face.color||[]).join(',')+'|'+face.pts.map(p=>p.map(x=>Math.round(x*1e5)).join(':')).sort().join(';');
  assert.ok(!seenTriangles.has(key),'Duplicated 3D render triangle');
  seenTriangles.add(key);
 }
 
+console.log('PASS: verified exact canonical parquet cells below legacy display cutoff: '+smallWoodCells);
 assert.ok(db.derived_dimensions.length>500,'Incomplete dimension registry');
 function signature() {
  return JSON.stringify({walls:r.walls.length,architecture:r.architecture.length,elevations:r.elevations.length,photoObjects:r.photo_objects.length,segments:r.segments.length,measurements:r.measurements.length,inventory:r.inventory.items.length,derived:db.derived_dimensions.length,surfaces:result.working.surfaces.length});
