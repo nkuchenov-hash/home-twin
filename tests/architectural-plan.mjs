@@ -1417,7 +1417,37 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
   assert.ok(door&&door.kind==='door'&&door.entity_id==='shower-entry');
   const plan=db.records.final_room_area_audit.find(x=>x.room_id===6);
   assert.ok(Math.abs(plan.plan_m2-plan.floor_mesh_m2)<1e-9);
-  assert.ok(Math.abs(plan.plan_m2-plan.ceiling_mesh_m2-g.ceiling.door_recess_excluded_area_m2)<1e-9);
+  // The door recess is outside the gross ceiling footprint. The lamp holes
+  // are inside it and must be accounted for separately, not hidden by tolerance.
+  const ceiling=db.records.architecture.find(x=>x.id==='ceiling-room-6');
+  const profile=room.ceiling_construction.photo_preview_luminaires;
+  const projected=ts=>ts.reduce((n,[a,b,c])=>n+Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2e6,0);
+  const close=(a,b,label)=>assert.ok(Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<1e-9,label+': '+a+' / '+b);
+  assert.equal(ceiling.openings.length,profile.actual_count??profile.observed_count_minimum);
+  let holes=0;
+  for(const [i,o] of ceiling.openings.entries()){
+   const f=g.ceiling.luminaire_layout.fixtures[i],ring=o.ring_mm;
+   assert.equal(o.id,f.id+'-aperture');
+   assert.equal(o.field_verified,false);
+   assert.equal(ring.length,48);
+   assert.deepEqual(ring.map(p=>p.slice(0,2)),f.aperture_ring);
+   assert.ok(ring.every(p=>p[2]===g.ceiling.world_z_mm));
+   assert.deepEqual(o.center_mm,[...f.working_center_xy_mm,g.ceiling.world_z_mm]);
+   assert.equal(o.diameter_mm,profile.working_outer_diameter_mm);
+   const area=projected(ring.slice(1,-1).map((_,j)=>[ring[0],ring[j+1],ring[j+2]]));
+   close(area,o.area_mm2/1e6,'Shower aperture polygon');
+   close(area,48*(o.diameter_mm/2)**2*Math.sin(2*Math.PI/48)/2e6,'Shower aperture diameter');
+   holes+=area;
+  }
+  close(plan.ceiling_mesh_m2,projected(ceiling.triangles),'Shower ceiling net mesh');
+  close(plan.ceiling_mesh_m2,projected(view.working.surfaces.filter(x=>x.entity_id===ceiling.id).map(x=>x.pts)),'Shower rendered net ceiling');
+  close(plan.ceiling_openings_m2,holes,'Shower aperture area schedule');
+  close(g.ceiling.preview_apertures_area_mm2/1e6,holes,'Shower removed mesh area');
+  close(plan.ceiling_gross_projected_m2,plan.ceiling_mesh_m2+holes,'Shower gross ceiling');
+  close(plan.ceiling_gross_projected_m2,g.ceiling.area_m2,'Shower gross canonical footprint');
+  close(plan.plan_m2-plan.ceiling_gross_projected_m2,g.ceiling.door_recess_excluded_area_m2,'Shower doorway recess');
+  close(plan.ceiling_gross_minus_plan_m2,-g.ceiling.door_recess_excluded_area_m2,'Shower gross minus plan');
+  close(plan.ceiling_minus_plan_m2,-g.ceiling.door_recess_excluded_area_m2-holes,'Shower net minus plan');
   assert.ok(g.ceiling.door_recess_excluded_area_m2>0);
   return rows.map(e=>({id:e.id,geometry:e.geometry,measurements:e.measurements}));
  };
@@ -1429,7 +1459,19 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
  assert.ok(fixture.records.elevations.filter(e=>e.geometry?.room_id===6).every(e=>e.geometry.height===2490));
  const repeat={};win.HomeTwinWorking.openDatabase(repeat,db);
  assert.deepEqual(checkShower(db,repeat),before,'Shower derived elevations must be idempotent');
- console.log('SH-04/05: shower elevations, projected coverage, threshold footprint, height mutation and reload passed');
+ // Change only the unmeasured working aperture diameter in an isolated source
+ // fixture. Gross coverage must stay fixed; the net mesh and schedule must move.
+ const altered=JSON.parse(read('apartment-db.json')),alteredView={};
+ const alteredRoom=altered.records.rooms.find(q=>q.id===6);
+ alteredRoom.ceiling_construction.photo_preview_luminaires.working_outer_diameter_mm+=10;
+ win.HomeTwinWorking.openDatabase(alteredView,altered);
+ checkShower(altered,alteredView);
+ const oldArea=db.records.final_room_area_audit.find(x=>x.room_id===6),newArea=altered.records.final_room_area_audit.find(x=>x.room_id===6);
+ assert.ok(Math.abs(oldArea.ceiling_gross_projected_m2-newArea.ceiling_gross_projected_m2)<1e-9);
+ assert.ok(newArea.ceiling_openings_m2>oldArea.ceiling_openings_m2);
+ assert.ok(newArea.ceiling_mesh_m2<oldArea.ceiling_mesh_m2);
+ assert.ok(Math.abs(oldArea.ceiling_mesh_m2-newArea.ceiling_mesh_m2-(newArea.ceiling_openings_m2-oldArea.ceiling_openings_m2))<1e-9);
+ console.log('SH-04/05/16: shower elevations, gross/net ceiling coverage, aperture polygons, rendered mesh, height/diameter mutations and reload passed');
 }
 
 

@@ -5694,7 +5694,12 @@ function syncShowerMeasuredFinish(db){
   }
   const net=visible.reduce((n,t)=>n+area(t),0),gross=ceiling.reduce((n,t)=>n+area(t),0);
   assert(Math.abs(gross-net-fixtures.length*ringArea(R))<.01,'Shower ceiling aperture area must be exact');
-  r.architecture.find(q=>q.id===id).triangles=visible;
+  const ceilingSurface=r.architecture.find(q=>q.id===id);
+  ceilingSurface.triangles=visible;
+  // Register each physical cutout on the same surface consumed by the shared
+  // final-room area audit. Derive from the exact polygon already subtracted;
+  // this is working geometry, not an owner-measured cutout diameter.
+  ceilingSurface.openings=fixtures.map((f,i)=>({id:f.id+'-aperture',kind:'recessed_luminaire_aperture',center_mm:[...f.working_center_xy_mm,Z],diameter_mm:2*R,ring_mm:holes[i].map(p=>p.slice()),area_mm2:ringArea(R),source_refs:f.source_refs,source_status:profile.source_status,field_verified:false}));
   Object.assign(room.geometry.ceiling,{gross_area_m2:gross/1e6,visible_gypsum_area_m2:net/1e6,preview_apertures_area_mm2:gross-net,luminaire_layout:{source_id:profile.id,actual_count:profile.actual_count,observed_count_minimum:profile.observed_count_minimum,fixtures,owner_observation:room.ceiling_construction.owner_lighting_observation??null,field_verified:false,lighting_simulated:false}});
  }
 
