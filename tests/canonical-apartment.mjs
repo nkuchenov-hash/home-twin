@@ -30,6 +30,12 @@ const r = db.records;
   assert.ok(Math.abs(source.triangles.reduce((n,t)=>n+triArea(t),0)-out.reduce((n,s)=>n+triArea(s.pts),0))<.1,'shower material partition must conserve physical area '+id);
  }
  assert.equal(p.layout_verified,false);
+ const a=room.geometry.shower_contour_audit,o=m.contour_observations;
+ assert.equal(a.length.observed_mm,o.length_mm);assert.equal(a.width.observed_mm,o.width_mm);
+ assert.equal(a.rectangular_target_area_m2,o.length_mm*o.width_mm/1e6);
+ for(const q of [a.length,a.width])assert.ok(Math.abs(q.actual_mm-q.observed_mm-q.residual_mm)<1e-8);
+ assert.equal(a.door.observed_mm,o.clear_door_mm);
+ assert.equal(a.field_verified,false);
  console.log('PASS: shower measured height, tile modules and material-only surface partition');
 }
 {

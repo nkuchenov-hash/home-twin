@@ -5251,6 +5251,23 @@ function syncShowerMeasuredFinish(db){
  room.geometry.shower_elevation_audit=elevationAudit;
  room.geometry.ceiling.plan_extent_status='working_room_inner_faces_exclude_archived_door_recess';
  room.geometry.ceiling.door_recess_excluded_area_m2=room.geometry.area_m2-room.geometry.ceiling.area_m2;
+ // SH-Q01: measurements are independent of working wall placement.
+ // Compare the actual room-facing planes, excluding the entrance recess.
+ const observations=m.contour_observations;
+ if(observations){
+  const plane=(id,axis)=>{
+   const pts=r.architecture.find(q=>q.id===id)?.triangles.flat()??[];
+   assert(pts.length>0&&pts.every(p=>Math.abs(p[axis]-pts[0][axis])<.001),'SH-Q01 planar reference '+id);
+   return pts[0][axis];
+  };
+  const make=(key,refs,axis,target)=>{
+   const planes=refs.map(id=>plane(id,axis)),actual=Math.abs(planes[1]-planes[0]);
+   assert(Number.isFinite(target)&&target>0,'SH-Q01 positive measured '+key);
+   return {id:'shower-clear-'+key,source_refs:refs,planes_mm:planes,actual_mm:actual,observed_mm:target,residual_mm:actual-target,field_verified:Math.abs(actual-target)<=db.meta.consistency_policy.linear_tolerance_mm};
+  };
+  const length=make('length',observations.length_reference,0,observations.length_mm),width=make('width',observations.width_reference,1,observations.width_mm);
+  room.geometry.shower_contour_audit={source_id:observations.id,length,width,rectangular_target_area_m2:observations.length_mm*observations.width_mm/1e6,working_inner_area_m2:room.geometry.ceiling.area_m2,door:{observed_mm:observations.clear_door_mm,raw_input:observations.raw_door_input,status:observations.door_input_status},absolute_plane_placement_status:observations.absolute_plane_placement_status,field_verified:false};
+ }
 
  const previews={};
  const materialize=(a,axes,offset,f,isFloor)=>{

@@ -210,6 +210,14 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
   report('west-wall-thickness-'+id,w.depth,office.exterior.left_thickness_mm,p.linear_tolerance_mm,'mm');
  }
 }
+// SH-Q01: verify the actual room-facing planes against the owner observations.
+{
+ const room=r.rooms.find(q=>q.id===6),m=room.measurement.contour_observations;
+ if(m)for(const [key,axis,refs,target] of [['length',0,m.length_reference,m.length_mm],['width',1,m.width_reference,m.width_mm]]){
+  const planes=refs.map(id=>{const pts=r.architecture.find(q=>q.id===id).triangles.flat();assert.ok(pts.every(v=>Math.abs(v[axis]-pts[0][axis])<.001));return pts[0][axis];});
+  report('shower-clear-'+key,Math.abs(planes[1]-planes[0]),target,p.linear_tolerance_mm,'mm');
+ }
+}
 const known=new Map(p.known_conflicts.map(q=>[q.id,q]));for(const q of issues){console.log('OPEN',JSON.stringify(q));const k=known.get(q.id);assert.ok(k,'New contradiction: '+q.id);assert.ok(q.unit==='mm'&&q.residual<=k.maximum_residual_mm+0.001,'Worsened contradiction: '+q.id)}
 for(const k of known.keys())assert.ok(issues.some(q=>q.id===k),'Resolved exception must be removed: '+k);
 // Known conflicts are diagnostics, never a successful release check.
