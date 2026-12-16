@@ -15,6 +15,22 @@ assert.equal(new Set(db.records.architecture.map(a=>a.id)).size,db.records.archi
 const result = {};
 const geometry=engine.openDatabase(result, db);
 const r = db.records;
+// SH-Q08: preserve the owner's corrected height and separate the laundry cabinet from the white vanity.
+{
+ const o=r.rooms.find(q=>q.id===6).measurement.furniture_observations;
+ assert.equal(o.id,'SH-Q08');
+ assert.deepEqual(o.raw_mm_as_entered,{A:1370,B:460,C:27,D:80,E:460,F:870,G:365});
+ assert.equal(o.owner_corrected_mm.D,800);
+ assert.deepEqual([o.countertop.width_mm,o.countertop.depth_mm,o.countertop.thickness_mm,o.countertop.top_height_mm],[1370,460,27,800]);
+ assert.equal(o.countertop.top_height_mm-o.countertop.thickness_mm,773);
+ assert.equal(o.countertop.object_reference,null,'Do not silently assign the ambiguous countertop');
+ assert.deepEqual([o.laundry_cabinet.width_mm,o.laundry_cabinet.body_height_mm,o.laundry_cabinet.depth_mm],[460,870,365]);
+ assert.equal(o.laundry_cabinet.observed_feature_ref,'shower-laundry-observed');
+ assert.equal(o.white_vanity.working_id,16001);
+ assert.equal(o.white_vanity.actual_dimensions_mm,null,'Laundry measurements must not resize white vanity');
+ assert.equal(o.door_followup_status,'owner_no_additional_information_do_not_request');
+}
+
 // SH-11: exact source-palette override, scoped to the existing room-6 archive mesh.
 {const o=r.objects.find(q=>q.id===4),rule=o.archive_material_color_overrides?.[0];if(rule){assert.equal(rule.room_id,6);assert.deepEqual(rule.source_refs,['shower-photo-01','shower-photo-07']);assert.equal(rule.field_verified,false);const brown=[...rule.archive_rgb,255];assert.deepEqual(geometry.archiveTriangleColor(4,brown),[...rule.working_rgb,255]);assert.deepEqual(geometry.archiveTriangleColor(4,[...rule.archive_rgb,180]),[...rule.working_rgb,180]);assert.deepEqual(geometry.archiveTriangleColor(4,[205,207,200,255]),[205,207,200,255]);for(const id of [3,5,77,78,79,82,83])assert.deepEqual(geometry.archiveTriangleColor(id,brown),brown,'Unrelated source palette altered');}}
 
