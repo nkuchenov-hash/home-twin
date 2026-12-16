@@ -117,7 +117,25 @@ const r = db.records;
    assert.equal(g.wet_main_span.observed_mm,f.wet_main_jamb_clear_span_mm);
    assert.ok(Math.abs(g.wet_main_span.working_mm-(Math.min(...parts[1].map(p=>p[1]))-Math.max(...parts[0].map(p=>p[1]))))<1e-7);
    assert.deepEqual(g.high_y_projection_observed_mm,{wet:f.high_y_wet_rebate_projection_mm,corridor:f.high_y_corridor_rebate_projection_mm});
-   assert.equal(g.corridor_main_span_observed_mm,null);assert.equal(g.minimum_passage_depth_section,null);assert.equal(g.field_verified,false);
+   assert.equal(g.corridor_main_span_observed_mm,f.corridor_main_jamb_clear_span_mm);
+   assert.deepEqual(g.opposite_depth_projections_observed_mm,{wet:f.opposite_wet_rebate_projection_mm??null,corridor:f.opposite_corridor_rebate_projection_mm??null});
+   const profile=r.interior_door_standard.common_rebate_profile_observation;
+   if(profile){
+    assert.equal(profile.source_ref,f.id);assert.equal(profile.left_right_symmetric,true);
+    assert.deepEqual(profile.projection_mm_by_side_of_depth,{wide_main_section:f.high_y_wet_rebate_projection_mm,narrow_main_section:f.high_y_corridor_rebate_projection_mm});
+    assert.equal(f.high_y_wet_rebate_projection_mm,f.opposite_wet_rebate_projection_mm);
+    assert.equal(f.high_y_corridor_rebate_projection_mm,f.opposite_corridor_rebate_projection_mm);
+   }
+   const audit=g.owner_section_clearance_audit;
+   const clear=(main,right,left)=>[main,right,left].every(Number.isFinite)?main-right-left:null;
+   const expected=[clear(f.wet_main_jamb_clear_span_mm,f.high_y_wet_rebate_projection_mm,f.opposite_wet_rebate_projection_mm),clear(f.corridor_main_jamb_clear_span_mm,f.high_y_corridor_rebate_projection_mm,f.opposite_corridor_rebate_projection_mm)];
+   assert.deepEqual(audit.sections.map(q=>q.calculated_clear_mm),expected);
+   const minimum=expected.every(Number.isFinite)?Math.min(...expected):null;
+   assert.equal(audit.calculated_two_section_minimum_mm,minimum);
+   assert.equal(audit.owner_minimum_passage_mm,m.contour_observations.clear_door_mm);
+   assert.equal(audit.residual_mm,minimum===null?null:minimum-audit.owner_minimum_passage_mm);
+   assert.equal(audit.field_verified,false);
+   assert.equal(g.minimum_passage_depth_section,null);assert.equal(g.field_verified,false);
   }
   for(const [key,target] of [['depth',entry.depth_mm],['room_offset',entry.room_corner_to_outer_casing_mm],['corridor_offset',entry.corridor_corner_to_outer_casing_mm]]){
    const row=ea[key], [u,v]=row.points_xy_mm;
