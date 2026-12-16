@@ -1490,6 +1490,25 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
    assert.deepEqual(active.map(q=>q.pts),caps,'Office exposed jamb is in active 3D '+side);
    return a.triangles.length-caps.length;
   }
+  // CORE-P57: the measured narrow bathroom casing exposes a portion of
+  // its original jamb end. Validate the additional boundary, then compare
+  // the unchanged eight shared body triangles with the common template.
+  if(a.id==='bath-door-shared-frame-jamb-right-edges'){
+   const obs=raw.survey.p0_junction_owner_measurements?.bathroom;
+   const bounds=(pts,k)=>[Math.min(...pts.map(p=>p[k])),Math.max(...pts.map(p=>p[k]))],pts=a.triangles.flat(),x=bounds(pts,0)[0],z=bounds(pts,2)[0],j=bounds(pts,1);
+   const trim=r.architecture.find(q=>q.id==='bath-door-shared-frame-trim-room-right-edges'),head=r.architecture.find(q=>q.id==='bath-door-shared-frame-trim-room-head-edges');
+   const c=bounds(trim.triangles.flat(),1),top=bounds(head.triangles.flat(),2)[0];
+   const lo=Math.max(j[0],Math.min(j[1],c[1])),hi=j[1];
+   const caps=a.triangles.filter(tr=>tr.every(p=>Math.abs(p[0]-x)<1e-7));
+   const expected=obs?.room_side_left_casing_width_mm!=null?(hi-lo)*(top-z):0;
+   assert.equal(caps.length,expected>1e-7?2:0,'Bathroom exposed jamb end count');
+   assert.ok(caps.flat().every(p=>p[1]>=lo-1e-7&&p[1]<=hi+1e-7&&p[2]>=z-1e-7&&p[2]<=top+1e-7),'Bathroom end lies on original jamb');
+   const signed=caps.reduce((sum,[A,B,C])=>sum+((B[1]-A[1])*(C[2]-A[2])-(B[2]-A[2])*(C[1]-A[1]))/2,0);
+   assert.ok(Math.abs(signed+expected)<1e-6,'Bathroom exposed jamb area and outward normal');
+   const active=view.working.surfaces.filter(v=>v.entity_id===a.id&&v.pts.every(p=>Math.abs(p[0]-x)<1e-7));
+   assert.deepEqual(active.map(q=>q.pts),caps,'Bathroom exposed jamb is in active 3D');
+   return a.triangles.length-caps.length;
+  }
   if(!/^shower-entry-shared-frame-jamb-(left|right)-edges$/.test(a.id))return a.triangles.length;
   const x=a.triangles.flat().map(p=>p[0]),ends=[Math.min(...x),Math.max(...x)];
   const side=a.id.includes('-left-')?'left':'right';
