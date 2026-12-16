@@ -1135,6 +1135,29 @@ assert.deepEqual(verifyRetainedOfficeCorridorSkins(reopened,reopenedView),report
 const noRetainedOfficeSkins={working:{...view.working,surfaces:view.working.surfaces.filter(q=>!q.entity_id.startsWith('office-corridor-retained-skin-'))}};
 assert.throws(()=>verifyRetainedOfficeCorridorSkins(db,noRetainedOfficeSkins));
 
+// CORE-P55: independently compare the shared edge and active shaft skin.
+// The tiny original aperture-plane offset remains explicit in the report.
+function verifyOfficeShaftContact(db,view){
+ const r=db.records,w=r.walls.find(q=>q.id==='wall-section-12'),c=w.office_shaft_internal_contact;
+ assert.ok(c&&!c.field_verified);
+ const [a,b]=c.edge,e={a,b},n=length(e);
+ const shaft=view.working.architectural_plan.wall_sections.find(q=>q.id==='wall-bathroom-corridor-shaft');
+ assert.ok(Math.abs(coverage(e,ringEdges([shaft]),1e-6).matched_mm-n)<1e-6);
+ const plan=view.working.architectural_plan.wall_boundary;
+ const exposed=coverage(e,plan,1e-6).matched_mm;
+ // The old aperture-plane endpoint remains; report its residual separately.
+ assert.ok(exposed<.01,'Shared shaft contact has a remaining exterior plan edge');
+ const z=view.working.architectural_plan.cut_height_mm;
+ const mesh=meshSection(view.working.surfaces,z).edges.filter(q=>q.id===shaft.id);
+ assert.ok(Math.abs(coverage(e,mesh,1e-6).matched_mm-n)<1e-6,'Existing shaft skin missing');
+ return {edge:c.edge,length_mm:n,exposed_plan_mm:exposed,source_refs:c.source_refs,field_verified:false};
+}
+report.office_shaft_contact=verifyOfficeShaftContact(db,view);
+report.office_shaft_contact_reopened=verifyOfficeShaftContact(reopened,reopenedView);
+assert.deepEqual(report.office_shaft_contact,report.office_shaft_contact_reopened);
+const fakeExposedShaft={working:{...view.working,architectural_plan:{...view.working.architectural_plan,wall_boundary:[...view.working.architectural_plan.wall_boundary,{a:report.office_shaft_contact.edge[0],b:report.office_shaft_contact.edge[1]}]}}};
+assert.throws(()=>verifyOfficeShaftContact(db,fakeExposedShaft));
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));

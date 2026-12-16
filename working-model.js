@@ -4290,6 +4290,37 @@ function triangulateWallComponentUnion(rings,excluded=[]){
  }
  return result;
 }
+// Share the existing shaft/office wall contact before union triangulation
+// and floor subtraction. The archived top cap supports both endpoints;
+// this is working topology, not a new field measurement.
+function reconcileOfficeShaftContact(db){
+ const r=db.records,shaft=r.walls.find(q=>q.id==='wall-bathroom-corridor-shaft'),wall=r.walls.find(q=>q.id==='wall-section-12'),cap=r.architecture.find(q=>q.id==='face-3436553'),returnFace=r.architecture.find(q=>q.id==='face-3436640');
+ if(!shaft||!wall||!cap||!returnFace)return;
+ const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+ const supported=p=>cap.triangles.flat().some(q=>dist(p,q)<.01)&&returnFace.triangles.flat().some(q=>dist(p,q)<.01);
+ const contacts=shaft.rings.flatMap(ring=>ring.slice(0,-1).map((a,i)=>[a,ring[i+1]])).filter(([a,b])=>supported(a)&&supported(b)&&b[1]>a[1]);
+ assert(contacts.length===1,'Office/shaft common contact requires existing cap and return');
+ const [A,B]=contacts[0],candidates=[];
+ // A reopened runtime already contains triangulated wall components.
+ // Validate the same source edge instead of inserting a duplicate.
+ if(wall.office_shaft_internal_contact){
+   const old=wall.office_shaft_internal_contact;
+   assert(old.edge.every((p,i)=>dist(p,[A,B][i])<1e-8),'Office/shaft changed source contact requires rederivation');
+   return;
+ }
+ for(const ring of wall.rings)for(let i=0;i<ring.length-1;i++){
+  const a=ring[i],b=ring[i+1];if(dist(a,A)<.01&&b[1]>B[1]&&b[0]<B[0])candidates.push({ring,i});
+ }
+ assert(candidates.length===1,'Office/shaft legacy contact edge not unique');
+ const {ring,i}=candidates[0],old=ring[i].slice(),tail=ring[i+1].slice();
+ const crossing=old[0]+(tail[0]-old[0])*(B[1]-old[1])/(tail[1]-old[1]);
+ assert(crossing>B[0]&&crossing-B[0]<5,'Office/shaft legacy seam no longer supported');
+ // Retain the old aperture-plane vertex: replacing it tilts the full
+ // door-facing edge and intrudes into the installed casing.
+ ring.splice(i+1,0,A.slice(),B.slice());
+ wall.office_shaft_internal_contact={edge:[A.slice(),B.slice()],old_edge:[old,tail],old_crossing_x_mm:crossing,source_refs:[shaft.id,cap.id,returnFace.id],field_verified:false};
+}
+
 function normalizeWallComponentSections(db){
  const r=db.records,audit=[];
  for(const w of [...r.walls,...r.uncertain_walls]){
@@ -6063,6 +6094,7 @@ function openDatabase(D,db){
  reconcileBathroomFinishedPlanes(db);
  reconcileJunctionCuts(db);
  reconcileLivingRightWallSection(db);
+ reconcileOfficeShaftContact(db);
  normalizeWallComponentSections(db);
  enforceSurveyedClearSpace(db);
  reconcileLivingCornerJunctions(db);
