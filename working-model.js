@@ -6072,14 +6072,19 @@ function reconstructKitchenCabinetry(db){
  const top=all.map(o=>o.max[2]).sort((a,b)=>a-b)[Math.floor(all.length/2)],height=top-floor,base=floor+height*p.plinth_height_fraction;
  assert(height>0&&base>floor&&base<top&&p.reveal_mm>0&&p.front_thickness_mm>0&&p.plinth_setback_mm>p.front_thickness_mm,'K06 profile');
  const made=[],audit=[];
+ const layout=s.working_cooking_front_photo,wallPlane=arm=>face(s.wall_face_ids[arm]).triangles[0][0][arms[arm].d];
+ const armDepth=arm=>{const a=arms[arm],ds=s.modules.filter(v=>v.arm===arm&&!v.special).map(v=>{const o=old(v.archive_id);return o.max[a.d]-o.min[a.d];}).sort((u,v)=>u-v);return ds[Math.floor(ds.length/2)];};
+ const sinkFront=wallPlane('sink')+armDepth('sink'),cookingFront=wallPlane('cooking')-armDepth('cooking'),cookingEnd=old(93).max[1];
+ if(layout)assert(cookingEnd>sinkFront&&layout.normalized_breakpoints.length===layout.left_to_right_archive_ids.length+1&&layout.normalized_breakpoints[0]===0&&layout.normalized_breakpoints.at(-1)===1&&layout.normalized_breakpoints.every((v,i,a)=>i===0||v>a[i-1]),'K06 photo chain');
  for(const [arm,a] of Object.entries(arms)){
   const wall=face(s.wall_face_ids[arm]).triangles.flat(),plane=wall[0][a.d];
   assert(wall.every(v=>Math.abs(v[a.d]-plane)<.01),'K06 physical wall');
   const units=s.modules.filter(m=>m.arm===arm).map(m=>{const o=old(m.archive_id);return {m,o,lo:o.min[a.axis],hi:o.max[a.axis]};}).sort((u,v)=>u.lo-v.lo);
-  const depths=units.map(u=>u.o.max[a.d]-u.o.min[a.d]).sort((u,v)=>u-v),depth=depths[Math.floor(depths.length/2)],front=plane-a.sign*depth;
+  const depth=armDepth(arm),front=plane-a.sign*depth;
+  if(layout&&arm==='cooking'){for(const u of units){const i=layout.left_to_right_archive_ids.indexOf(u.m.archive_id);assert(i>=0,'K06 photo ID');const b=layout.normalized_breakpoints;u.lo=cookingEnd-(cookingEnd-sinkFront)*b[i+1];u.hi=cookingEnd-(cookingEnd-sinkFront)*b[i];}units.sort((u,v)=>u.lo-v.lo);}
   assert(depth>p.plinth_setback_mm,'K06 depth');
   for(let i=1;i<units.length;i++){const u=units[i-1],v=units[i];if(u.hi>v.lo){const seam=(u.hi+v.lo)/2;u.hi=seam;v.lo=seam;}}
-  if(arm==='sink'){const u=units.at(-1);u.hi=Math.min(u.hi,old(96).min[0]);}
+  if(arm==='sink'){const u=units.at(-1);u.hi=layout?cookingFront:Math.min(u.hi,old(96).min[0]);}
   for(const {m,o,lo,hi} of units){
    const W=hi-lo,id=17000+o.id,parts=[],roles=[];
    const world=(t,d,z)=>arm==='sink'?[lo+t,front-d,z]:[front+d,lo+t,z];
@@ -6091,11 +6096,14 @@ function reconstructKitchenCabinetry(db){
     const part=[...q,...extents,hex];if(meta)part.push(meta);parts.push(part);roles.push(role);return part;
    }
    const g=p.reveal_mm,t=p.front_thickness_mm;
-   add(0,W,t,depth,base,top,p.body_rgba,'carcass');
-   add(0,W,p.plinth_setback_mm,depth,floor,base,p.plinth_rgba,'recessed_plinth');
-   const n=m.panels.length,span=(top-base)/n,rows=[];
+   const hidden=m.special==='corner'?wallPlane('sink')-lo:0;
+   assert(hidden<=0,'K06 corner envelope');
+   add(hidden,W,t,depth,base,top,p.body_rgba,'carcass');
+   add(hidden,W,p.plinth_setback_mm,depth,floor,base,p.plinth_rgba,'recessed_plinth');
+   if(hidden<0)add(hidden,0,0,t,base,top,p.body_rgba,'corner_hidden_return');
+   const n=m.panels.length,span=(top-base)/n,rows=[],drawerTop=base+(top-base)*(p.oven_drawer_fraction??.16);
    for(let i=0;i<n;i++){
-    const high=top-i*span-g/2,low=top-(i+1)*span+g/2,kind=m.panels[i];
+    const high=(m.special==='oven_drawer'?drawerTop:top-i*span)-g/2,low=(m.special==='oven_drawer'?base:top-(i+1)*span)+g/2,kind=m.panels[i];
     add(g/2,W-g/2,0,t,low,high,p.front_rgba,'front_'+i);
     rows.push({index:i,kind,span_z_mm:[low,high],opening_status:'unknown'});
     if(kind==='knob'){
@@ -6109,10 +6117,24 @@ function reconstructKitchenCabinetry(db){
      q.push({shape:'tube_path',radius_mm:radius,points:pts.map(v=>world(...v).map((w,j)=>(w-q[j])/q[j+3]))});
     }
    }
-   const corners=[world(0,0,floor),world(W,0,floor),world(W,depth,floor),world(0,depth,floor)].map(v=>v.slice(0,2));
+   if(m.special==='oven_drawer'){
+    const low=drawerTop+g/2,high=top-g/2,L=g/2,R=W-g/2,band=high-(high-low)*p.oven_control_fraction,border=Math.min(W*.07,(band-low)*.1),glassLow=low+border,glassHigh=band-border;
+    assert(glassHigh>glassLow&&R-L>2*border,'K06 oven photo facade');
+    const metal=p.oven_metal_rgba,glass=p.oven_glass_rgba,control=p.oven_control_rgba;
+    add(L,R,0,t,band,high,metal,'oven_metal_control_band');
+    add(L,R,0,t,low,glassLow,metal,'oven_metal_bottom');
+    add(L,R,0,t,glassHigh,band,metal,'oven_metal_top');
+    add(L,L+border,0,t,glassLow,glassHigh,metal,'oven_metal_left');
+    add(R-border,R,0,t,glassLow,glassHigh,metal,'oven_metal_right');
+    add(L+border,R-border,2,t,glassLow,glassHigh,glass,'oven_glass');
+    const c=W/2,half=W*.22,cz=(high+band)/2,ch=(high-band)*.25;
+    add(c-half,c+half,-1,0,cz-ch,cz+ch,control,'oven_control');
+    add(L+border,R-border,-p.pull_projection_mm,-2,band-border*.8,band-border*.35,metal,'oven_metal_handle');
+   }
+   const corners=[world(hidden,0,floor),world(W,0,floor),world(W,depth,floor),world(hidden,depth,floor)].map(v=>v.slice(0,2));
    made.push({id,room:7,name:'Нижний кухонный корпус '+o.id,category:'furniture',feature_id:s.id,source_refs:[m.photo,o.id,s.wall_face_ids[arm]],supersedes_archive_ids:[o.id],photos:[Number(m.photo.slice(-2))-1],status:'photo_reference_reconstruction',geometry_status:'photo_facade_archived_working_envelope_not_measured',dimension_status:'calculated_unverified',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'furniture',plan_rings:[[...corners,corners[0]]],plan_shape_status:'derived_body_footprint_excludes_handle_projection',parts,part_roles:roles,facade_panels:rows});
    o.current_model=false;o.source_status='superseded_photo_representation';o.render_suppressed_by=id;
-   audit.push({id,archive_id:o.id,arm,width_mm:W,depth_mm:depth,front_plane_mm:front,wall_plane_mm:plane,height_mm:height,plinth_height_mm:base-floor,body_bounds_xy_mm:bounds(corners),panels_top_to_bottom:m.panels.slice(),field_verified:false});
+   audit.push({id,archive_id:o.id,arm,width_mm:W,depth_mm:depth,front_plane_mm:front,wall_plane_mm:plane,height_mm:height,plinth_height_mm:base-floor,body_bounds_xy_mm:bounds(corners),panels_top_to_bottom:m.panels.slice(),visible_span_mm:[lo,hi],hidden_corner_span_mm:hidden<0?[lo+hidden,lo]:null,working_source:layout&&arm==='cooking'?'photo_ratio_on_archive_working_span':'archive_width_chain',field_verified:false});
   }
  }
  const ids=new Set(made.map(o=>o.id)),oldIds=s.modules.map(m=>m.archive_id);

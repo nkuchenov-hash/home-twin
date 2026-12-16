@@ -3,14 +3,14 @@ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8'),win={};
 new Function('window',read('working-model.js'))(win);
 const raw=read('apartment-db.json');
 
-const oldIds=[89,90,92,93,94,95],ids=oldIds.map(x=>17000+x),keep=[91,96],eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),check=(v,msg)=>{if(!v)throw Error(msg)};
+const oldIds=[89,90,91,92,93,94,95,96],ids=oldIds.map(x=>17000+x),keep=[],eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),check=(v,msg)=>{if(!v)throw Error(msg)};
 function open(edit){const d=JSON.parse(raw),v={};edit?.(d);win.HomeTwinWorking.openDatabase(v,d);return {d,v};}
 const a=open(),b=open(d=>{delete d.records.kitchen_geometry_audit.cabinet_reconstruction;});
 const q=a.d.records.kitchen_geometry_audit.cabinet_reconstruction,o=q.runtime_audit,by=id=>a.d.records.photo_objects.find(x=>x.id===id);
-check(o.modules.length===6,'six cabinets');check(o.field_verified===false&&q.actual_dimensions_mm===null,'no invented measurements');
+check(o.modules.length===8,'eight physical cabinet/oven IDs');check(o.field_verified===false&&q.actual_dimensions_mm===null,'no invented measurements');
 for(const id of oldIds){const x=by(id+17000),old=a.d.records.objects.find(y=>y.id===id);check(x&&old.current_model===false&&old.render_suppressed_by===x.id&&a.d.meta.skip_asset_ids.includes(id),'single physical identity '+id);check(x.parts.every(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0)),'positive geometry '+id);check(x.actual_dimensions_mm===null&&x.field_verified===false,'measurement status '+id);check(x.facade_panels.length===q.modules.find(m=>m.archive_id===id).panels.length,'photo panel count '+id);check(x.parts.find((p,i)=>x.part_roles[i]==='recessed_plinth')[2]===o.floor_z_mm,'floor contact '+id);}
 const hex=rgba=>'#'+rgba.slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join('');
-for(const id of ids){const x=by(id);for(let n=0;n<x.parts.length;n++){const role=x.part_roles[n],field=role==='carcass'?'body_rgba':role==='recessed_plinth'?'plinth_rgba':role.startsWith('front_')?'front_rgba':'handle_rgba';check(x.parts[n][6]===hex(q.working_profile[field]),'renderer color '+id+'/'+role);}}
+for(const id of ids){const x=by(id);for(let n=0;n<x.parts.length;n++){const role=x.part_roles[n],field=role==='carcass'||role==='corner_hidden_return'?'body_rgba':role==='recessed_plinth'?'plinth_rgba':role.startsWith('front_')?'front_rgba':role.startsWith('oven_metal_')?'oven_metal_rgba':role==='oven_glass'?'oven_glass_rgba':role==='oven_control'?'oven_control_rgba':'handle_rgba';check(x.parts[n][6]===hex(q.working_profile[field]),'renderer color '+id+'/'+role);}}
 const recolor=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.working_profile.front_rgba=[1,23,245,255];});check(recolor.d.records.photo_objects.find(x=>x.id===ids[0]).parts.some(p=>p[6]==='#0117f5'),'color mutation');
 for(const id of keep)check(eq(a.d.records.objects.find(x=>x.id===id),b.d.records.objects.find(x=>x.id===id))&&!a.d.meta.skip_asset_ids.includes(id),'retained archive '+id);
 const overlap=(a,b)=>[Math.min(a[2],b[2])-Math.max(a[0],b[0]),Math.min(a[3],b[3])-Math.max(a[1],b[1])].every(v=>v>1e-6);
@@ -23,7 +23,14 @@ check(eq(a.d.records.photo_objects.filter(x=>!ids.includes(x.id)),b.d.records.ph
 check(eq(a.v.working.surfaces,b.v.working.surfaces),'architectural surfaces unchanged');
 check(eq(a.v.working.architectural_plan,b.v.working.architectural_plan),'architectural wall plan unchanged');
 for(const arm of ['sink','cooking'])check(a.d.records.elevations.some(e=>e.geometry?.faces?.includes(Number(q.wall_face_ids[arm].slice(5)))&&e.geometry.object_details?.some(x=>ids.includes(x.id))),'elevations '+arm);
+const chain=q.working_cooking_front_photo,ordered=chain.left_to_right_archive_ids.map(id=>o.modules.find(v=>v.archive_id===id)),sum=ordered.reduce((v,u)=>v+u.width_mm,0);
+for(let i=0;i<ordered.length;i++){check(Math.abs(ordered[i].width_mm/sum-(chain.normalized_breakpoints[i+1]-chain.normalized_breakpoints[i]))<1e-8,'photo width ratio '+ordered[i].id);if(i)check(Math.abs(ordered[i-1].visible_span_mm[0]-ordered[i].visible_span_mm[1])<1e-8,'cooking chain contact');}
+check(eq(by(17090).facade_panels.map(v=>v.kind),['knob','knob']),'both oven-adjacent knobs from photo');
+check(by(17091).part_roles.includes('oven_glass')&&by(17091).part_roles.includes('pull_0'),'oven and lower drawer');
+const corner=ordered.at(-1),sink=o.modules.find(u=>u.archive_id===89);
+check(Math.abs(corner.body_bounds_xy_mm[0]-sink.body_bounds_xy_mm[2])<1e-8&&Math.abs(corner.visible_span_mm[0]-sink.body_bounds_xy_mm[3])<1e-8,'continuous corner datums');
+check(Math.abs(corner.hidden_corner_span_mm[0]-sink.body_bounds_xy_mm[1])<1e-8,'hidden corner to shared wall');
 const c=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.working_profile.plinth_height_fraction=.17;});
 check(c.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.modules.every(u=>u.plinth_height_mm>o.modules.find(v=>v.id===u.id).plinth_height_mm),'profile mutation');
 const repeat=open();check(eq(o,repeat.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit),'deterministic reconstruction');
-console.log('K06 six IDs, photo panels, shared datum, no body collisions, owner data preserved, elevations and mutation PASS');
+console.log('K06 eight IDs, photo panels, shared datum, no body collisions, owner data preserved, elevations and mutation PASS');
