@@ -2683,6 +2683,19 @@ function auditLivingMeasuredCasingPlanes(db){
    assert(Number.isFinite(ownerLength)&&ownerLength>0&&officeLength>0,'Office longitudinal chain evidence');
    const requiredOfficeFar=requiredInner+ownerLength;
    const closure={office_floor_id:floor.id,living_floor_id:r.rooms.find(q=>q.id===5).geometry.floor_id,office_window_plane_y_mm:officeFar,living_window_plane_y_mm:window,actual_office_length_mm:officeLength,owner_working_length_mm:ownerLength,owner_length_status:db.survey.plan.length_status,actual_window_plane_offset_mm:officeFar-window,required_window_plane_offset_mm:requiredOfficeFar-window,window_plane_offset_residual_mm:officeFar-requiredOfficeFar,required_office_window_plane_y_mm:requiredOfficeFar,required_office_inner_if_window_fixed_y_mm:officeFar-ownerLength,common_facade_field_verified:false};
+   const alignment=db.survey.office_living_facade_alignment;
+   if(alignment?.source_status==='owner_confirmed_relative_alignment'){
+    assert(alignment.offset_mm===0,'CORE-P53-Q01 confirmed relative facade alignment');
+    const officeFace='office-envelope-far-pier-1',livingFace='face-3437137';
+    const officePts=get(officeFace),livingPts=get(livingFace);
+    const officePlane=ext(officePts,1)[0],livingPlane=ext(livingPts,1)[0];
+    assert(ext(livingPts,1)[1]-livingPlane<.001,'Living window wall finished plane');
+    closure.relative_alignment={observation_id:alignment.id,source_status:alignment.source_status,expected_offset_mm:alignment.offset_mm,actual_offset_mm:officePlane-livingPlane,residual_mm:officePlane-livingPlane-alignment.offset_mm,office_face_id:officeFace,living_face_id:livingFace,office_face_y_mm:officePlane,living_face_y_mm:livingPlane,office_floor_contact_residual_mm:officeFar-officePlane,living_floor_contact_residual_mm:window-livingPlane,absolute_world_coordinates_measured:false};
+    closure.required_length_from_confirmed_relative_alignment_mm=window+alignment.offset_mm-requiredInner;
+    closure.working_length_residual_mm=officeLength-closure.required_length_from_confirmed_relative_alignment_mm;
+    closure.approximate_chain_residual_mm=ownerLength-closure.required_length_from_confirmed_relative_alignment_mm;
+    closure.length_target_status='derived_from_owner_confirmed_alignment_and_linked_dimensions_not_direct_measurement';
+   }
    r.living_measured_casing_audit.office_installation_depth={observation_id:o.office_installation_depth_observation.id,source_ids:[officeId,faceId,floor.id],observed_mm:observed,actual_mm:inner-office,residual_mm:inner-office-observed,points_xy_mm:[[ext(get(officeId),0)[1],office],[ext(get(officeId),0)[1],inner]],actual_inner_wall_y_mm:inner,actual_corridor_casing_y_mm:office,actual_corridor_jamb_face_y_mm:hallJambY,working_casing_projection_mm:projection,required_casing_if_inner_fixed_y_mm:inner-observed,required_casing_displacement_if_inner_fixed_mm:inner-observed-office,required_finished_wall_if_casing_fixed_y_mm:office+observed,required_finished_wall_if_joint_chain_y_mm:requiredInner,required_office_length_if_common_facade_mm:window-requiredInner,working_office_length_mm:officeLength,conditional_length_delta_mm:window-requiredInner-officeLength,longitudinal_closure:closure,required_living_casing_y_mm:required-A,required_office_casing_y_mm:targetOfficeCasing,world_anchor_status:'conditional_common_facade_and_wardrobe_datum_not_field_verified',field_verified:false};
   }
  }

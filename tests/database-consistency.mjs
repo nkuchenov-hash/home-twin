@@ -139,6 +139,17 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
    assert.ok(Math.abs(installation.actual_mm-(wallY-casingY))<1e-6);
    report('office-casing-to-finished-wall-depth',wallY-casingY,source.office_installation_depth_mm,p.linear_tolerance_mm,'mm');
   }
+  const alignment=db.survey.office_living_facade_alignment;
+  if(alignment){
+   const q=installation.longitudinal_closure.relative_alignment;
+   assert.equal(q.observation_id,alignment.id);
+   const y=id=>r.architecture.find(x=>x.id===id).triangles.flat().map(p=>p[1]);
+   const O=Math.min(...y('office-envelope-far-pier-1')),L=Math.min(...y('face-3437137'));
+   const floorY=id=>Math.max(...r.floors.find(f=>f.id===r.rooms.find(room=>room.id===id).geometry.floor_id).rings.flat().map(p=>p[1]));
+   report('office-living-finished-window-plane-alignment',O-L,alignment.offset_mm,p.linear_tolerance_mm,'mm');
+   report('office-window-wall-floor-contact',floorY(4),O,p.linear_tolerance_mm,'mm');
+   report('living-window-wall-floor-contact',floorY(5),L,p.linear_tolerance_mm,'mm');
+  }
   report('living-casing-wardrobe-datum',r.wardrobe_photo_datum_audit.physical_wardrobe_length_mm,r.wardrobe_photo_datum_audit.observed_wardrobe_length_mm,p.linear_tolerance_mm,'mm');
  }
 }

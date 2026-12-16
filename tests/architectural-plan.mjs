@@ -1505,6 +1505,18 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
    near(c.required_office_inner_if_window_fixed_y_mm,O-owner);
    near(a.conditional_length_delta_mm,a.required_office_length_if_common_facade_mm-(O-wall));
    assert.equal(c.common_facade_field_verified,false);
+   const alignment=D.survey.office_living_facade_alignment;
+   if(alignment){
+    const q=c.relative_alignment,officePlane=Math.min(...pts(q.office_face_id).map(p=>p[1])),livingPlane=Math.min(...pts(q.living_face_id).map(p=>p[1]));
+    assert.equal(q.observation_id,alignment.id);assert.equal(q.source_status,alignment.source_status);
+    near(q.expected_offset_mm,alignment.offset_mm);near(q.actual_offset_mm,officePlane-livingPlane);
+    near(q.residual_mm,officePlane-livingPlane-alignment.offset_mm);
+    near(q.office_floor_contact_residual_mm,O-officePlane);near(q.living_floor_contact_residual_mm,L-livingPlane);
+    near(c.required_length_from_confirmed_relative_alignment_mm,a.required_office_length_if_common_facade_mm+alignment.offset_mm);
+    near(c.working_length_residual_mm,O-wall-c.required_length_from_confirmed_relative_alignment_mm);
+    near(c.approximate_chain_residual_mm,owner-c.required_length_from_confirmed_relative_alignment_mm);
+    assert.equal(q.absolute_world_coordinates_measured,false);
+   }
    assert.equal(a.field_verified,false);return a;
   };
   const initial=check(db,view);
