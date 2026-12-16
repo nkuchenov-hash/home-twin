@@ -106,6 +106,48 @@ if(shard==='structure'){
 }
 
 {
+ const verifyLivingCeiling=(d,v)=>{
+  const s=d.survey.uniform_finished_ceiling;if(!s)return null;
+  const r=d.records,a=r.living_ceiling_owner_audit,ss=v.working.surfaces,floor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===5).geometry.floor_id),ring=floor.rings[0],pts=id=>ss.filter(q=>q.entity_id===id).flatMap(q=>q.pts);
+  const floorPts=ss.filter(q=>q.entity_id.startsWith('shared-wood-floor-5-')).flatMap(q=>q.pts),ceilPts=pts('ceiling-room-5');assert.ok(floorPts.length&&ceilPts.length,'Living ceiling physical planes missing');
+  const z=floorPts[0][2],Z=ceilPts[0][2];assert.ok(floorPts.every(p=>Math.abs(p[2]-z)<1e-6)&&ceilPts.every(p=>Math.abs(p[2]-Z)<1e-6),'Living ceiling nonplanar');
+  assert.ok(Math.abs(Z-z-s.height_mm)<1e-6,'Living ceiling measured height mismatch');assert.equal(a.finished_ceiling_z_mm,Z);
+  assert.equal(r.office_living_partition_audit.upper_office_skin_height_mm,Math.max(0,r.rooms.find(q=>q.id===4).working.ceiling.world_z_mm-Z));
+  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  const contains=(t,p)=>{const a=t.map((v,i)=>cross(v,t[(i+1)%t.length],p));return a.every(v=>v>=-1e-7)||a.every(v=>v<=1e-7);};
+  const jambs=['wardrobe-working-face-46','wardrobe-working-face-52'].map(id=>pts(id)),gap=[Math.max(...jambs[0].map(p=>p[1])),Math.min(...jambs[1].map(p=>p[1]))];
+  assert.ok(Math.abs(gap[1]-gap[0]-r.rooms.find(q=>q.id===9).measurement.opening_width_mm)<1e-6,'Living ceiling wardrobe passage changed');
+  let probes=0,open=0;
+  for(let i=1;i<ring.length;i++){
+   const A=ring[i-1],B=ring[i],L=Math.hypot(B[0]-A[0],B[1]-A[1]);if(L<.01)continue;
+   const n=p=>((B[0]-A[0])*(p[1]-A[1])-(B[1]-A[1])*(p[0]-A[0]))/L,along=p=>((p[0]-A[0])*(B[0]-A[0])+(p[1]-A[1])*(B[1]-A[1]))/L;
+   const H=Z-1.123,candidates=ss.filter(q=>q.kind!=='ceiling_cornice'&&q.pts.every(p=>Math.abs(n(p))<.005)&&Math.min(...q.pts.map(p=>p[2]))<H&&Math.max(...q.pts.map(p=>p[2]))>H).map(q=>q.pts.map(p=>[along(p),p[2]]));
+   for(let j=0;j<19;j++){const u=(j+.373)/19,y=A[1]+u*(B[1]-A[1]),x=A[0]+u*(B[0]-A[0]),point=[L*u,H],isOpening=Math.abs(A[0]-B[0])<.001&&Math.abs(x-jambs[0][0][0])<.001&&y>gap[0]&&y<gap[1];
+    assert.equal(candidates.filter(t=>contains(t,point)).length,isOpening?0:1,'Living ceiling upper perimeter gap or duplicate');probes++;if(isOpening)open++;
+   }
+  }
+  assert.ok(open>0,'Living ceiling wardrobe passage is not open');
+  for(const id of ['living-left-wall','living-window-wall','living-entrance-wall']){const e=r.elevations.find(q=>q.id===id);assert.equal(e.geometry.height,s.height_mm);assert.equal(e.measurements.find(q=>q[0]==='Высота потолка')[1],s.height_mm);}
+  for(const id of ['305','wall-living-right-far'])assert.equal(r.elevations.find(q=>q.id===id).measurements.find(q=>q[0]==='Высота потолка')[1],s.height_mm);
+  const c=r.architecture.find(q=>q.id==='living-ceiling-cornice'),ap=r.architecture.find(q=>q.id==='living-ceiling-power-opening-reveal');
+  assert.ok(Math.abs(Math.max(...c.triangles.flat().map(p=>p[2]))-Z)<1e-6&&Math.abs(Math.min(...ap.triangles.flat().map(p=>p[2]))-Z)<1e-6,'Living ceiling attached finish displaced');
+  assert.equal(a.hidden_topology_verified,false);
+  return {height:Z-z,probes,open};
+ };
+ if(db.survey.uniform_finished_ceiling){
+  const a=verifyLivingCeiling(db,view);
+  const bad={...view,working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='face-3438717')}};
+  assert.throws(()=>verifyLivingCeiling(db,bad),/Living ceiling upper perimeter gap or duplicate/);
+  const badHeight={...view,working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='ceiling-room-5'?{...q,pts:q.pts.map(p=>[p[0],p[1],p[2]-2])}:q)}};
+  assert.throws(()=>verifyLivingCeiling(db,badHeight),/Living ceiling measured height mismatch/);
+  const fixture=JSON.parse(read('apartment-db.json')),changed={};fixture.survey.uniform_finished_ceiling.height_mm-=20;
+  win.HomeTwinWorking.openDatabase(changed,fixture);assert.equal(verifyLivingCeiling(fixture,changed).height,a.height-20);
+  win.HomeTwinWorking.openDatabase(changed,fixture);assert.equal(verifyLivingCeiling(fixture,changed).height,a.height-20);
+  console.log('HT-Z8-C08-PHOTO-01 height: '+a.probes+' perimeter probes including '+a.open+' intentional full-height passage samples, ceiling, elevation, attachments, negative fixtures, mutation and reopen PASS');
+ }
+}
+
+{
  // Zone 8: the common northern cap must have exactly one surface owner.
  const check=(r,w)=>{
   const a=r.office_living_partition_audit.north_top_overlap,j=r.north_facade_junction_audit;

@@ -133,6 +133,17 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
  }
 }
 
+// The uniform owner ceiling target is implemented in the living room first.
+{
+ const s=db.survey.uniform_finished_ceiling;
+ if(s){
+  const ss=measuredView.working.surfaces,f=ss.filter(q=>q.entity_id.startsWith('shared-wood-floor-5-')).flatMap(q=>q.pts),c=ss.filter(q=>q.entity_id==='ceiling-room-5').flatMap(q=>q.pts);
+  assert.ok(f.length&&c.length,'Living measured floor/ceiling missing');
+  const z=f[0][2],Z=c[0][2];assert.ok(f.every(p=>Math.abs(p[2]-z)<1e-6)&&c.every(p=>Math.abs(p[2]-Z)<1e-6),'Living measured ceiling plane');
+  report('living-finished-ceiling-height',Z-z,s.height_mm,p.linear_tolerance_mm,'mm');
+ }
+}
+
 // Owner-measured living casing constraints, checked against installed geometry.
 {
  const q=r.living_measured_casing_audit;

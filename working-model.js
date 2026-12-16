@@ -1596,6 +1596,7 @@ function rightWallSurfaces(db){
   }else add([[...a,z0],[...b,z0],[...b,z1],[...a,z1]]);}
   for(const z of [z0,z1])for(const pts of triangulateFace([(north&&z===z0?north.original_far_ring.slice(0,-1):p).map(q=>[...q,z])],[0,0,1]))add(pts);
  }
+ for(const w of records)for(const pts of w.living_finished_upper_skin?.faces||[])out.push({pts,color:[35,65,52,255],kind:'wall',status:'owner_confirmed_height_existing_visible_wall_skin_hidden_top_unverified',entity_id:w.id});
  return out;
 }
 
@@ -5418,6 +5419,85 @@ function syncFinalElevationSchedules(db){
  set('living-entrance-wall','Перепад пола',door.level_difference_mm,'подтверждено владельцем');
 }
 
+/* Owner's common finished height, relative to each local floor.
+ * The living-room visible envelope is implemented in this physical zone.
+ * Archive caps and adjacent hidden construction remain independent evidence. */
+const livingHeightFaceIds=['face-3438770','face-3438678','face-3438686','face-3438717','face-3437215','face-3437137','face-3437159'];
+const livingHeightElevationIds=['living-window-wall','living-entrance-wall','living-left-wall','305','wall-living-right-far'];
+function restoreOwnerLivingCeiling(db){
+ const r=db.records,old=r.living_ceiling_owner_source;if(!old)return;
+ const copy=v=>JSON.parse(JSON.stringify(v));
+ const saved=new Map(old.faces.map(q=>[q.id,q]));r.architecture=r.architecture.map(q=>saved.has(q.id)?copy(saved.get(q.id)):q);
+ const ev=new Map(old.elevations.map(q=>[q.id,q]));r.elevations=r.elevations.map(q=>ev.has(q.id)?copy(ev.get(q.id)):q);
+ const g=r.rooms.find(q=>q.id===5).geometry;
+ for(const k of ['ceiling_plane_z_mm','actual_ceiling_height_mm','ceiling_status','ceiling_observation_id']){delete g[k];if(Object.hasOwn(old.ceiling,k))g[k]=old.ceiling[k];}
+ if(old.lighting)r.lighting=copy(old.lighting);
+ for(const w of [...r.walls,...r.uncertain_walls])delete w.living_finished_upper_skin;
+ delete r.living_ceiling_owner_source;delete r.living_ceiling_owner_audit;
+}
+function syncOwnerLivingCeiling(db){
+ const s=db.survey.uniform_finished_ceiling;if(!s)return;
+ const r=db.records,room=r.rooms.find(q=>q.id===5),face=id=>r.architecture.find(q=>q.id===id),floor=face('floor-room-5'),ceiling=face('ceiling-room-5'),g=room.geometry;
+ const z=floor.triangles[0][0][2],old=g.ceiling_plane_z_mm,Z=z+s.height_mm,delta=Z-old;
+ assert(Number.isFinite(s.height_mm)&&s.height_mm>0&&floor.triangles.flat().every(p=>Math.abs(p[2]-z)<1e-8)&&ceiling.triangles.flat().every(p=>Math.abs(p[2]-old)<1e-8),'Living ceiling source planes');
+ const copy=v=>JSON.parse(JSON.stringify(v));
+ // Restore the pre-height working source before running the existing
+ // archive reconciliation again, including when a survey is edited live.
+ r.living_ceiling_owner_source=copy({faces:r.architecture.filter(q=>livingHeightFaceIds.includes(q.id)||q.id===ceiling.id),elevations:r.elevations.filter(q=>livingHeightElevationIds.includes(q.id)),ceiling:Object.fromEntries(['ceiling_plane_z_mm','actual_ceiling_height_mm','ceiling_status','ceiling_observation_id'].filter(k=>Object.hasOwn(g,k)).map(k=>[k,g[k]])),lighting:r.lighting});
+ const ring=r.floors.find(q=>q.id===g.floor_id).rings[0],x=Math.min(...ring.map(p=>p[0])),X=Math.max(...ring.map(p=>p[0])),y=Math.min(...ring.map(p=>p[1])),Y=Math.max(...ring.map(p=>p[1]));
+ const area3=([a,b,c])=>{const u=b.map((v,i)=>v-a[i]),v=c.map((q,i)=>q-a[i]);return Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])/2;};
+ const roomSide=(t,axis,value)=>t.every(p=>Math.abs(p[axis]-value)<.001),changed=[];
+ for(const id of livingHeightFaceIds){
+  const q=face(id),select=t=>id==='face-3437215'?roomSide(t,1,y):id==='face-3437137'||id==='face-3437159'?roomSide(t,1,Y):roomSide(t,0,x)&&t.every(p=>p[1]>=y-.001);
+  const ts=[],cs=[],before=q.triangles.filter(select),high=Math.max(...before.flat().map(p=>p[2]));
+  assert(before.length&&high>=old-.01&&high<=old+5,'Living ceiling wall top source '+id);
+  for(const [i,t] of q.triangles.entries()){
+   const u=select(t)?t.map(p=>p[2]>=old-1.2&&p[2]<=old+5?[p[0],p[1],Z]:p.slice()):t;
+   if(area3(u)>1e-8){ts.push(u);if(q.triangle_colors)cs.push(q.triangle_colors[i]);}
+  }
+  q.triangles=ts;if(q.triangle_colors)q.triangle_colors=cs;
+  changed.push({id,old_top_z_mm:high,working_top_z_mm:Z});
+ }
+ ceiling.triangles=ceiling.triangles.map(t=>t.map(p=>[p[0],p[1],Z]));
+ ceiling.source_status='owner_confirmed_uniform_height_calculated_existing_floor_extent';
+ g.actual_ceiling_height_mm=s.height_mm;g.ceiling_plane_z_mm=Z;g.ceiling_status='owner_confirmed_uniform_height';g.ceiling_observation_id=s.id;
+ const L=r.lighting;
+ if(L){
+  assert(Math.abs(L.z-old)<.001,'Living lighting ceiling reference');
+  const moveSurfaces=qs=>qs?.forEach(q=>{if(q.pts)q.pts=q.pts.map(p=>[p[0],p[1],p[2]+delta]);});
+  moveSurfaces(L.ceiling);
+  for(const v of Object.values(L.designs||{})){moveSurfaces(v.surfaces);for(const q of v.fixtures||[])if(Number.isFinite(q.z))q.z+=delta;}
+  L.z=Z;L.ceiling_height_mm=s.height_mm;L.ceiling_height_status='owner_confirmed_uniform_height';
+ }
+ const heightRow=e=>{let row=e.measurements.find(q=>q[0]==='Высота потолка');if(!row){row=['Высота потолка',s.height_mm,'обмер владельца'];e.measurements.push(row);}row[1]=s.height_mm;row[2]='подтверждено владельцем';};
+ for(const id of livingHeightElevationIds.slice(0,3)){
+  const e=r.elevations.find(q=>q.id===id),v=e.geometry,H=v.height;
+  v.archive_height_mm??=H;v.height=s.height_mm;
+  v.rings=v.rings.map(a=>a.map(b=>b.map(p=>Math.abs(p[1]-H)<.001?[p[0],s.height_mm]:p)));
+  heightRow(e);
+ }
+ // Assign the upper finish interval to the existing wall sections.
+ const farStart=ring.filter(p=>Math.abs(p[0]-X)<.001).reduce((a,p)=>Math.min(a,p[1]),Infinity),extensions=[];
+ for(const w of [...r.walls,...r.uncertain_walls].filter(q=>q.id.startsWith('wall-living-right-'))){
+  const q=w.rings[0],segments=[];
+  for(let i=1;i<q.length;i++){
+   const u=q[i-1],v=q[i];if(Math.abs(u[0]-X)>.001||Math.abs(v[0]-X)>.001)continue;
+   const lo=Math.max(farStart,Math.min(u[1],v[1])),hi=Math.min(Y,Math.max(u[1],v[1]));if(hi-lo<.001)continue;
+   const A=u[1]<v[1]?lo:hi,B=u[1]<v[1]?hi:lo;
+   segments.push([[X,A,old],[X,B,old],[X,B,Z],[X,A,Z]]);
+  }
+  if(segments.length){w.living_finished_upper_skin={source_id:s.id,room_id:5,faces:segments,hidden_topology_verified:false};extensions.push({id:w.id,faces:segments});}
+ }
+ const core=r.elevations.find(q=>q.id==='305'),cg=core.geometry,seg=r.segments.find(q=>q.id===3440234);
+ const span=seg.a[1]-farStart,baseRing=cg.rings[0][0],base=Math.min(...baseRing.map(p=>p[1])),maxX=cg.width;
+ assert(span>0&&span<maxX&&Math.abs(seg.a[1]-seg.b[1]-maxX)<.001,'Living core elevation reference');
+ cg.archive_height_mm??=cg.height;cg.rings=[[[[maxX,base],[0,base],[0,Z],[span,Z],[span,old],[maxX,old],[maxX,base]]]];cg.height=Z-base;
+ const far=r.elevations.find(q=>q.id==='wall-living-right-far'),fg=far.geometry,H=fg.height;
+ fg.archive_height_mm??=H;fg.height=H+delta;fg.rings=fg.rings.map(a=>a.map(b=>b.map(p=>Math.abs(p[1]-H)<.001?[p[0],fg.height]:p)));
+ for(const e of [core,far]){const row=e.measurements.find(q=>q[0]==='Высота');if(row){row[1]=Math.round(e.geometry.height*1000)/1000;row[2]='расчёт по физическим граням, включая нижнюю отметку';}heightRow(e);}
+ r.living_ceiling_owner_audit={observation_id:s.id,source_ids:[floor.id,ceiling.id,...livingHeightFaceIds],floor_z_mm:z,archive_plane_z_mm:old,finished_ceiling_z_mm:Z,observed_height_mm:s.height_mm,actual_height_mm:Z-z,delta_mm:delta,visible_wall_updates:changed,right_wall_skin:{x_mm:X,y_mm:[farStart,Y],z_mm:[old,Z],section_ids:extensions.map(q=>q.id)},hidden_topology_verified:false,other_rooms_applied:false};
+}
+
 // Derive existing ceiling finish from the canonical survey and current room geometry.
 function syncLivingCeilingCornice(db){
  const l=db.records.lighting,s=db.survey.living_lighting,w=s?.border_width_mm;
@@ -6173,6 +6253,7 @@ function reconstructKitchenCabinetry(db){
 
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
+ restoreOwnerLivingCeiling(db);
  restoreBedroomEntryDepth(db);
  // Runtime derived bodies must be rebuilt from source on every load.
  delete db.records.resolved_geometry;
@@ -6275,6 +6356,7 @@ function openDatabase(D,db){
  auditLivingDoorSwing(db.records);
  completeCommonBaseboards(db);
  syncFinalLivingDimensions(db);
+ syncOwnerLivingCeiling(db);
  syncWardrobeCabinetDepth(db);
  syncLivingCeilingCornice(db);
  syncLivingCeilingPowerOpening(db);
