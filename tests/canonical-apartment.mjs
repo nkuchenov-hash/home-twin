@@ -1306,7 +1306,23 @@ function signature() {
  assert.ok([sa[0],sb[0]].every(x=>[sa[1],sb[1]].every(y=>(()=>{const ring=sofaFloor.rings[0];let inside=false;for(let i=0,k=ring.length-1;i<ring.length;k=i++){const a=ring[i],b=ring[k];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])inside=!inside;}return inside})())),'Sofa footprint is not fully within living polygon');
  const rad=livingObjects.find(q=>q.id===15005);
  assert.equal(rad.actual_dimensions_mm,null);assert.equal(rad.actual_coordinates_mm,null);assert.equal(rad.plan_role,'fixed_equipment');
- assert.equal(living.geometry.actual_ceiling_height_mm,null,'Archive ceiling is not a measured height');
+ // The archive remains unmeasured; the later owner observation controls the active geometry.
+ const ceilingObs=db.survey.uniform_finished_ceiling;
+ if(ceilingObs){
+  const archive=r.living_ceiling_owner_source.ceiling,active=living.geometry,ceiling=r.architecture.find(q=>q.id==='ceiling-room-5');
+  assert.equal(ceilingObs.source_status,'owner_confirmed_uniform_working_finished_height');
+  assert.equal(archive.actual_ceiling_height_mm,null,'Archive ceiling must not be relabelled as measured');
+  assert.equal(archive.ceiling_status,'provisional_archive_plane_not_measured');
+  near(archive.ceiling_plane_z_mm-floorZ,active.archive_ceiling_height_mm,'Retain original archive height');
+  assert.equal(active.ceiling_observation_id,ceilingObs.id);
+  assert.equal(active.ceiling_status,'owner_confirmed_uniform_height');
+  assert.equal(active.actual_ceiling_height_mm,ceilingObs.height_mm);
+  const target=floorZ+ceilingObs.height_mm;
+  near(active.ceiling_plane_z_mm,target,'Owner-confirmed finished ceiling datum');
+  assert.ok(ceiling.triangles.length&&ceiling.triangles.flat().every(p=>Math.abs(p[2]-target)<1e-8),'Physical ceiling does not follow owner observation');
+  const rendered=result.working.surfaces.filter(q=>q.entity_id===ceiling.id);
+  assert.ok(rendered.length&&rendered.every(q=>q.pts.every(p=>Math.abs(p[2]-target)<1e-8)),'Rendered ceiling does not follow owner observation');
+ }else assert.equal(living.geometry.actual_ceiling_height_mm,null,'Archive ceiling is not a measured height');
 }
 
 
