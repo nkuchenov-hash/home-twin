@@ -1106,8 +1106,7 @@ console.log('Foam-block/right-wall contact intervals, unknown band, dimensions a
 console.log('Wardrobe cabinet depth, fixed owner measurements, passage and conflict detection verified');
 
 
-// D03 diagnostic: current unmeasured pivot penetrates the installed hinge-side
-// jamb during opening. This is not a clearance acceptance test.
+// D03: preserve sampled diagnostics and certify the entire working leaf arc; pivot remains unmeasured.
 {
  const audit=r.living_door_swing_audit,f=r.plan_features.find(q=>q.entity_id==='living-entry'&&q.kind==='door_opening_symbol');
  assert.equal(audit.field_verified,false);
@@ -1124,6 +1123,18 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
  assert.ok(Math.abs(approx-audit.opened.jamb_overlap_mm2[1])<.1,'Independent actual open leaf/jamb area differs');
  assert.equal(audit.collision_detected,audit.max_sampled_overlap_mm2>.01);
  assert.ok(audit.max_sampled_overlap_mm2>=audit.opened.jamb_overlap_mm2[1]-.001);
+ const proof=audit.continuous_clearance;
+ assert.equal(proof.field_verified,false);assert.equal(proof.certified,true);
+ const h=f.swing.points[0],radius=Math.max(...f.closed_leaf.map(p=>Math.hypot(p[0]-h[0],p[1]-h[1])));
+ const left=Math.max(...f.jambs[0].map(p=>p[0])),right=Math.min(...f.jambs[1].map(p=>p[0]));
+ assert.ok(Math.abs(proof.jambs[0].minimum_separation_lower_bound_mm-(h[0]-radius-left))<.001);
+ assert.ok(Math.abs(proof.jambs[1].minimum_separation_lower_bound_mm-(right-h[0]))<.001);
+ assert.ok(proof.jambs.every(j=>j.axis===0&&j.minimum_separation_lower_bound_mm>0));
+ const bad=JSON.parse(JSON.stringify(f));bad.swing.points.forEach(p=>p[1]-=20);
+ assert.equal(win.HomeTwinWorking.continuousLeafJambClearance(bad).certified,false);
+ const fixture={swing:{points:[[0,0],[-10,1],[-10,-1]]},closed_leaf:[[-10,1],[-9,1],[-9,1.1],[-10,1.1]],jambs:[[[-10.03,-.5],[-10.01,-.5],[-10.01,.5],[-10.03,.5]],[[1,-1],[2,-1],[2,1],[1,1]]]};
+ assert.equal(win.HomeTwinWorking.continuousLeafJambClearance(fixture).certified,false);
+
  const source=JSON.parse(read('apartment-db.json')),again={};win.HomeTwinWorking.openDatabase(again,source);
  assert.deepEqual(source.records.living_door_swing_audit,audit,'Swing diagnostic must be deterministic');
  console.log('Living leaf/jamb swing diagnostic (not acceptance):',JSON.stringify({status:audit.status,opened:audit.opened,max:audit.max_sampled_overlap_mm2}));

@@ -4271,6 +4271,30 @@ function fitDoorCasingsAndLeafSections(r){
 // Report the installed living leaf / jamb conflict from the actual final plan
 // section. A nominal clearance or a successful draw does not prove a clear
 // swing. The hinge axis is not measured; never shift it to hide a collision.
+// Conservative continuous clearance certificate using analytic extrema of
+// the rotating leaf vertices. Failure is inconclusive, not a collision.
+function continuousLeafJambClearance(f){
+ const [h,c,o]=f.swing.points,u=c.map((v,k)=>v-h[k]),v=o.map((x,k)=>x-h[k]);
+ const angle=Math.atan2(u[0]*v[1]-u[1]*v[0],u[0]*v[0]+u[1]*v[1]),lo=Math.min(0,angle),hi=Math.max(0,angle);
+ const envelope=[0,1].map(k=>{
+  const values=[];
+  for(const p of f.closed_leaf){
+   const dx=p[0]-h[0],dy=p[1]-h[1],A=k===0?dx:dy,B=k===0?-dy:dx;
+   const at=t=>h[k]+A*Math.cos(t)+B*Math.sin(t);
+   values.push(at(lo),at(hi));
+   const phase=Math.atan2(B,A);
+   for(let n=Math.ceil((lo-phase)/Math.PI);n<=Math.floor((hi-phase)/Math.PI);n++)values.push(at(phase+n*Math.PI));
+  }
+  return [Math.min(...values),Math.max(...values)];
+ });
+ const jambs=f.jambs.map(j=>{
+  const gaps=[0,1].map(k=>{const [a,b]=ext(j,k),[l,u]=envelope[k];return Math.max(a-u,l-b);});
+  const axis=gaps[1]>gaps[0]?1:0,clearance=gaps[axis];
+  return {axis,minimum_separation_lower_bound_mm:clearance,certified:clearance>0.001};
+ });
+ return {method:'analytic_rotated_vertex_extrema_axis_separation',angle_interval_deg:[lo*180/Math.PI,hi*180/Math.PI],swept_bounds_xy_mm:envelope,jambs,certified:jambs.every(j=>j.certified),field_verified:false,scope:'working_leaf_body_vs_installed_jambs_only; excludes hardware and other obstacles'};
+}
+
 function auditDoorSwing(r,id,jambSourceIds=null){
  const f=r.plan_features.find(q=>q.entity_id===id&&q.kind==='door_opening_symbol');
  if(!f?.swing||f.closed_leaf?.length!==4||f.jambs?.length!==2)return;
@@ -4297,7 +4321,7 @@ function auditDoorSwing(r,id,jambSourceIds=null){
  };
  const n=Math.max(1,Math.ceil(Math.abs(angle)*180/Math.PI)),steps=Array.from({length:n+1},(_,i)=>sample(i/n));
  const max=Math.max(...steps.flatMap(q=>q.jamb_overlap_mm2)),blocked=max>.01;
- return {source:'final_installed_leaf_and_jamb_sections',entity_id:f.entity_id,hinge_world_xy_mm:h.slice(),jamb_source_ids:(jambSourceIds||f.frame_section_source_ids).slice(),closed:steps[0],opened:steps.at(-1),samples:steps,max_sampled_overlap_mm2:max,collision_detected:blocked,status:blocked?'unresolved_working_hinge_jamb_collision':'sampled_leaf_jamb_clear_not_field_verified',field_verified:false,scope:'leaf_body_vs_jambs_only; sampled_angles_not_full_hardware_or_swept_volume_certificate'};
+ return {source:'final_installed_leaf_and_jamb_sections',entity_id:f.entity_id,hinge_world_xy_mm:h.slice(),jamb_source_ids:(jambSourceIds||f.frame_section_source_ids).slice(),closed:steps[0],opened:steps.at(-1),samples:steps,max_sampled_overlap_mm2:max,collision_detected:blocked,continuous_clearance:continuousLeafJambClearance(f),status:blocked?'unresolved_working_hinge_jamb_collision':'sampled_leaf_jamb_clear_not_field_verified',field_verified:false,scope:'leaf_body_vs_jambs_only; sampled_angles_not_full_hardware_or_swept_volume_certificate'};
 }
 
 
@@ -5523,5 +5547,5 @@ function isHideableFurniture(o){
  if(o.visibility_role!=null)return o.visibility_role==='furniture';
  return o.category==='furniture'||o.plan_role==='furniture';
 }
-window.HomeTwinWorking={entryTileModule,completeEntryBaseboards,entryConstraints,syncEntryProjections,isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,triangulateWallComponentUnion,verticalPrismSection,verticalPrismTriangles,balconyApertureSlice,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
+window.HomeTwinWorking={continuousLeafJambClearance,entryTileModule,completeEntryBaseboards,entryConstraints,syncEntryProjections,isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,triangulateWallComponentUnion,verticalPrismSection,verticalPrismTriangles,balconyApertureSlice,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
 })();
