@@ -539,6 +539,41 @@ assert.deepEqual(verifyBedroomPierStep(reopened,reopenedView),report.bedroom_pie
 assert.deepEqual(reopened.records.floors.find(q=>q.id===3439849).rings,db.records.floors.find(q=>q.id===3439849).rings);
 report.kitchen_shower_returns_reopen=verifyKitchenShowerReturns(reopened,reopenedView);
 assert.deepEqual(report.kitchen_shower_returns_reopen,report.kitchen_shower_returns);
+function verifyDoorApertureEvidence(db,view){
+ const r=db.records,rows=r.door_aperture_evidence;
+ assert.equal(rows.length,2);
+ for(const q of rows){
+  const f=r.plan_features.find(f=>f.entity_id===q.entity_id&&f.kind==='door_opening_symbol');
+  const opening=view.working.architectural_plan.openings.find(f=>f.id===q.entity_id);
+  assert.equal(q.physical_wall_id,null,'Candidate association is not a verified wall identity');
+  assert.equal(q.concealed_structural_aperture.ring,null,'Do not invent concealed masonry from installed jambs');
+  assert.equal(q.field_verified,false);assert.equal(opening.field_verified,false);
+  assert.deepEqual(opening.rings,[f.rough_opening]);
+  assert.equal(opening.source_status,'provisional_frame_envelope_not_verified_masonry');
+  const range=pts=>[Math.min(...pts.map(p=>p[q.axis])),Math.max(...pts.map(p=>p[q.axis]))];
+  const [a,b]=q.archive_finished_evidence.source_ids.map(id=>range(r.architecture.find(f=>f.id===id).triangles.flat()));
+  const archive=q.axis===1?[a[0],b[1]]:[a[1],b[0]];
+  assert.deepEqual(q.archive_finished_evidence.span_mm,archive);
+  assert.deepEqual(q.clear_passage.span_mm,range(f.points));
+  assert.deepEqual(q.installed_frame.envelope_span_mm,range(f.jambs.flat()));
+  assert.ok(Math.abs(q.differences_mm.working_cut_minus_archive_span)>1,'Retain real disagreement with archive');
+ }
+ const office=rows.find(q=>q.entity_id==='office-detail-door');
+ assert.equal(office.clear_passage.width_mm,800,'Preserve owner-confirmed office width');
+ const swing=r.interior_door_swing_audit;
+ assert.equal(swing.length,3);
+ for(const q of swing){
+  assert.equal(q.field_verified,false);
+  assert.ok(q.samples.length>1&&q.samples.every(s=>s.jamb_overlap_mm2.every(x=>Number.isFinite(x)&&x>=0)));
+  assert.equal(q.max_sampled_overlap_mm2,Math.max(...q.samples.flatMap(s=>s.jamb_overlap_mm2)));
+  assert.equal(q.collision_detected,q.max_sampled_overlap_mm2>.01);
+ }
+ assert.deepEqual(swing[0],r.living_door_swing_audit);
+ return {apertures:rows,swing:swing.map(({entity_id,max_sampled_overlap_mm2,collision_detected,status})=>({entity_id,max_sampled_overlap_mm2,collision_detected,status}))};
+}
+report.door_aperture_evidence=verifyDoorApertureEvidence(db,view);
+assert.deepEqual(verifyDoorApertureEvidence(reopened,reopenedView),report.door_aperture_evidence);
+console.error('DOOR_APERTURE_EVIDENCE '+JSON.stringify(report.door_aperture_evidence));
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));

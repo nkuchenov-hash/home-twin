@@ -3822,6 +3822,36 @@ function fitEntranceDoorSection(r,f,door,obj,trim,lining,stops){
 // frame envelope. Where a wall turns along the opening, the visible casing
 // must be cut to that return rather than penetrate the wall. Nominal measured
 // trim widths in the source survey are retained; fitted widths are provisional.
+// A frame envelope is not evidence of concealed masonry. Preserve the
+// existing compatibility cut, but expose its provenance and the conflicting
+// archive evidence separately; never change a measured leaf to fit the archive.
+function resolveDoorApertureEvidence(r){
+ const specs=[
+  {id:'bathroom-door-63',axis:1,refs:['face-3436946','face-3438171'],candidate_wall_ids:['wall-section-11','wall-section-5'],archive_side:'bathroom_finished_returns',clear_status:'calculated_archive_not_measured'},
+  {id:'office-detail-door',axis:0,refs:['face-3438935','face-3438863'],candidate_wall_ids:['wall-section-12'],archive_side:'suppressed_archive_frame_adjacent_faces',clear_status:'working_from_owner_confirmed_800_mm_width'}
+ ];
+ const evidence=[];
+ for(const spec of specs){
+  const f=r.plan_features.find(q=>q.kind==='door_opening_symbol'&&q.entity_id===spec.id);
+  assert(f?.rough_opening&&f.frame_section_source_ids?.length===2,'Door aperture evidence missing '+spec.id);
+  const faces=spec.refs.map(id=>r.architecture.find(q=>q.id===id));
+  assert(faces.every(q=>q?.triangles.length),'Door archive evidence missing '+spec.id);
+  const spans=faces.map(q=>ext(q.triangles.flat(),spec.axis));
+  const archive=spec.axis===1?[spans[0][0],spans[1][1]]:[spans[0][1],spans[1][0]];
+  const clear=ext(f.points,spec.axis),cut=ext(f.rough_opening,spec.axis);
+  const row={entity_id:spec.id,axis:spec.axis,field_verified:false,physical_wall_id:null,
+   candidate_wall_ids:spec.candidate_wall_ids,
+   clear_passage:{span_mm:clear,width_mm:clear[1]-clear[0],source_status:spec.clear_status},
+   installed_frame:{source_ids:f.frame_section_source_ids.slice(),envelope_span_mm:cut},
+   archive_finished_evidence:{span_mm:archive,width_mm:archive[1]-archive[0],source_ids:spec.refs,source_status:spec.archive_side,field_verified:false},
+   concealed_structural_aperture:{ring:null,field_verified:false,source_status:'unknown_not_measured'},
+   plan_cut:{ring:f.rough_opening,source_status:'provisional_frame_envelope_not_verified_masonry'},
+   differences_mm:{working_cut_minus_archive_span:(cut[1]-cut[0])-(archive[1]-archive[0]),working_clear_minus_archive_span:(clear[1]-clear[0])-(archive[1]-archive[0])}};
+  f.aperture_evidence=row;evidence.push(row);
+ }
+ r.door_aperture_evidence=evidence;
+}
+
 function fitDoorCasingsAndLeafSections(r){
  const plan=architecturalPlan(r),edges=plan.wall_boundary;
  const range=(p,j)=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))];
@@ -3894,8 +3924,8 @@ function fitDoorCasingsAndLeafSections(r){
 // Report the installed living leaf / jamb conflict from the actual final plan
 // section. A nominal clearance or a successful draw does not prove a clear
 // swing. The hinge axis is not measured; never shift it to hide a collision.
-function auditLivingDoorSwing(r){
- const f=r.plan_features.find(q=>q.entity_id==='living-entry'&&q.kind==='door_opening_symbol');
+function auditDoorSwing(r,id){
+ const f=r.plan_features.find(q=>q.entity_id===id&&q.kind==='door_opening_symbol');
  if(!f?.swing||f.closed_leaf?.length!==4||f.jambs?.length!==2)return;
  const [h,c,o]=f.swing.points,u=c.map((v,k)=>v-h[k]),v=o.map((x,k)=>x-h[k]);
  const angle=Math.atan2(u[0]*v[1]-u[1]*v[0],u[0]*v[0]+u[1]*v[1]);
@@ -3920,9 +3950,14 @@ function auditLivingDoorSwing(r){
  };
  const n=Math.max(1,Math.ceil(Math.abs(angle)*180/Math.PI)),steps=Array.from({length:n+1},(_,i)=>sample(i/n));
  const max=Math.max(...steps.flatMap(q=>q.jamb_overlap_mm2)),blocked=max>.01;
- r.living_door_swing_audit={source:'final_installed_leaf_and_jamb_sections',entity_id:f.entity_id,hinge_world_xy_mm:h.slice(),jamb_source_ids:f.frame_section_source_ids.slice(),closed:steps[0],opened:steps.at(-1),samples:steps,max_sampled_overlap_mm2:max,collision_detected:blocked,status:blocked?'unresolved_working_hinge_jamb_collision':'sampled_leaf_jamb_clear_not_field_verified',field_verified:false,scope:'leaf_body_vs_jambs_only; sampled_angles_not_full_hardware_or_swept_volume_certificate'};
+ return {source:'final_installed_leaf_and_jamb_sections',entity_id:f.entity_id,hinge_world_xy_mm:h.slice(),jamb_source_ids:f.frame_section_source_ids.slice(),closed:steps[0],opened:steps.at(-1),samples:steps,max_sampled_overlap_mm2:max,collision_detected:blocked,status:blocked?'unresolved_working_hinge_jamb_collision':'sampled_leaf_jamb_clear_not_field_verified',field_verified:false,scope:'leaf_body_vs_jambs_only; sampled_angles_not_full_hardware_or_swept_volume_certificate'};
 }
 
+
+function auditLivingDoorSwing(r){
+ r.living_door_swing_audit=auditDoorSwing(r,'living-entry');
+ r.interior_door_swing_audit=['living-entry','bathroom-door-63','office-detail-door'].map(id=>auditDoorSwing(r,id));
+}
 
 // The bounded common interval of the two existing partition skins is a
 // single analytical body. Hidden caps are not asserted or rendered.
@@ -4037,7 +4072,7 @@ function architecturalPlan(r){
  const legacy=[...r.walls,...r.uncertain_walls],records=legacy.flatMap(w=>bodyIds.has(w.id)?(sectionById.get(w.id)?[sectionById.get(w.id)]:[]):[w]);
  for(const [id,section] of sectionById)if(section&&!legacy.some(w=>w.id===id))records.push(section);
  const inactiveWindowIds=new Set(bodies.filter(b=>b.window_id!=null&&(b.id.endsWith('-below')||b.id.endsWith('-above'))&&verticalPrismSection(b,PLAN_CUT_WORLD_Z_MM).length).map(b=>b.window_id));
- const openings=[...r.windows.filter(w=>!inactiveWindowIds.has(w.id)).map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.rough_opening||f.points]}))];
+ const openings=[...r.windows.filter(w=>!inactiveWindowIds.has(w.id)).map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.aperture_evidence?.plan_cut.ring||f.rough_opening||f.points],...(f.aperture_evidence?{source_status:f.aperture_evidence.plan_cut.source_status,field_verified:false}: {})}))];
 
  const balcony=r.objects.find(q=>q.id===2&&q.name==='Balkon Kapısı'),sill=r.architecture.find(q=>q.id==='face-3439283'),balconyDoors=[];
  if(balcony&&sill){
@@ -4476,6 +4511,7 @@ function openDatabase(D,db){
  reconcileWardrobeNearPierContact(db);
  syncCupboardFrontReturns(db);
  syncDoorConstructionSections(db.records);
+ resolveDoorApertureEvidence(db.records);
  fitDoorCasingsAndLeafSections(db.records);
  auditLivingDoorSwing(db.records);
  completeCommonBaseboards(db);
