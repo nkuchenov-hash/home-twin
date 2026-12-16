@@ -206,6 +206,27 @@ try{
   await canvas.screenshot({timeout:30000,path:path.join(out,'room-'+room.id+'-overview.png')});
   record('room-'+room.id+'-overview',{captured:true});
  }
+
+ // SH-14: verify the actual loaded texture payload and the rendered room-6
+ // batches before accepting the overview/walk images. No synthetic image.
+ stage='shower stone material and actual room views';
+ const shower=roomList.find(x=>Number(x.id)===6);assert.ok(shower);
+ const showerMaterial=await frame.evaluate(({id,primaryPose})=>{
+  const a=window.homeTwinInspection;a.selectRoom(id);
+  const state=a.camera(primaryPose),node=document.getElementById('ht-shower-stone-pixels');
+  const source=node?JSON.parse(node.textContent):null;
+  const groups=a.meshes(0).filter(m=>m.group?.startsWith('shower-stone-'));
+  return {state,source:source?{material:source.material,width:source.width,height:source.height,variants:source.variants,grids:source.grids,joints:source.joints,byteLength:atob(source.data_b64).length}:null,groups,capture:a.capture({reuseRenderedFrame:true})};
+ },shower);
+ assert.equal(showerMaterial.state.glError,0,'Shower textured WebGL rendering error');
+ assert.ok(showerMaterial.source,'Missing loaded shower stone raster');
+ assert.equal(showerMaterial.source.material,'shower-stone-photo-20261216-r1');
+ assert.equal(showerMaterial.source.width,512);assert.equal(showerMaterial.source.height,1024);
+ assert.equal(showerMaterial.source.variants,2);assert.equal(showerMaterial.source.byteLength,512*1024*4);
+ for(const mode of [10,11,12]){assert.deepEqual(showerMaterial.source.grids[mode].slice(2),[601,601]);assert.equal(showerMaterial.source.joints[mode][3],3);}
+ assert.deepEqual(new Set(showerMaterial.groups.filter(m=>m.visible&&m.vertices>0).map(m=>m.group)),new Set(['shower-stone-floor','shower-stone-wall-x','shower-stone-wall-y']));
+ const showerCapture=saveCapture('shower-stone-photo-preview.png',showerMaterial.capture);
+ record('shower-stone-material',{state:showerMaterial.state,source:showerMaterial.source,groups:showerMaterial.groups,capture:showerCapture});
  const bath=roomList.find(x=>Number(x.id)===2);assert.ok(bath);
  const atlas=await frame.evaluate(id=>{const a=window.homeTwinInspection;a.overview(id);return a.materials();},bath.id);
  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));

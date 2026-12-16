@@ -2546,6 +2546,19 @@ function auditLivingMeasuredDepth(db){
  Object.assign(d,{a:[x,south,z],b:[x,north,z],observed_mm:obs.value_mm,calculated_mm:value,length_mm:value,residual_mm:value-obs.value_mm,source_status:Math.abs(value-obs.value_mm)<.5?'measured':'calculated_unverified'});
  r.living_measured_depth_audit={observation_id:obs.id,observed_mm:obs.value_mm,calculated_mm:value,residual_mm:value-obs.value_mm,window_wall_y_mm:north,wardrobe_end_y_mm:south,required_wardrobe_end_y_mm:north-obs.value_mm,required_reference_corner_y_mm:north-obs.value_mm-w.measurement.length_mm,current_reference_corner_y_mm:w.working.anchor[1],status:Math.abs(value-obs.value_mm)<.5?'agrees':'unresolved_constraint_conflict'};
 }
+// Independent physical datum: use the installed living-side cut casing, not the solved chain.
+function auditWardrobePhotoDatum(db){
+ const s=db.survey.additional_surveys.find(q=>q.id==='wardrobe'),photo=s?.length_reference?.photo_observation;
+ if(!photo?.physical_reference_identified)return;
+ const r=db.records,d=r.living_measured_depth_audit,side=r.architecture.find(q=>q.id==='face-3439785');
+ const door=r.plan_features.find(q=>q.kind==='door_opening_symbol'&&q.entity_id==='living-entry'),wall=side.triangles.flat(),leaf=ext(door.closed_leaf,1);
+ const items=door.casings.map(c=>{const pts=r.architecture.find(q=>q.id===c.entity_id).triangles.flat();return {id:c.entity_id,x:ext(pts,0),y:ext(pts,1),planX:ext(c.points,0),planY:ext(c.points,1)};}).filter(c=>c.x[0]>Math.max(...door.closed_leaf.map(p=>p[0]))&&c.y[0]>=leaf[1]-.01);
+ assert(items.length===1,'Unique room-facing cut casing datum');
+ const c=items[0],x=wall[0][0],y=c.y[1],gap=Math.abs(c.x[1]-x),res=d.wardrobe_end_y_mm-y-s.length_mm;
+ const planMatches=c.x.every((v,i)=>Math.abs(v-c.planX[i])<.01)&&c.y.every((v,i)=>Math.abs(v-c.planY[i])<.01);
+ const [lo,hi]=ext(wall,1),onWall=c.y[0]>=lo-.01&&y<=hi+.01;
+ r.wardrobe_photo_datum_audit={observation_id:photo.id,casing_id:c.id,wall_id:side.id,visible_corner_xy_mm:[x,y],casing_depth_interval_mm:c.y,edge_to_wall_gap_mm:gap,plan_matches_mesh:planMatches,edge_on_wall_return:onWall,required_corner_y_mm:d.required_reference_corner_y_mm,physical_wardrobe_length_mm:d.wardrobe_end_y_mm-y,observed_wardrobe_length_mm:s.length_mm,physical_length_residual_mm:res,required_shift_mm:d.required_reference_corner_y_mm-y,closed_leaf_room_face_y_mm:leaf[1],status:Math.abs(res)<.01&&gap<.01&&planMatches&&onWall?'geometry_agrees_with_photo_datum':'unresolved_physical_datum_conflict',field_verified:false};
+}
 function anchorWardrobeToLivingCorner(db){
  const r=db.records,wardrobe=r.rooms.find(q=>q.id===9),living=r.rooms.find(q=>q.id===5);
  const survey=db.survey.additional_surveys.find(q=>q.id==='wardrobe'),reference=survey?.length_reference;
@@ -5336,7 +5349,7 @@ function syncShowerMeasuredFinish(db){
    for(const t of fan(inside,axes))for(const part of partition(t,axes,offset,f)){
     const palette=f.preview_tile_variation_rgba??[f.preview_tile_rgba??a.color], [i,j]=part.tile_index, k=((i*31+j*17)%palette.length+palette.length)%palette.length;
     const color=part.grout?(f.preview_grout_rgba??a.color.map((v,i)=>i===3?v:Math.max(0,v-32))):palette[k];
-    list.push({pts:part.pts,color,material_id:f.id});
+    list.push({pts:part.pts,color,material_id:f.id,finish_role:part.grout?'grout':'tile'});
    }
   }previews[a.id]=list;
  };
@@ -5406,7 +5419,18 @@ function openDatabase(D,db){
  const ownerJunction=db.survey.p0_junction_owner_measurements;
  if(ownerJunction){
   const row=db.records.door_aperture_evidence.find(q=>q.entity_id==='bathroom-door-63');
-  if(row){row.frame_body_span={observed_mm:ownerJunction.bathroom.maximum_inner_frame_body_span_mm,calculated_mm:row.clear_passage.width_mm,source_status:'owner_measured_maximum_body_span_working_anchor',observation_id:ownerJunction.id};row.clear_passage={...row.clear_passage,source_status:'working_frame_body_span_not_minimum_clear_passage',actual_minimum_width_mm:null};}
+  if(row){
+   const obs=ownerJunction.bathroom,symbol=db.records.plan_features.find(q=>q.entity_id===row.entity_id&&q.kind==='door_opening_symbol');
+   const jambs=row.installed_frame.source_ids.map(id=>db.records.architecture.find(q=>q.id===id));
+   const ranges=jambs.map(q=>ext(q.triangles.flat(),row.axis)).sort((a,b)=>a[0]-b[0]);
+   const span=[ranges[0][1],ranges[1][0]],width=span[1]-span[0];
+   assert(width>0,'Bathroom frame body span must be positive');
+   row.frame_body_span={span_mm:span,observed_mm:obs.maximum_inner_frame_body_span_mm,calculated_mm:width,residual_mm:width-obs.maximum_inner_frame_body_span_mm,source_status:'owner_measured_maximum_body_span_working_anchor',observation_id:ownerJunction.id,source_ids:row.installed_frame.source_ids.slice()};
+   row.clear_passage={span_mm:null,width_mm:null,actual_minimum_width_mm:obs.minimum_clear_passage_mm??null,source_status:obs.minimum_clear_passage_mm==null?'unknown_stop_profile_not_measured':'owner_measured_minimum_passage_geometry_unresolved',central_stop_present:obs.central_stop_present,field_verified:false};
+   row.differences_mm.working_clear_minus_archive_span=null;
+   row.differences_mm.working_frame_body_minus_archive_span=width-row.archive_finished_evidence.width_mm;
+   symbol.width_measurement_role='maximum_inner_frame_body_span_not_minimum_clear_passage';
+  }
  }
  fitDoorCasingsAndLeafSections(db.records,db.survey.p0_junction_owner_measurements);
  auditLivingDoorSwing(db.records);
@@ -5422,6 +5446,7 @@ function openDatabase(D,db){
  syncMeasuredEntryCoatRack(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
+ auditWardrobePhotoDatum(db);
  resolveOfficeLivingPartition(db);
  normalizeLivingStraightCornerSkin(db);
  conformLivingCornerEdge(db);
@@ -5459,7 +5484,7 @@ function openDatabase(D,db){
   const p=r.shower_finish_preview.surfaces,seen=new Set();
   D.working.surfaces=D.working.surfaces.flatMap(s=>{
    if(!p[s.entity_id])return [s];if(seen.has(s.entity_id))return [];seen.add(s.entity_id);
-   return p[s.entity_id].map(q=>({...s,pts:q.pts,color:q.color,material_id:q.material_id}));
+   return p[s.entity_id].map(q=>({...s,pts:q.pts,color:q.color,material_id:q.material_id,finish_role:q.finish_role??null}));
   });
  }
  D.working.surfaces=uniqueRenderTriangles(visiblePvcSillContacts(D.working.surfaces,r));

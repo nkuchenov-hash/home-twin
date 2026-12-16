@@ -1251,6 +1251,47 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
 }
 
 
+{
+ // SH-14: use the same physical module and texture grouping in both 3D views.
+ const walkWindow={},mod={exports:{}};
+ new Function('window','module',read('walk-camera.js'))(walkWindow,mod);
+ const group=mod.exports.surfaceGroup||walkWindow.HomeTwinWalk.surfaceGroup;
+ const p=db.records.shower_finish_preview,faces=view.working.surfaces.filter(f=>p.source_surface_ids.includes(f.entity_id));
+ const tile=faces.filter(f=>f.finish_role==='tile'),grout=faces.filter(f=>f.finish_role==='grout');
+ assert.ok(tile.length&&grout.length,'Shower ceramic/grout roles missing');
+ assert.deepEqual(new Set(tile.map(group)),new Set(['shower-stone-floor','shower-stone-wall-x','shower-stone-wall-y']));
+ assert.ok(grout.every(f=>!group(f).startsWith('shower-stone-')),'Grout must not get stone raster');
+ const f=db.records.floor_finishes.find(f=>f.id==='shower-floor-tile'),w=db.records.wall_finishes.find(f=>f.id==='shower-wall-tile');
+ assert.equal(f.texture_asset,w.texture_asset);assert.equal(f.photo_texture.variants,2);
+ assert.equal(f.photo_texture.grout_baked_into_texture,false);
+ assert.ok(read(f.texture_asset).startsWith('data:image/jpeg;base64,/9j/'));
+ assert.deepEqual(p.floor_pitch_mm,[601,601]);assert.deepEqual(p.wall_pitch_mm,[601,601]);
+ console.log('SH-14: shared photo-atlas grouping and separate grout passed');
+}
+
+// Independently compare the photo datum to the actual installed casing.
+{
+ const datum=r.wardrobe_photo_datum_audit,obs=db.survey.additional_surveys.find(q=>q.id==='wardrobe');
+ if(obs.length_reference.photo_observation?.physical_reference_identified){
+  assert.ok(datum);
+  const pts=view.working.surfaces.filter(q=>q.entity_id===datum.casing_id).flatMap(q=>q.pts);
+  const door=r.plan_features.find(q=>q.entity_id==='living-entry'&&q.kind==='door_opening_symbol');
+  const c=door.casings.find(q=>q.entity_id===datum.casing_id);
+  const y=Math.max(...pts.map(p=>p[1])),x=Math.max(...pts.map(p=>p[0]));
+  const wall=view.working.surfaces.filter(q=>q.entity_id===datum.wall_id).flatMap(q=>q.pts);
+  const near=(a,b)=>assert.ok(Math.abs(a-b)<.00001);
+  assert.ok(pts.length&&wall.length&&c);
+  near(y,Math.max(...c.points.map(p=>p[1])));
+  near(datum.visible_corner_xy_mm[1],y);
+  near(datum.edge_to_wall_gap_mm,Math.abs(wall[0][0]-x));
+  near(datum.physical_length_residual_mm,r.rooms.find(q=>q.id===9).geometry.bounds[3]-y-obs.length_mm);
+  assert.equal(datum.status,Math.abs(datum.physical_length_residual_mm)<.01&&datum.edge_to_wall_gap_mm<.01&&datum.plan_matches_mesh&&datum.edge_on_wall_return?'geometry_agrees_with_photo_datum':'unresolved_physical_datum_conflict');
+  assert.equal(datum.field_verified,false);
+ }
+}
+console.log('Photo-identified wardrobe reference checked against installed casing triangles');
+
+
 // K03: photo-observed checkerboard covers the canonical floor once.
 {
  const verify=(r,w)=>{
