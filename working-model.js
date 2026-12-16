@@ -3481,6 +3481,29 @@ function deriveRemainingArchiveFloorPlanes(db){
    }
    q.source_refs=[...new Set([...(q.source_refs||[]),south.id])];q.source_status='derived_from_existing_balcony_south_finished_face';q.field_verified=false;
   }
+  // Reconcile unverified legacy section nodes against the actual source faces.
+  const sourceIds=['face-3439242','face-3439253','face-3439283','face-3439348','face-3440219'];
+  const sourcePoints=sourceIds.flatMap(id=>face(id).triangles.flat().map(p=>p.slice(0,2)));
+  const exact=(p,points)=>{
+   const match=points.filter(q=>dist(p,q)<.01).sort((a,b)=>dist(p,a)-dist(p,b))[0];
+   assert(match,'Kitchen/balcony aperture node differs from physical source '+p.join(','));
+   return match;
+  };
+  for(const id of [3439242,3439253]){
+   const win=r.windows.find(q=>q.id===id),f=face('face-'+id);
+   if(!win||!f||win.field_verified!==false)continue;
+   const pts=f.triangles.flat(),xy=pts.map(p=>p.slice(0,2));
+   assert(pts.every(p=>p[2]===pts[0][2]),'Kitchen/balcony sill not horizontal');
+   win.rings=win.rings.map(ring=>ring.map(p=>exact(p,xy)));
+   const [x,y,X,Y]=bounds(xy);
+   win.width=X-x;win.depth=Y-y;win.z=pts[0][2];
+   win.source_refs=[f.id];win.source_status='derived_from_existing_balcony_window_sill';
+  }
+  for(const id of ['wall-section-16','wall-section-18']){
+   const q=r.walls.find(w=>w.id===id);if(!q||q.field_verified!==false)continue;
+   q.rings=q.rings.map(ring=>ring.map(p=>exact(p,sourcePoints)).filter((p,i,arr)=>!i||dist(p,arr[i-1])>1e-8));
+   q.source_refs=[...new Set([...(q.source_refs||[]),...sourceIds])];
+  }
  }
  for(const id of [1,8]){
   const f=floor(id),g=room(id)?.geometry;if(!f||!g)continue;

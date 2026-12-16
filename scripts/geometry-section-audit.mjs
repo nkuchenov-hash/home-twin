@@ -747,6 +747,28 @@ function verifyEntranceSwingDiagnostic(db){
 report.entrance_swing_diagnostic=verifyEntranceSwingDiagnostic(db);
 assert.deepEqual(verifyEntranceSwingDiagnostic(reopened),report.entrance_swing_diagnostic);
 console.error('ENTRANCE_SWING_DIAGNOSTIC '+JSON.stringify(report.entrance_swing_diagnostic));
+
+function verifyBalconyApertureChain(db,view){
+ const r=db.records,p=view.working.architectural_plan;
+ const pts=id=>r.architecture.find(q=>q.id===id).triangles.flat();
+ const rects=[3439242,3439253].map(id=>{
+  const f=pts('face-'+id),w=r.windows.find(q=>q.id===id),ring=p.openings.find(q=>q.id===id).rings[0];
+  assert.equal(w.field_verified,false);assert.deepEqual(w.source_refs,['face-'+id]);
+  assert.ok(ring.every(v=>f.some(q=>v[0]===q[0]&&v[1]===q[1])),'Window opening detached from physical sill');
+  const lo=j=>Math.min(...f.map(v=>v[j])),hi=j=>Math.max(...f.map(v=>v[j]));
+  assert.equal(w.width,hi(0)-lo(0));assert.equal(w.depth,hi(1)-lo(1));assert.equal(w.z,lo(2));
+  return [lo(0),lo(1),hi(0),hi(1)];
+ });
+ const door=p.balcony_doors[0];
+ assert.equal(rects[0][0],rects[1][0]);assert.equal(rects[0][2],rects[1][2]);assert.equal(rects[0][3],rects[1][1]);
+ assert.equal(rects[0][2],Math.min(...door.points.map(v=>v[0])));
+ assert.equal(Math.max(...p.wall_sections.find(q=>q.id==='wall-section-16').rings.flat().map(v=>v[0])),rects[0][0]);
+ assert.equal(Math.min(...p.wall_sections.find(q=>q.id==='wall-section-18').rings.flat().map(v=>v[0])),Math.max(...door.points.map(v=>v[0])));
+ return {window_ids:[3439242,3439253],rects,field_verified:false};
+}
+report.balcony_aperture_chain=verifyBalconyApertureChain(db,view);
+assert.deepEqual(verifyBalconyApertureChain(reopened,reopenedView),report.balcony_aperture_chain);
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
