@@ -3329,6 +3329,29 @@ function reconcileLivingNorthPartition(db){
 // Reconcile the remaining paired archive edges before union, floor finishes
 // and 3D derivation. Only near-identical source nodes of identified physical
 // faces are substituted; measured clearances are not adjusted.
+// Use the original common return vertices, not rounded plan transcriptions.
+function reconcileExactReturnNodes(db){
+ const r=db.records,face=id=>r.architecture.find(q=>q.id===id),wall=id=>r.walls.find(q=>q.id===id);
+ const pier=wall('wall-section-3'),outer=face('face-3439785'),base=face('face-3439812');
+ if(pier&&outer&&base){
+  const x=ext(outer.triangles.flat(),0)[0],old=ext(pier.rings.flat(),0)[0];
+  assert(outer.triangles.flat().every(p=>p[0]===x)&&ext(base.triangles.flat(),0)[0]===x&&Math.abs(old-x)<.01,'Cupboard pier shared exact outside plane');
+  pier.rings=pier.rings.map(ring=>ring.map(p=>p[0]===old?[x,p[1]]:p));
+  pier.source_refs=[...new Set([...(pier.source_refs||[]),outer.id,base.id])];
+  pier.exact_return_plane={x_mm:x,source_refs:[outer.id,base.id],field_verified:false};
+ }
+ const shower=wall('wall-section-0'),returnFace=face('face-3437645'),north=face('face-3437638'),south=face('face-3437680');
+ if(shower&&returnFace&&north&&south){
+  const points=[...new Map(returnFace.triangles.flat().map(p=>[p.slice(0,2).join(','),p.slice(0,2)])).values()].sort((a,b)=>a[1]-b[1]);
+  assert(points.length===2&&south.triangles.flat().some(p=>p[0]===points[0][0]&&p[1]===points[0][1])&&north.triangles.flat().some(p=>p[0]===points[1][0]&&p[1]===points[1][1]),'Shower return source contact');
+  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  for(const p of points)assert(shower.rings.flat().some(q=>dist(p,q)<.01),'Shower return source node not present');
+  shower.rings=shower.rings.map(ring=>ring.map(p=>points.find(q=>dist(p,q)<.01)||p));
+  shower.source_refs=[...new Set([...(shower.source_refs||[]),returnFace.id,north.id,south.id])];
+  shower.exact_return_nodes={points,source_refs:[returnFace.id,north.id,south.id],field_verified:false};
+ }
+}
+
 function reconcileArchiveSharedFloorNodes(db){
  const r=db.records,wall=id=>r.walls.find(q=>q.id===id),floor=id=>r.floors.find(q=>q.id===id),face=id=>r.architecture.find(q=>q.id===id);
  const points=ids=>ids.flatMap(id=>face(id).triangles.flat().map(p=>p.slice(0,2)));
@@ -4545,6 +4568,7 @@ function openDatabase(D,db){
  reconcileWardrobeRightContact(db);
  reconcileWardrobeNearPierContact(db);
  syncCupboardFrontReturns(db);
+ reconcileExactReturnNodes(db);
  syncDoorConstructionSections(db.records);
  resolveDoorApertureEvidence(db.records);
  fitDoorCasingsAndLeafSections(db.records);

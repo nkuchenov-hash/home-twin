@@ -593,6 +593,23 @@ function verifyOfficeDoorPose(db,view){
 report.office_door_pose=verifyOfficeDoorPose(db,view);
 assert.deepEqual(verifyOfficeDoorPose(reopened,reopenedView),report.office_door_pose);
 console.error('OFFICE_DOOR_POSE '+JSON.stringify(report.office_door_pose));
+function verifyExactReturnNodes(db,view){
+ const r=db.records,face=id=>r.architecture.find(q=>q.id===id),wall=id=>r.walls.find(q=>q.id===id);
+ const pier=wall('wall-section-3'),x=pier.exact_return_plane.x_mm;
+ for(const id of pier.exact_return_plane.source_refs)assert.equal(Math.min(...face(id).triangles.flat().map(p=>p[0])),x);
+ assert.equal(Math.min(...pier.rings.flat().map(p=>p[0])),x);
+ const living=r.plan_features.find(q=>q.entity_id==='living-entry'&&q.kind==='door_opening_symbol');
+ assert.equal(Math.max(...living.rough_opening.map(p=>p[0])),x,'Door cut and shared pier must coincide');
+ const shower=wall('wall-section-0'),q=shower.exact_return_nodes;
+ const [A,B]=q.points,edge={a:A,b:B};
+ for(const p of q.points)assert.ok(shower.rings.flat().some(v=>dist(v,p)<1e-10),'Exact source vertex omitted');
+ for(const p of q.points)assert.ok(face(q.source_refs[0]).triangles.flat().some(v=>dist(v,p)<1e-10),'Shower vertex not supported by source');
+ for(const z of [100,500,1000,1500,2000])assert.ok(length(edge)-coverage(edge,meshSection(view.working.surfaces,z).edges,1e-6).matched_mm<1e-6,'Missing active shower return at '+z);
+ assert.ok(length(edge)-coverage(edge,view.working.architectural_plan.wall_boundary,1e-6).matched_mm<1e-6,'Plan return differs from physical source');
+ return {pier:pier.exact_return_plane,shower:q};
+}
+report.exact_return_nodes=verifyExactReturnNodes(db,view);
+assert.deepEqual(verifyExactReturnNodes(reopened,reopenedView),report.exact_return_nodes);
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
