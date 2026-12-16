@@ -5690,6 +5690,29 @@ function syncShowerMeasuredFinish(db){
  r.shower_finish_preview={source_status:wall.preview_tile_rgba?'owner_measured_module_photo_observed_provisional_palette':'owner_measured_module_provisional_origin_and_archive_colors',layout_verified:false,wall_pitch_mm:wall.pitch_mm,floor_pitch_mm:ff.pitch_mm,base_floor_z_mm:z,ceiling_z_mm:Z,texture_grids:{10:[...origin,...ff.pitch_mm],11:[origin[0],z,...wall.pitch_mm],12:[origin[1],z,...wall.pitch_mm]},texture_joints:{10:[0,0,0,ff.grout_mm],11:[0,0,0,wall.grout_mm],12:[0,0,0,wall.grout_mm]},source_surface_ids:Object.keys(previews),surfaces:previews};
 }
 
+// BR-03: measured longitudinal depth; absolute anchor remains provisional.
+function syncBedroomShelfChain(db){
+ const r=db.records,g=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16')?.geometry_verification;
+ if(g?.longitudinal_chain?.endpoint_surface_status!=='finished_wall_confirmed_both_ends')return;
+ const shelf=r.photo_objects.find(q=>q.room===1&&q.id===1002),room=r.rooms.find(q=>q.id===1);
+ const [,y]=room.geometry.bounds,[entry,depth,window]=g.longitudinal_chain.segments.map(q=>q.length_mm);
+ const lo=Math.min(...shelf.parts.map(p=>p[1])),hi=Math.max(...shelf.parts.map(p=>p[1]+p[4])),target=y+window,scale=depth/(hi-lo);
+ assert(hi>lo&&depth>0,'BR-03 shelf envelope');
+ shelf.parts=shelf.parts.map(p=>{const q=p.slice();q[1]=target+(p[1]-lo)*scale;q[4]=p[4]*scale;return q;});
+ shelf.preview_bounds=shelf.preview_bounds.map((p,i)=>[p[0],i?target+depth:target,p[2]]);
+ shelf.layout_review.longitudinal_anchor_status='owner_measured_window_wall_to_shelf_relative_to_working_window_plane_entry_residual_open';
+ shelf.layout_review.measured_depth_mm=depth;
+ shelf.geometry_status='owner_measured_depth_working_window_wall_relative_position_legacy_construction';
+ shelf.anchor='Поперёк комнаты, +X; глубина по BR-Q01, положение относительно рабочей торцевой оконной стены; BR-10 конструкция не принята.';
+ const obs=g.corner_observation;
+ if(obs){
+  const wall=r.architecture.find(q=>q.id===obs.reference_ids[1]),trim=r.architecture.find(q=>q.id===obs.reference_ids[0]),pts=wall.triangles.flat(),plane=pts[0][0];
+  assert(pts.every(p=>Math.abs(p[0]-plane)<.001),'BR-Q01b planar wall');
+  const edge=Math.max(...trim.triangles.flat().map(p=>p[0])),west=room.geometry.bounds[0],targetEast=edge+obs.right_outer_casing_to_corner_mm;
+  r.bedroom_corner_observation_audit={id:obs.id,source_refs:obs.reference_ids.slice(),actual_mm:plane-edge,observed_mm:obs.right_outer_casing_to_corner_mm,residual_mm:plane-edge-obs.right_outer_casing_to_corner_mm,conditional_east_x_mm:targetEast,conditional_west_x_mm:targetEast-g.actual_clear_span_x_mm,conditional_east_if_west_fixed_x_mm:west+g.actual_clear_span_x_mm,datum_status:'working_door_absolute_anchor_unverified',field_verified:false};
+ }
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBedroomEntryDepth(db);
@@ -5801,6 +5824,7 @@ function openDatabase(D,db){
  syncFinalElevationSchedules(db);
  applyArchiveExclusions(db);
  syncMeasuredEntryCoatRack(db);
+ syncBedroomShelfChain(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);

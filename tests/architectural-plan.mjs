@@ -1570,6 +1570,15 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
    assert.equal(d.reference_planes_match,null);
   }
  }
+ if(s.geometry_verification.corner_observation){
+  const g=s.geometry_verification;
+  assert.ok(Math.abs((Y-y)-g.longitudinal_chain.segments[1].length_mm)<1e-6);
+  assert.ok(Math.abs(y-b[1]-g.longitudinal_chain.segments[2].length_mm)<1e-6);
+  assert.equal(o.layout_review.measured_depth_mm,g.longitudinal_chain.segments[1].length_mm);
+  const audit=r.bedroom_corner_observation_audit;
+  assert.equal(audit.observed_mm,g.corner_observation.right_outer_casing_to_corner_mm);
+  assert.ok(Math.abs(audit.conditional_east_x_mm-audit.conditional_west_x_mm-g.actual_clear_span_x_mm)<1e-6);
+ }
  console.log('BR-03: transverse shelf, shared live parts and clear provisional layout PASS');
 }
 

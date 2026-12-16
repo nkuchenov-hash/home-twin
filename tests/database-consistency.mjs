@@ -386,6 +386,13 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
   report('bedroom-shelf-depth',b[1]-a[1],seg[1],p.linear_tolerance_mm,'mm');
   report('bedroom-entry-wall-to-shelf',Y-b[1],seg[0],p.linear_tolerance_mm,'mm');
   report('bedroom-shelf-to-window-wall',a[1]-y,seg[2],p.linear_tolerance_mm,'mm');
+  if(g.corner_observation){
+   const o=g.corner_observation,wall=r.architecture.find(q=>q.id===o.reference_ids[1]),trim=r.architecture.find(q=>q.id===o.reference_ids[0]),pts=wall.triangles.flat(),plane=pts[0][0];
+   assert.ok(pts.every(q=>Math.abs(q[0]-plane)<.001)&&Math.abs(plane-X)<.001,'BR-Q01b physical corner and floor boundary');
+   const edge=Math.max(...trim.triangles.flat().map(q=>q[0]));
+   report('bedroom-room-casing-right-to-corner',plane-edge,o.right_outer_casing_to_corner_mm,p.linear_tolerance_mm,'mm');
+  }
+
  }
 }
 
