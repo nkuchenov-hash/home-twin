@@ -3072,6 +3072,16 @@ function deriveRemainingArchiveFloorPlanes(db){
    const q=r.walls.find(w=>w.id===id);if(!q)continue;
    let count=0;q.rings=q.rings.map(ring=>ring.map(p=>{if(Math.abs(p[1]-Y)<.01){count++;return [p[0],Y];}return p;}));
    assert(count>=2,'balcony south section edge '+id);
+   // Resolve the east end of the kitchen/balcony partition from its
+   // existing finished faces; rounded legacy nodes create false slit edges.
+   if(id==='wall-section-18'){
+    const near=face('face-3440219'),far=face('face-3439559'),eastX=Math.max(...south.triangles.flat().map(p=>p[0]));
+    assert(near&&far&&Math.max(...near.triangles.flat().map(p=>p[0]))===eastX&&far.triangles.flat().every(p=>p[0]===eastX),'balcony east partition junction source planes');
+    const nearY=near.triangles[0][0][1],oldX=Math.max(...q.rings.flat().map(p=>p[0])),oldY=Math.min(...q.rings.flat().map(p=>p[1]));
+    assert(near.triangles.flat().every(p=>p[1]===nearY)&&Math.abs(oldX-eastX)<.01&&Math.abs(oldY-nearY)<.01,'balcony partition requires physical reconciliation');
+    q.rings=q.rings.map(ring=>ring.map(p=>[p[0]===oldX?eastX:p[0],p[1]===oldY?nearY:p[1]]));
+    q.source_refs=[...new Set([...(q.source_refs||[]),near.id,far.id])];
+   }
    q.source_refs=[...new Set([...(q.source_refs||[]),south.id])];q.source_status='derived_from_existing_balcony_south_finished_face';q.field_verified=false;
   }
  }
