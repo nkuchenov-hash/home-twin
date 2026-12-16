@@ -19,10 +19,21 @@ const r=db.records;
 }
 const f=r.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor');
 assert.deepEqual(f.runtime_texture_grid.grid_mm.slice(2),[318,318]);assert.equal(f.runtime_texture_grid.joint_mm,3);
+function windowJointOffset(d){
+ const q=d.records.floor_finishes.find(x=>x.id===f.id),floor=d.records.floors.find(x=>x.id===3440128);
+ const Y=Math.max(...floor.rings.flat().map(p=>p[1])),[,oy,,pitch]=q.runtime_texture_grid.grid_mm;
+ return Y-d.records.baseboard_standard.kitchen.actual_projection_mm-(oy+Math.floor((Y-oy)/pitch)*pitch);
+}
+assert.equal(f.actual_origin_xy_mm,null);assert.equal(f.layout_verified,false);assert.equal(f.runtime_texture_grid.field_verified,false);
+assert.equal(f.working_window_wall_joint.status,'photo_projective_estimate_not_owner_measurement');
+assert.ok(Math.abs(windowJointOffset(db)-76)<1e-6,'Photo-estimated window joint anchor must affect the real grid');
 const changed=JSON.parse(read('apartment-db.json')),v={};
 changed.records.floor_finishes.find(q=>q.id===f.id).actual_dimensions_mm=[335,335];
+changed.records.floor_finishes.find(q=>q.id===f.id).working_window_wall_joint.distance_from_baseboard_face_mm=90;
 win.HomeTwinWorking.openDatabase(v,changed);
 assert.deepEqual(changed.records.floor_finishes.find(q=>q.id===f.id).runtime_texture_grid.grid_mm.slice(2),[338,338]);
+assert.ok(Math.abs(windowJointOffset(changed)-90)<1e-6,'Photo anchor and module mutation must independently propagate');
+console.log('K03 provisional photo window-wall joint and module mutation PASS');
 // Texture source must not modify the geometric mesh or the canonical drawing.
 const fallback=JSON.parse(read('apartment-db.json')),v0={};
 const f0=fallback.records.floor_finishes.find(q=>q.id===f.id);delete f0.texture_asset;delete f0.photo_texture;

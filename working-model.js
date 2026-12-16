@@ -762,7 +762,18 @@ function completeKitchenCheckerboard(db){
  if(!floor?.rings?.length||!base?.triangles?.length)return;
  const side=f.actual_dimensions_mm[0],g=f.actual_joint_mm,pitch=side+g;
  assert(f.actual_dimensions_mm[1]===side&&Number.isFinite(side)&&side>20&&Number.isFinite(g)&&g>=0&&g<side/4,'Kitchen checkerboard module');
- const [x0,y0]=bounds(floor.rings.flat()),[ox,oy]=f.actual_origin_xy_mm??[x0,y0],z=base.triangles[0][0][2],h=g/2;
+ const [x0,y0,,Y]=bounds(floor.rings.flat()),z=base.triangles[0][0][2],h=g/2;
+ // K-photo-06: the last transverse grout line is near the window wall.
+ // A photo estimate may refine only the provisional Y phase. A measured
+ // origin always wins, and the unknown X phase and parity remain unverified.
+ let workingOrigin=[x0,y0];
+ if(f.working_origin_policy==='clear_floor_min_x_photo_window_wall_joint_y'&&f.working_window_wall_joint&&!f.actual_origin_xy_mm){
+  const offset=f.working_window_wall_joint.distance_from_baseboard_face_mm,projection=r.baseboard_standard?.kitchen?.actual_projection_mm;
+  assert(Number.isFinite(offset)&&offset>=0&&offset<pitch&&Number.isFinite(projection)&&projection>=0,'Kitchen photo-estimated wall joint anchor');
+  const lastJoint=Y-projection-offset;
+  workingOrigin=[x0,lastJoint-Math.floor((lastJoint-y0)/pitch)*pitch];
+ }
+ const [ox,oy]=f.actual_origin_xy_mm??workingOrigin;
  const ts=triangulateFace(floor.rings.map(ring=>ring.map(p=>[p[0],p[1],z])),[0,0,1]);
  f.runtime_texture_grid={grid_mm:[ox,oy,pitch,pitch],joint_mm:g,field_verified:f.layout_verified===true};
  assert(ts.length>0&&Number.isFinite(z),'Kitchen checkerboard canonical floor');
