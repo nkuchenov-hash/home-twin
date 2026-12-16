@@ -3338,6 +3338,8 @@ function reconcileBathroomFinishedPlanes(db){
   assert(b&&cpts.some(p=>dist(p,a)<.01)&&cpts.some(p=>dist(p,b)<.01),'west bathroom cap contact');
   assert(west.some(p=>dist(p,a)<1e-8)&&main.some(p=>dist(p,a)<.01),'west bathroom contact source components');
   const fixed=main.filter(p=>p[1]<a[1]+.01).map(p=>dist(p,a)<.01?a:p);
+  // Drop the closing vertex before rebuilding the same closed ring on reload.
+  if(fixed.length>1&&dist(fixed[0],fixed.at(-1))<1e-8)fixed.pop();
   assert(fixed.length>=4&&fixed[0]===a&&dist(fixed.at(-1),b)<1e-8,'west bathroom contact ring topology');
   wall.rings[0]=[...fixed,a];
   wall.source_refs=[...new Set([...(wall.source_refs||[]),cap.id,office.id,bath.id])];
@@ -3366,11 +3368,13 @@ function reconcileJunctionCuts(db){
    const A=[x,y],B=[max(bed,0),min(bed,1)],C=[min(returnFace,0),min(returnFace,1)];
    const dist=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
    assert([cap,lower].every(q=>q.some(p=>dist(p,B)<1e-8)&&q.some(p=>dist(p,C)<1e-8))&&[back,base].every(q=>q.some(p=>dist(p,A)<1e-8)),'bedroom bathroom junction source contact');
-   const southRing=south.rings[0],near=southRing.find(p=>dist(p,a)<1e-8),far=southRing.find(p=>dist(p,B)<.01),D=[B[0],C[1]],end=pier.rings[0].find(p=>dist(p,D)<1e-8);
+   const southRing=south.rings[0],near=southRing.find(p=>dist(p,A)<1e-8)||southRing.find(p=>dist(p,a)<1e-8),far=southRing.find(p=>dist(p,B)<.01),D=[B[0],C[1]],end=pier.rings[0].find(p=>dist(p,D)<1e-8);
    assert(near&&far&&end,'bedroom bathroom junction contact endpoints');
    // D is an internal partition of the material, not a measured corner.
    // Both neighboring sections must use the same contact segments.
-   south.rings[0]=southRing.flatMap(p=>p===near?[A,D]:p===far?[B]:[p]);
+   const previous=southRing.findIndex(p=>dist(p,D)<1e-8);
+   if(previous>=0){assert(previous===southRing.indexOf(near)+1&&previous+1===southRing.indexOf(far),'reloaded bedroom bathroom contact order');}
+   else south.rings[0]=southRing.flatMap(p=>p===near?[A,D]:p===far?[B]:[p]);
    const ring=[A,D,b,...chain,[x,Y],A];
    south.junction_contacts={edges:[[A,D],[D,B]],neighbors:[bath.id,pier.id],source_refs:['face-3436171','face-3434746','face-3436224','face-3436906','face-3434882','face-3434586'],field_verified:false};
    bath.rings=[ring];bath.source_status='calculated_from_existing_bathroom_hall_and_bedroom_pier_faces';bath.source_refs=['face-3436594','face-3436921','face-3436946',pier.id,south.id];
