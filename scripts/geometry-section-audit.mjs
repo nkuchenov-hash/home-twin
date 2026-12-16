@@ -1542,14 +1542,15 @@ assert.deepEqual(inspectCorridorCeilingContacts(reopened,reopenedView),report.co
 // elevations with their preserved physical source, not a copied height.
 function verifyCorridorEntryUpperFaces(db,view){
  const r=db.records,a=r.corridor_ceiling_wall_contact_audit,Z=r.corridor_ceiling_datum_audit.working_ceiling_world_z_mm;
- const ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958","face-3436650","face-3438705","face-3438733","face-3436151","bedroom-entry-flush-right-return","bedroom-entry-flush-bath-return"];
+ const ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958","face-3436650","face-3438705","face-3438733","face-3436151","bedroom-entry-flush-right-return","bedroom-entry-flush-bath-return","face-3437265"];
  const vertices=id=>view.working.surfaces.filter(q=>q.entity_id===id).flatMap(q=>q.pts);
  const keys=pts=>[...new Set(pts.map(p=>p.join(',')))].sort();
  assert.deepEqual(a.contacts.map(q=>q.id),ids);
  for(const id of ids){
   const src=r.corridor_ceiling_wall_source[id],v=vertices(id);
   assert.ok(src?.length&&v.length,'Corridor entry upper face missing '+id);
-  const expected=src.flat().map(p=>p[2]>Z-100&&p[2]<=Z?[p[0],p[1],Z]:p);
+  const sourceTop=Math.max(...src.flat().map(p=>p[2]));
+  const expected=src.flat().map(p=>(id==='face-3437265'?p[2]===sourceTop:p[2]>Z-100&&p[2]<=Z)?[p[0],p[1],Z]:p);
   assert.deepEqual(keys(v),keys(expected),'Corridor entry upper face differs from common datum: '+id);
  }
  const specs=[['34',[ids[0],ids[1]],0],['75',[ids[0],ids[1]],0],['36',[ids[3]],0],['37',[ids[2]],1],['74',[ids[4]],1],...['205','206','292','300','294','115','116','229'].map(id=>[id,r.elevations.find(q=>q.id===id).geometry.faces.map(n=>'face-'+n),1])];
@@ -1697,6 +1698,33 @@ report.bedroom_hall_return_elevations=verifyBedroomHallReturnElevations(db,view)
 assert.deepEqual(verifyBedroomHallReturnElevations(reopened,reopenedView),report.bedroom_hall_return_elevations);
 const loweredBedroomHall={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='bedroom-entry-flush-bath-return'?{...q,pts:q.pts.map(p=>Math.abs(p[2]-eastZ)<EPS?[p[0],p[1],p[2]-2]:p)}:q)}};
 assert.throws(()=>verifyBedroomHallReturnElevations(db,loweredBedroomHall),/Bedroom hall upper contact missing/);
+
+// CORE-P61k: the source opening head and its upper strip must not collapse.
+function verifyCorridorFarElevation(db,view){
+ const r=db.records,ids=['face-3437265','face-3438210'],surfaces=view.working.surfaces.filter(q=>ids.includes(q.entity_id));
+ const header=surfaces.filter(q=>q.entity_id===ids[0]),pts=surfaces.flatMap(q=>q.pts),hi=Math.max(...pts.map(p=>p[0])),lo=Math.min(...pts.map(p=>p[0]));
+ const Z=r.corridor_ceiling_datum_audit.working_ceiling_world_z_mm,src=r.corridor_ceiling_wall_source[ids[0]],srcTop=Math.max(...src.flat().map(p=>p[2]));
+ const sourceStrip=src.filter(t=>t.every(p=>p[2]>srcTop-2)),bottom=Math.min(...sourceStrip.flat().map(p=>p[2]));
+ const sx=sourceStrip.flat().map(p=>p[0]),mid=hi-(Math.min(...sx)+Math.max(...sx))/2;
+ const signed=ring=>ring.reduce((n,p,i)=>{const q=ring[(i+1)%ring.length];return n+p[0]*q[1]-p[1]*q[0];},0)/2;
+ const contains=(p,ring)=>ring.reduce((v,a,i)=>{const b=ring[(i+1)%ring.length];return (a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]?!v:v;},false);
+ const activeStrip=header.filter(q=>q.pts.every(p=>p[2]>=bottom-EPS));
+ assert.ok(activeStrip.length===sourceStrip.length&&activeStrip.every(q=>Math.abs(signed(q.pts.map(p=>[p[0],p[2]])))>EPS),'Corridor far upper strip collapsed');
+ assert.ok(Math.abs(Math.min(...activeStrip.flatMap(q=>q.pts.map(p=>p[2])))-bottom)<EPS&&Math.abs(Math.max(...activeStrip.flatMap(q=>q.pts.map(p=>p[2])))-Z)<EPS,'Corridor far aperture head changed');
+ return ['150','202'].map(id=>{
+  const g=r.elevations.find(q=>q.id===id).geometry,rings=g.rings.flat();
+  assert.deepEqual(g.active_source_ids,ids);
+  assert.ok(Math.abs(g.width-(hi-lo))<EPS&&Math.abs(g.height-(Z-Math.min(...pts.map(p=>p[2]))))<EPS,'Corridor far elevation extent');
+  const mesh=surfaces.reduce((n,q)=>n+Math.abs(signed(q.pts.map(p=>[hi-p[0],p[2]]))),0),outline=rings.reduce((n,q)=>n+Math.abs(signed(q)),0);
+  assert.ok(Math.abs(mesh-outline)<1e-5,'Corridor far elevation projected area');
+  assert.ok(!rings.some(q=>contains([mid,bottom-10],q))&&rings.some(q=>contains([mid,(bottom+Z)/2],q)),'Corridor far aperture lost');
+  return {id,width_mm:g.width,height_mm:g.height,opening_head_world_z_mm:bottom,upper_strip_height_mm:Z-bottom,projected_area_mm2:outline};
+ });
+}
+report.corridor_far_elevations=verifyCorridorFarElevation(db,view);
+assert.deepEqual(verifyCorridorFarElevation(reopened,reopenedView),report.corridor_far_elevations);
+const collapsedFar={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3437265'?{...q,pts:q.pts.map(p=>p[2]>eastZ-100?[p[0],p[1],eastZ]:p)}:q)}};
+assert.throws(()=>verifyCorridorFarElevation(db,collapsedFar),/Corridor far upper strip collapsed/);
 
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));

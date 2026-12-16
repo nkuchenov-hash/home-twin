@@ -5655,17 +5655,19 @@ function restoreCorridorCeilingWallFaces(db){
 function reconcileCorridorEntryCeilingWallFaces(db){
  const r=db.records,c=r.corridor_ceiling_datum_audit;
  if(!c)return;
- const Z=c.working_ceiling_world_z_mm,ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958","face-3436650","face-3438705","face-3438733","face-3436151","bedroom-entry-flush-right-return","bedroom-entry-flush-bath-return"],source=r.corridor_ceiling_wall_source={},contacts=[];
+ const Z=c.working_ceiling_world_z_mm,ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958","face-3436650","face-3438705","face-3438733","face-3436151","bedroom-entry-flush-right-return","bedroom-entry-flush-bath-return","face-3437265"],source=r.corridor_ceiling_wall_source={},contacts=[];
  for(const id of ids){
   const q=r.architecture.find(q=>q.id===id);
   assert(q?.triangles.length&&!q.render_suppressed_by,'Corridor entry existing face '+id);
   const oldLevels=[...new Set(q.triangles.flat().map(p=>p[2]).filter(z=>z>Z-100&&z<=Z))].sort((a,b)=>a-b);
   assert(oldLevels.length&&oldLevels.every(z=>z>Z-100&&z<=Z),'Corridor entry upper edge '+id);
   source[id]=q.triangles;
-  const levels=new Set(oldLevels);
+  // The end passage has a distinct aperture head only 1 mm below the
+  // archive wall top. Preserve that existing lower edge; it is not a ceiling edge.
+  const levels=new Set(id==='face-3437265'?[oldLevels.at(-1)]:oldLevels);
   q.triangles=q.triangles.map(t=>t.map(p=>levels.has(p[2])?[p[0],p[1],Z]:p));
   q.corridor_finished_height={source_ref:db.survey.uniform_finished_ceiling.id,archive_top_levels_mm:oldLevels,working_top_world_z_mm:Z,hidden_construction_verified:false};
-  contacts.push({id,archive_top_levels_mm:oldLevels,working_top_world_z_mm:Z,extension_mm:oldLevels.map(z=>Z-z)});
+  contacts.push({id,archive_top_levels_mm:oldLevels,working_top_world_z_mm:Z,extension_mm:[...levels].map(z=>Z-z),extended_source_levels_mm:[...levels]});
  }
  // Existing entry elevations already derive from these same faces.
  // Rebuild their projections after changing the physical vertices.
@@ -5748,6 +5750,25 @@ function reconcileBedroomHallReturnElevations(db){
    assert(g,'Bedroom hall elevation '+id);
    Object.assign(g,{rings,width:hi-lo,height,plane_offset:-sourcePlanes[0][0],active_source_groups:s.groups.map((ids,i)=>({ids,world_plane_range_mm:sourcePlanes[i]})),source_status:'derived_from_active_flush_return_and_archive_low_band_projection',field_verified:false});
   }
+ }
+}
+
+// CORE-P61k: the far corridor wall and its below-floor band are one
+// projected source group. Preserve the existing high passage aperture.
+function reconcileCorridorFarElevation(db){
+ const r=db.records,ids=['face-3437265','face-3438210'];
+ const tris=ids.flatMap(id=>{
+  const q=r.architecture.find(q=>q.id===id);
+  assert(q?.triangles.length&&!q.render_suppressed_by,'Corridor far elevation source '+id);
+  return q.triangles;
+ });
+ const plane=tris[0][0][1];
+ assert(tris.flat().every(p=>Math.abs(p[1]-plane)<1e-7),'Corridor far common plane');
+ const p=projectedWallOutline(tris,0,true);
+ for(const id of ['150','202']){
+  const g=r.elevations.find(q=>q.id===id)?.geometry;
+  assert(g,'Corridor far elevation '+id);
+  Object.assign(g,{rings:[p.rings],width:p.width,height:p.height,plane_offset:plane,source_status:'derived_from_canonical_3d_face_projection',active_source_ids:ids,field_verified:false});
  }
 }
 
@@ -6998,6 +7019,7 @@ function openDatabase(D,db){
  retainOfficeCorridorWallSkins(db.records);
  reconcileOfficeHeaderElevation(db);
  reconcileBedroomHallReturnElevations(db);
+ reconcileCorridorFarElevation(db);
  deriveBalconyPartitionEvidence(db.records);
  completeKitchenCheckerboard(db);
  completeKitchenBaseboard(db);
