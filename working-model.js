@@ -2347,6 +2347,19 @@ function syncCupboardFrontReturns(db){
   if(g.inner===1&&a.side_wall_completion)a.side_wall_completion.inner_x_mm=x;
   audit.push({wall_id:g.wall,cap_id:g.cap,front_y_mm:front,inner_x_mm:x,previous_section_x_mm:sx,intervals,field_verified:false});
  }
+ // One physical cap is already present in the existing hall masonry face.
+ // Keep the derived record for provenance, not as a second active surface.
+ const derived=find('entry-cupboard-left-front-return'),source=find('face-3439833');
+ if(derived&&source&&!source.render_suppressed_by){
+  const key=t=>t.map(p=>p.join(',')).sort().join(';');
+  const A=derived.triangles.map(key),B=source.triangles.map(key);
+  if(derived.kind===source.kind&&derived.color.join(',')===source.color.join(',')&&A.length&&A.every(k=>B.filter(q=>q===k).length===1)){
+   derived.render_suppressed_by=source.id;derived.same_physical_surface_as=source.id;
+   derived.source_refs=[...new Set([...(derived.source_refs||[]),source.id])];
+  }else if(derived.same_physical_surface_as===source.id){
+   delete derived.render_suppressed_by;delete derived.same_physical_surface_as;
+  }
+ }
  r.cupboard_front_return_audit=audit;
 }
 

@@ -769,7 +769,17 @@ function signature() {
  near(Math.min(...side.triangles.flat().map(p=>p[1])),front,'Exterior side starts at facade plane');
  near(Math.min(...sidePlan.rings[0].map(p=>p[1])),front,'Plan side starts at facade plane');
  assert.ok(ret.triangles.flat().every(p=>Math.abs(p[1]-front)<.01),'Cupboard front return is not flush');
- assert.ok(result.working.surfaces.some(s=>s.entity_id===ret.id),'Cupboard front return missing from 3D');
+ // The original masonry face already contains both cap triangles.
+ // Test physical coverage exactly once, not the presence of a duplicate ID.
+ const sameTriangle=(a,b)=>a.map(p=>p.join(',')).sort().join(';')===b.map(p=>p.join(',')).sort().join(';');
+ const retSource=r.architecture.find(q=>q.id==='face-3439833');
+ assert.ok(retSource&&ret.same_physical_surface_as===retSource.id&&ret.render_suppressed_by===retSource.id,'Equivalent cupboard cap lacks canonical identity');
+ assert.ok(ret.triangles.every(t=>retSource.triangles.some(q=>sameTriangle(t,q))),'Cupboard return alias does not match canonical source');
+ for(const t of ret.triangles){
+  const matches=result.working.surfaces.filter(s=>['architecture','wall','reveal'].includes(s.kind)&&sameTriangle(s.pts,t));
+  assert.equal(matches.length,1,'Missing or duplicate physical cupboard cap');
+  assert.equal(matches[0].entity_id,retSource.id);
+ }
  near(cupboard.working_rear_finished_plane_y_mm-cupboard.working_inner_door_plane_y_mm,595,'Owner cupboard internal depth');
  const rightPier=r.walls.find(q=>q.id==='wall-section-13');
  near(Math.min(...rightPier.rings[0].map(p=>p[1])),front,'Right pier and closed facade must be coplanar');
