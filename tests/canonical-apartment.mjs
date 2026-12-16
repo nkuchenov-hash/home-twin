@@ -258,6 +258,15 @@ assert.ok(officeSofa.parts.filter((p,i)=>officeSofa.part_roles[i]==='decorative_
 assert.equal(officeSofa.part_roles.filter(x=>x==='foot').length,4,'Four sofa feet');
 assert.deepEqual(officeSofa.actual_dimensions_mm,[1030,2200,1020],'Office sofa measured dimensions changed');
 assert.equal(officeSofa.upholstery_material.pattern,'none','Office sofa must be plain fabric');
+// Regression: reopening previously restored obsolete arm bevels from the local survey.
+const sofaSource=db.survey.photo_surveys.find(q=>q.room_id===4).objects.find(o=>o.id===1008);
+for(const role of ['left_arm_panel','right_arm_panel','folding_backrest']){
+ const p=officeSofa.parts[officeSofa.part_roles.indexOf(role)],source=sofaSource.parts[sofaSource.part_roles.indexOf(role)];
+ assert.deepEqual(p[7],source[7],'Runtime must retain corrected source shape');
+ assert.ok(!source[7].arm_panel_side&&!source[7].backrest_front_profile&&!source[7].bottom_inset_start&&!source[7].bottom_inset_end,'Obsolete upholstery deformation in canonical survey');
+}
+{const clone=JSON.parse(JSON.stringify(db));engine.openDatabase({},clone);assert.deepEqual(clone.records.photo_objects.find(q=>q.id===1008).parts,officeSofa.parts,'Reopening must not restore obsolete upholstery geometry');}
+
 // Owner correction: rectangular arm panels, real raised side-face piping and no legacy fabric grid.
 for(const role of ['left_arm_panel','right_arm_panel']){
  const p=officeSofa.parts[officeSofa.part_roles.indexOf(role)],m=p[7];
