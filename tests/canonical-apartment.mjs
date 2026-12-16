@@ -1238,7 +1238,7 @@ assert.equal(hallRack.part_roles.filter(x=>x==='horizontal_grain_hook_board').le
 assert.equal(hallRack.part_roles.filter(x=>x==='upper_hook').length,9);
 assert.equal(hallRack.part_roles.filter(x=>x==='lower_hook').length,9);
 assert.ok(hallRack.parts.every((p,i)=>!['upper_hook','lower_hook'].includes(hallRack.part_roles[i])||p[7]?.shape==='tube_path'));
-assert.deepEqual(hallRack.working_dimensions_mm,[1772,374,1813]);
+assert.deepEqual(hallRack.working_dimensions_mm,[1780,374,1813]);
 assert.deepEqual(hallRack.section_layout.owner_seat_overhang_mm,[0,0]);
 assert.deepEqual(hallRack.section_layout.owner_top_shelf_overhang_mm,[0,0]);
 assert.equal(hallRack.section_layout.width_chain_residual_mm,8);
@@ -1246,12 +1246,14 @@ assert.equal(hallRack.section_layout.width_chain_status,'unresolved_owner_measur
 {
  const p=hallRack.parts.filter((p,i)=>['side','divider'].includes(hallRack.part_roles[i])).sort((a,b)=>a[1]-b[1]);
  assert.deepEqual(p.slice(1).map((q,i)=>q[1]-p[i][1]-p[i][4]),[547,567,550]);
- assert.ok(p.every(q=>q[4]===27));
+ assert.equal(hallRack.owner_measurements_mm.divider_thickness,27);
+ assert.ok(p.every(q=>q[4]===29));
+ assert.deepEqual(hallRack.section_layout.working_partition_thickness_mm,[29,29,29,29]);
  for(const role of ['seat','top_shelf']){const q=hallRack.parts[hallRack.part_roles.indexOf(role)];assert.equal(q[1],p[0][1]);assert.equal(q[1]+q[4],p.at(-1)[1]+p.at(-1)[4]);}
  assert.equal(hallRack.parts[hallRack.part_roles.indexOf('top_shelf')][3],275);
- assert.equal(hallRack.preview_bounds[1][1]-hallRack.preview_bounds[0][1],1772);
+ assert.equal(hallRack.preview_bounds[1][1]-hallRack.preview_bounds[0][1],1780);
  assert.equal(hallRack.placement_reference.right_wall_working_y_mm-hallRack.preview_bounds[1][1],15);
- assert.equal(hallRack.actual_dimensions_mm[1]-1772,8);
+ assert.equal(hallRack.actual_dimensions_mm[1]-(547+567+550+4*hallRack.owner_measurements_mm.divider_thickness),8);
 }
 assert.ok(read('office-update-loader.js').includes('col=htRackFinish(col,color.rgb,world,nn,objectId)'),'Hall rack grain not wired to renderer');
 
