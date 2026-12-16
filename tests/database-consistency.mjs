@@ -178,7 +178,21 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
  {
   const o=r.photo_objects.find(q=>q.id===13101),slats=o.parts.filter(q=>q[7]?.shape==='louver_slat');
   assert.equal(slats.length,o.louver_profile.slat_count);
-  assert.ok(slats.length>0&&slats.every(q=>{const p=q[7],a=p.angle_deg*Math.PI/180;return p.angle_deg>0&&p.angle_deg<90&&Math.abs(q[4]-(p.blade_width_mm*Math.sin(a)+p.blade_thickness_mm*Math.cos(a)))<.001&&Math.abs(q[5]-(p.blade_width_mm*Math.cos(a)+p.blade_thickness_mm*Math.sin(a)))<.001;}),'Invalid physical louver profile');
+  // The owner confirmed lower edges towards the corridor (-Y); the
+  // signed angle follows the same rotation as the shared 3D renderer.
+  assert.equal(o.louver_profile.outward_direction_world_y,-1);
+  const physical=q=>{
+   const p=q[7],a=p.angle_deg*Math.PI/180,S=Math.sin(a),C=Math.cos(a);
+   const lowerY=p.blade_width_mm*S/2,upperY=-lowerY;
+   return p.angle_deg===o.louver_profile.angle_deg&&Math.abs(p.angle_deg)>0&&Math.abs(p.angle_deg)<90&&lowerY<upperY
+    &&Math.abs(q[4]-(p.blade_width_mm*Math.abs(S)+p.blade_thickness_mm*Math.abs(C)))<.001
+    &&Math.abs(q[5]-(p.blade_width_mm*Math.abs(C)+p.blade_thickness_mm*Math.abs(S)))<.001;
+  };
+  assert.ok(slats.length>0&&slats.every(physical),'Invalid physical louver profile');
+  const reversed=slats[0].slice();reversed[7]={...reversed[7],angle_deg:-reversed[7].angle_deg};
+  assert.ok(!physical(reversed),'Reversed louver must fail even with identical bounds');
+  const wrong=slats[0].slice();wrong[4]+=.1;
+  assert.ok(!physical(wrong),'Incorrect louver envelope must fail');
   assert.ok(!o.parts.some(q=>q[6]==='#bdb6a9'&&q[4]===10),'Fake shadow bars remain in built-in cupboard');
  }
 

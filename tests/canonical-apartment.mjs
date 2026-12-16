@@ -318,7 +318,7 @@ assert.ok(read('office-update-loader.js').includes('window.HomeTwinWorking.smoot
 
 // Owner-directed removal d591f64a: reject resurrected items, while checking
 // each retained object by identity, not a stale aggregate count.
-const removedOfficeIds=[1011,1013,1014,14022],retainedOfficeIds=[1008,1009,1010,1012,14024,14015,14016,14017,14018,14019,14020,14021,14023];
+const removedOfficeIds=[1011,1013,1014,14021,14022],retainedOfficeIds=[1008,1009,1010,1012,14024,14015,14016,14017,14018,14019,14020,14023];
 for(const id of removedOfficeIds)assert.ok(!photoOffice.some(o=>o.id===id),'Owner-rejected office item restored: '+id);
 const officeArchiveRule=db.meta.archive_triangle_exclusions.find(q=>q.asset_id===22);
 assert.ok(officeArchiveRule&&!geometry.skipObjects.has(22),'Mixed archive group must retain non-office geometry');
