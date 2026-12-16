@@ -570,7 +570,13 @@ function verifyDoorApertureEvidence(db,view){
    assert.equal(q.differences_mm.working_cut_minus_archive_span,null);
    assert.equal(q.differences_mm.working_clear_minus_archive_span,null);
   }
-  assert.deepEqual(q.clear_passage.span_mm,range(f.points));
+  if(q.entity_id==='bathroom-door-63'&&db.survey.p0_junction_owner_measurements){
+   assert.equal(q.clear_passage.span_mm,null);
+   assert.equal(q.clear_passage.width_mm,null);
+   assert.equal(q.differences_mm.working_clear_minus_archive_span,null);
+   assert.deepEqual(q.frame_body_span.span_mm,range(f.points));
+   assert.equal(f.width_measurement_role,'maximum_inner_frame_body_span_not_minimum_clear_passage');
+  }else assert.deepEqual(q.clear_passage.span_mm,range(f.points));
   const jambs=q.installed_frame.source_ids.map(id=>r.architecture.find(x=>x.id===id));
   assert.deepEqual(q.installed_frame.envelope_span_mm,range(jambs.flatMap(x=>x.triangles.flat())));
   assert.deepEqual(q.installed_frame.envelope_span_mm,range(f.jambs.flat()));
@@ -974,9 +980,32 @@ function verifyOwnerJunctionMeasurements(db,view){
  assert.equal(e.concealed_structural_aperture.field_verified,false);
  const ofloor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===4).geometry.floor_id),hall=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3).geometry.floor_id);
  const rc=office.casings.find(q=>q.entity_id==='office-entry-shared-frame-trim-hall-right-edges'),cl=office.casings.find(q=>q.entity_id==='office-entry-shared-frame-trim-room-left-edges'),cr=office.casings.find(q=>q.entity_id==='office-entry-shared-frame-trim-room-right-edges');
+ // Derive the corners of the connected floor-boundary run on each
+ // frame face. No hardcoded world-coordinate windows or global room extrema.
  const x=(p,s)=>Math[s](...p.map(q=>q[0]));
- const left=hall.rings[0].filter(q=>q[1]>8695&&q[1]<8697&&q[0]<2500),right=hall.rings[0].filter(q=>q[1]>8695&&q[1]<8697&&q[0]>3100);
- const actual={A:x(ofloor.rings[0],'max')-x(rc.points,'max'),B:x(cl.points,'min')-x(left,'min'),C:x(right,'max')-x(cr.points,'max')};
+ const faceRun=(floor,face,center)=>{
+  const spans=ringEdges([floor]).filter(({a,b})=>Math.abs(a[1]-face)<=MATCH_MM&&Math.abs(b[1]-face)<=MATCH_MM&&Math.abs(a[0]-b[0])>EPS).map(({a,b})=>[Math.min(a[0],b[0]),Math.max(a[0],b[0])]).sort((a,b)=>a[0]-b[0]);
+  const merged=[];
+  for(const s of spans){const p=merged.at(-1);if(p&&s[0]<=p[1]+EPS)p[1]=Math.max(p[1],s[1]);else merged.push(s.slice());}
+  const run=merged.filter(s=>s[0]<=center&&s[1]>=center);
+  assert.equal(run.length,1,'Door face must resolve to one connected room boundary: '+floor.id);
+  return run[0];
+ };
+ const center=(x(office.points,'min')+x(office.points,'max'))/2,ys=office.jambs.flat().map(p=>p[1]);
+ const roomRun=faceRun(ofloor,Math.max(...ys),center),hallRun=faceRun(hall,Math.min(...ys),center);
+ const actual={A:roomRun[1]-x(rc.points,'max'),B:x(cl.points,'min')-hallRun[0],C:hallRun[1]-x(cr.points,'max')};
+ const jambs=e.installed_frame.source_ids.map(id=>r.architecture.find(q=>q.id===id).triangles.flat()).sort((a,b)=>Math.min(...a.map(p=>p[1]))-Math.min(...b.map(p=>p[1])));
+ const inner=[Math.max(...jambs[0].map(p=>p[1])),Math.min(...jambs[1].map(p=>p[1]))];
+ assert.deepEqual(e.frame_body_span.span_mm,inner);
+ assert.ok(near(inner[1]-inner[0],o.bathroom.maximum_inner_frame_body_span_mm));
+ assert.ok(near(e.frame_body_span.residual_mm,0));
+ assert.equal(e.clear_passage.width_mm,null);
+ assert.equal(e.clear_passage.central_stop_present,true);
+ const shift=(floor)=>({...floor,rings:floor.rings.map(ring=>ring.map(p=>[p[0]+400,p[1]-700]))});
+ for(const [floor,y,run] of [[ofloor,Math.max(...ys),roomRun],[hall,Math.min(...ys),hallRun]]){
+  const moved=faceRun(shift(floor),y-700,center+400);
+  assert.ok(moved.every((v,i)=>near(v,run[i]+400)));
+ }
  return {bathroom:{maximum_body_span_mm:width,frame_depth_mm:depth,left_casing_width_mm:bathTrim,minimum_clear_passage_mm:null},office:{left_corridor_casing_width_mm:officeTrim,working_corner_clearance_mm:actual,observed_corner_clearance_mm:{A:o.office.room_side_left_corner_to_outer_casing_mm,B:o.office.corridor_side_left_corner_to_outer_casing_mm,C:o.office.corridor_side_right_corner_to_outer_casing_mm},residual_mm:{A:actual.A-o.office.room_side_left_corner_to_outer_casing_mm,B:actual.B-o.office.corridor_side_left_corner_to_outer_casing_mm,C:actual.C-o.office.corridor_side_right_corner_to_outer_casing_mm}},field_verified:false};
 }
 report.owner_junction_measurements=verifyOwnerJunctionMeasurements(db,view);

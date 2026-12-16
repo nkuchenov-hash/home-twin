@@ -5311,7 +5311,18 @@ function openDatabase(D,db){
  const ownerJunction=db.survey.p0_junction_owner_measurements;
  if(ownerJunction){
   const row=db.records.door_aperture_evidence.find(q=>q.entity_id==='bathroom-door-63');
-  if(row){row.frame_body_span={observed_mm:ownerJunction.bathroom.maximum_inner_frame_body_span_mm,calculated_mm:row.clear_passage.width_mm,source_status:'owner_measured_maximum_body_span_working_anchor',observation_id:ownerJunction.id};row.clear_passage={...row.clear_passage,source_status:'working_frame_body_span_not_minimum_clear_passage',actual_minimum_width_mm:null};}
+  if(row){
+   const obs=ownerJunction.bathroom,symbol=db.records.plan_features.find(q=>q.entity_id===row.entity_id&&q.kind==='door_opening_symbol');
+   const jambs=row.installed_frame.source_ids.map(id=>db.records.architecture.find(q=>q.id===id));
+   const ranges=jambs.map(q=>ext(q.triangles.flat(),row.axis)).sort((a,b)=>a[0]-b[0]);
+   const span=[ranges[0][1],ranges[1][0]],width=span[1]-span[0];
+   assert(width>0,'Bathroom frame body span must be positive');
+   row.frame_body_span={span_mm:span,observed_mm:obs.maximum_inner_frame_body_span_mm,calculated_mm:width,residual_mm:width-obs.maximum_inner_frame_body_span_mm,source_status:'owner_measured_maximum_body_span_working_anchor',observation_id:ownerJunction.id,source_ids:row.installed_frame.source_ids.slice()};
+   row.clear_passage={span_mm:null,width_mm:null,actual_minimum_width_mm:obs.minimum_clear_passage_mm??null,source_status:obs.minimum_clear_passage_mm==null?'unknown_stop_profile_not_measured':'owner_measured_minimum_passage_geometry_unresolved',central_stop_present:obs.central_stop_present,field_verified:false};
+   row.differences_mm.working_clear_minus_archive_span=null;
+   row.differences_mm.working_frame_body_minus_archive_span=width-row.archive_finished_evidence.width_mm;
+   symbol.width_measurement_role='maximum_inner_frame_body_span_not_minimum_clear_passage';
+  }
  }
  fitDoorCasingsAndLeafSections(db.records,db.survey.p0_junction_owner_measurements);
  auditLivingDoorSwing(db.records);
