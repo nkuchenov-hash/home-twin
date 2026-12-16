@@ -1547,6 +1547,41 @@ function wardrobeContactRemainder(x,y,Y,z,Z,c,reverse=false){
  });
 }
 // Owner-confirmed L topology; archive candidates do not prove material height or thickness.
+// Zone 5: extend the owner-confirmed L-wall outside skin to the common
+// finished ceiling. Preserve the cupboard lining and concealed material seam.
+function completeLargeCupboardOuterHeight(db){
+ const r=db.records,s=db.survey.large_cupboard_foam_block_topology;
+ r.architecture=r.architecture.filter(q=>q.id!=='entry-cupboard-left-front-upper-return');
+ for(const w of r.walls.filter(q=>['wall-section-3','wall-section-14'].includes(q.id)))delete w.confirmed_finished_vertical_range_mm;
+ if(s?.full_height_wall_confirmed!==true||s.vertical_continuity_behind_separator!==true){delete r.large_cupboard_outer_height_audit;return;}
+ const face=id=>r.architecture.find(q=>q.id===id),wall=id=>r.walls.find(q=>q.id===id);
+ const block=wall('wall-section-14'),ret=wall('wall-section-3'),outer=face('face-3439785'),front=face('entry-cupboard-left-front-return'),ward=face('ceiling-room-9'),hall=face('ceiling-room-3'),ply=face('wardrobe-cupboard-adjacent-plywood');
+ assert(block&&ret&&outer&&front&&ward&&hall&&ply,'C05 outer height sources');
+ const [bx,by,bX,bY]=bounds(block.rings[0]),[rx,ry,rX,rY]=bounds(ret.rings[0]);
+ const [z,Z]=ext(ply.triangles.flat(),2),[wz,wZ]=ext(ward.triangles.flat(),2),[hz,hZ]=ext(hall.triangles.flat(),2),same=(a,b)=>Math.abs(a-b)<1e-6;
+ assert(same(wz,wZ)&&same(hz,hZ)&&same(Z,wZ)&&same(Z,hZ)&&same(bx,rx)&&Math.abs(by-rY)<.001,'C05 common ceiling and L source planes');
+ const sourceTop=Math.max(...face('entry-cupboard-lining-left').triangles.flat().map(p=>p[2]));
+ assert(sourceTop<Z&&sourceTop>z,'C05 cupboard finish below common ceiling');
+ const quad=(a,b,c,d)=>[[a,b,c],[a,c,d]];
+ const rebuild=(q,axis,plane,lo,hi)=>{
+  const pts=q.triangles.flat(),other=1-axis,[low,high]=ext(pts,other),[bottom,top]=ext(pts,2);
+  assert(pts.every(p=>same(p[axis],plane))&&same(low,lo)&&same(high,hi)&&(same(top,sourceTop)||same(top,Z)),'C05 outer skin source '+q.id);
+  const a=axis===0?[plane,lo,bottom]:[lo,plane,bottom],b=axis===0?[plane,hi,bottom]:[hi,plane,bottom];
+  q.triangles=quad(a,b,[b[0],b[1],Z],[a[0],a[1],Z]);
+  q.source_status='derived_owner_confirmed_full_height_existing_cupboard_outer_plane';
+  return {id:q.id,axis,plane_mm:plane,span_mm:[lo,hi],z_mm:[bottom,Z],added_area_mm2:(hi-lo)*(Z-sourceTop)};
+ };
+ const faces=[rebuild(outer,0,bx,ry,bY)];
+ // The lower front return is already owned by an archive face. Do not
+ // unsuppress it; add only its missing upper continuation from the same plane.
+ const owner=face(front.render_suppressed_by);
+ assert(owner&&owner.triangles.some(t=>t.every(p=>same(p[1],ry)&&p[0]>=bx-1e-6&&p[0]<=rX+1e-6)&&t.some(p=>same(p[2],sourceTop))),'C05 front owner source');
+ const id='entry-cupboard-left-front-upper-return';
+ r.architecture.push({id,kind:'wall',feature_id:'entry-cupboard-right',source_status:'derived_owner_confirmed_full_height_existing_cupboard_outer_plane',source_refs:[owner.id,ret.id,hall.id,s.id],field_verified:false,color:owner.color,triangles:quad([bx,ry,sourceTop],[rX,ry,sourceTop],[rX,ry,Z],[bx,ry,Z])});
+ faces.push({id,axis:1,plane_mm:ry,span_mm:[bx,rX],z_mm:[sourceTop,Z],added_area_mm2:(rX-bx)*(Z-sourceTop)});
+ for(const w of [block,ret])w.confirmed_finished_vertical_range_mm=[z,Z];
+ r.large_cupboard_outer_height_audit={observation_id:s.id,source_refs:[block.id,ret.id,ward.id,hall.id,ply.id],floor_z_mm:z,ceiling_z_mm:Z,archive_top_z_mm:sourceTop,extension_mm:Z-sourceTop,faces,hidden_material_boundary_verified:false,concealed_upper_contact_verified:false,field_verified:false};
+}
 function auditLargeCupboardFoamBlockTopology(db){
  const s=db.survey.large_cupboard_foam_block_topology,r=db.records;if(!s)return;
  const [back,ret]=s.candidate_wall_ids.map(id=>r.walls.find(q=>q.id===id));
@@ -6758,6 +6793,7 @@ function openDatabase(D,db){
  completeKitchenCheckerboard(db);
  completeKitchenBaseboard(db);
  // Elevation schedules consume the final room geometry, not intermediate areas.
+ completeLargeCupboardOuterHeight(db);
  auditLargeCupboardFoamBlockTopology(db);
  syncFinalElevationSchedules(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
