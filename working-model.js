@@ -1516,7 +1516,13 @@ function reconcileWardrobeNearPierContact(db){
 function rightWallSurfaces(db){
  const r=db.records,records=[...r.walls,...r.uncertain_walls].filter(w=>w.id?.startsWith('wall-living-right-')),out=[];
  for(const w of records){const range=w.vertical_range_mm??db.meta.working.wall_sections?.find(x=>x.id===w.id)?.vertical_range_mm;if(!range)continue;const [z0,z1]=range,p=w.rings[0].slice(0,-1),col=[35,65,52,255],add=pts=>out.push({pts,color:col,kind:'wall',status:w.source_status||'calculated_unverified',entity_id:w.id});
-  for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],c=r.wardrobe_right_contact_audit;if(w.id==='wall-living-right-near'&&c&&Math.abs(a[0]-c.x_mm)<.00001&&Math.abs(b[0]-c.x_mm)<.00001){let rects=wardrobeContactRemainder(c.x_mm,Math.min(a[1],b[1]),Math.max(a[1],b[1]),z0,z1,c,a[1]>b[1]);for(const contact of c.block_contacts||[])rects=rects.flatMap(q=>wardrobeContactRemainder(c.x_mm,ext(q,1)[0],ext(q,1)[1],ext(q,2)[0],ext(q,2)[1],contact,a[1]>b[1]));for(const quad of rects)add(quad);}else if(w.id==='wall-living-right-far'&&Math.abs(a[0]-b[0])<1e-8){
+  const north=w.id==='wall-living-right-far'?r.living_corner_junction_audit?.north?.north_contact:null;
+  if(north){
+   assert(Math.abs(z1-north.contact_z_mm[1])<1e-8&&north.contact_z_mm[0]>z0,'north internal contact height');
+   const a=north.original_far_ring[2],b=north.original_far_ring[3],z=north.contact_z_mm[0];
+   add([[...a,z0],[...b,z0],[...b,z],[...a,z]]);
+  }
+  for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],c=r.wardrobe_right_contact_audit;if(north&&north.contact_chain_xy.some((q,i,arr)=>i>0&&q[0]===a[0]&&q[1]===a[1]&&arr[i-1][0]===b[0]&&arr[i-1][1]===b[1]))continue;if(w.id==='wall-living-right-near'&&c&&Math.abs(a[0]-c.x_mm)<.00001&&Math.abs(b[0]-c.x_mm)<.00001){let rects=wardrobeContactRemainder(c.x_mm,Math.min(a[1],b[1]),Math.max(a[1],b[1]),z0,z1,c,a[1]>b[1]);for(const contact of c.block_contacts||[])rects=rects.flatMap(q=>wardrobeContactRemainder(c.x_mm,ext(q,1)[0],ext(q,1)[1],ext(q,2)[0],ext(q,2)[1],contact,a[1]>b[1]));for(const quad of rects)add(quad);}else if(w.id==='wall-living-right-far'&&Math.abs(a[0]-b[0])<1e-8){
    // The existing balcony-facing skin owns its exact rectangle. The
    // derived prism must emit only the remainder of this same boundary.
    const source=r.architecture.find(q=>q.id==='face-3434656');
@@ -1529,7 +1535,7 @@ function rightWallSurfaces(db){
     for(const quad of wardrobeContactRemainder(a[0],Math.min(a[1],b[1]),Math.max(a[1],b[1]),z0,z1,{y_mm:yr,z_mm:zr},a[1]>b[1]))add(quad);
    }else add([[...a,z0],[...b,z0],[...b,z1],[...a,z1]]);
   }else add([[...a,z0],[...b,z0],[...b,z1],[...a,z1]]);}
-  for(const z of [z0,z1])for(const pts of triangulateFace([p.map(q=>[...q,z])],[0,0,1]))add(pts);
+  for(const z of [z0,z1])for(const pts of triangulateFace([(north&&z===z0?north.original_far_ring.slice(0,-1):p).map(q=>[...q,z])],[0,0,1]))add(pts);
  }
  return out;
 }
@@ -2386,14 +2392,37 @@ function reconcileLivingCornerJunctions(db){
  const far=r.uncertain_walls.find(q=>q.id==='wall-living-right-far'),farEnd=bounds(far.rings[0])[3];
  const pEnd=bounds(pier.rings[0])[3],pX=bounds(pier.rings[0])[2];
  assert(Math.abs(x0-pX)<.001&&Math.abs(x1-bal[0])<.001&&endY>farEnd&&pEnd>endY,'living-balcony facade junction');
- ret.rings=[[[x0,y0],[x1,farEnd],[x1,endY],[x0,endY],[x0,y0]]];
+ // Use the physical edge of the existing return cap as the shared
+ // partition between the three touching sections; preserve their union.
+ const [west,south,east]=bounds(far.rings[0]);
+ const oldFar=[[west,south],[x1,south],[x1,farEnd],[west,y0],[west,south]];
+ const cap=face('face-3439434'),cp=cap.triangles.flat(),capZ=cp[0][2],floorZ=pier.vertical_range_mm[0];
+ assert(cp.every(p=>Math.abs(p[2]-capZ)<1e-8)&&west<x0&&Math.abs(east-x1)<1e-8,'north return cap geometry');
+ const capChain=[...new Set(cp.map(p=>p[0]))].sort((a,b)=>a-b).map(x=>[x,Math.min(...cp.filter(p=>p[0]===x).map(p=>p[1]))]);
+ assert(capChain[0][0]===x0&&Math.abs(capChain[0][1]-y0)<1e-8&&capChain.at(-1)[0]===x1&&Math.abs(capChain.at(-1)[1]-farEnd)<1e-8,'north return cap edge mismatch');
+ const contactChain=[[west,y0],...capChain];
+ ret.rings=[[...capChain,[x1,endY],[x0,endY],capChain[0]]];
+ far.rings=[[[west,south],[x1,south],...contactChain.slice().reverse(),[west,south]]];
+ const farMeta=db.meta.working.wall_sections.find(q=>q.id===far.id);
+ if(farMeta)farMeta.section=far.rings[0].map(p=>p.slice());
+ // The final strip of the old planar facade skin is a buried contact,
+ // not an exposed wall finish. Retain the source outline and its upper
+ // sloping band, and the full skin below the known common floor.
+ const skin=face('face-3437159'),flat=skin.triangles.filter(t=>t.every(p=>Math.abs(p[1]-y0)<1e-8)),sp=flat.flat();
+ const [sx,SX]=ext(sp,0),[sz,SZ]=ext(sp,2);
+ assert(sx<west&&Math.abs(SX-x0)<1e-8&&sz<floorZ&&SZ>=capZ&&!skin.triangle_colors,'north facade contact skin');
+ const flatArea=flat.reduce((a,[u,v,w])=>a+Math.abs((v[0]-u[0])*(w[2]-u[2])-(v[2]-u[2])*(w[0]-u[0]))/2,0),fullArea=(SX-sx)*(SZ-sz),contactArea=(x0-west)*(capZ-floorZ);
+ assert(Math.min(Math.abs(flatArea-fullArea),Math.abs(flatArea-fullArea+contactArea))<1e-5,'north facade contact source is not rectangular');
+ const quads=wardrobeContactRemainder(y0,sx,SX,sz,SZ,{y_mm:[west,x0],z_mm:[floorZ,capZ]},false).map(q=>q.map(p=>[p[1],p[0],p[2]]));
+ skin.triangles=[...quads.flatMap(([a,b,c,d])=>[[a,b,c],[a,c,d]]),...skin.triangles.filter(t=>!flat.includes(t))];
+ const northContact={original_far_ring:oldFar,contact_chain_xy:contactChain,contact_z_mm:[floorZ,capZ],cap_source_id:cap.id,skin_source_id:skin.id,skin_contact_area_mm2:contactArea};
  ret.source_refs=['face-3439408','face-3437175','face-3434656',pier.id,far.id];ret.source_status='calculated_from_exact_existing_balcony_return_faces';
  const id='living-north-facade-exposed-end',p=face('shared-exterior-3437783-outer'),z0=pier.vertical_range_mm[0],z1=pier.vertical_range_mm[1];
  r.architecture=r.architecture.filter(q=>q.id!==id);
  const A=[x0,endY,z0],B0=[x0,pEnd,z0],C=[x0,pEnd,z1],D=[x0,endY,z1];
  r.architecture.push({id,kind:'wall',triangles:[[A,B0,C],[A,C,D]],color:p.color,source_refs:ret.source_refs,source_status:ret.source_status,field_verified:false});
  for(const i of ['face-3437175','face-3439419'])face(i).render_suppressed_by=id;
- r.living_corner_junction_audit={left_cupboard:{x_mm:[x,X],y_mm:[y,Y],restored_section_mm2:(X-x)*(Y-y),source_refs:a.source_refs},north:{shared_x_mm:x0,balcony_return_end_y_mm:endY,facade_end_y_mm:pEnd,source_refs:ret.source_refs},field_verified:false};
+ r.living_corner_junction_audit={left_cupboard:{x_mm:[x,X],y_mm:[y,Y],restored_section_mm2:(X-x)*(Y-y),source_refs:a.source_refs},north:{shared_x_mm:x0,balcony_return_end_y_mm:endY,facade_end_y_mm:pEnd,source_refs:ret.source_refs,north_contact:northContact},field_verified:false};
 }
 // Two touching provisional wardrobe wall volumes have one exposed boundary.
 // Derive the L-shaped shell from the same section rectangles as the plan.

@@ -6,6 +6,62 @@ const db=JSON.parse(read('apartment-db.json')),view={};win.HomeTwinWorking.openD
 const p=view.working.architectural_plan,r=db.records;
 
 {
+ // Zone 1: the facade, balcony return and far right wall are a single
+ // geometric union. Independently sample plan sections and actual mesh.
+ const check=(r,w)=>{
+  const n=r.living_corner_junction_audit.north,a=n.north_contact;
+  const ids=['wall-living-right-far','wall-section-17','shared-exterior-3437783-pier-1'];
+  const sections=ids.map(id=>w.architectural_plan.wall_sections.find(q=>q.id===id).rings[0]);
+  const [[west,y0],[x0],...tail]=a.contact_chain_xy,east=tail.at(-1)[0],south=a.original_far_ring[0][1];
+  const [z0,z1]=a.contact_z_mm,area=p=>Math.abs(p.slice(1).reduce((v,q,i)=>v+(p[i][0]-p[0][0])*(q[1]-p[0][1])-(p[i][1]-p[0][1])*(q[0]-p[0][0]),0))/2;
+  const oldRet=[[x0,y0],tail.at(-1),[east,n.balcony_return_end_y_mm],[x0,n.balcony_return_end_y_mm],[x0,y0]];
+  const near=(a,b,msg)=>assert.ok(Math.abs(a-b)<1e-6,msg+' '+a+' / '+b);
+  near(area(a.original_far_ring)+area(oldRet)-area(sections[0])-area(sections[1]),(x0-west)*(tail.at(-1)[1]-y0)/2,'Zone 1 double-owned plan area');
+  const slice=(p,x)=>{
+   const ys=[];for(let i=1;i<p.length;i++){const A=p[i-1],B=p[i];if((A[0]<x)!==(B[0]<x))ys.push(A[1]+(B[1]-A[1])*(x-A[0])/(B[0]-A[0]));}
+   return ys.sort((a,b)=>a-b);
+  };
+  const cross=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+  const contains=(t,p,axes)=>{
+   const [u,v,w]=t.pts.map(q=>axes.map(i=>q[i])),k=[cross(u,v,p),cross(v,w,p),cross(w,u,p)];
+   return k.every(x=>x>1e-8)||k.every(x=>x< -1e-8);
+  };
+  const far=w.surfaces.filter(q=>q.entity_id===ids[0]),cap=w.surfaces.filter(q=>q.entity_id===a.cap_source_id),skin=w.surfaces.filter(q=>q.entity_id===a.skin_source_id&&q.pts.every(p=>Math.abs(p[1]-y0)<1e-8));
+  const top=[...far,...cap].filter(q=>q.pts.every(p=>Math.abs(p[2]-z1)<1e-8));
+  for(let i=0;i<53;i++){
+   const x=west+(east-west)*(i+.37)/53,sp=sections.map(p=>slice(p,x)).filter(p=>p.length).sort((a,b)=>a[0]-b[0]);
+   assert.equal(sp.length,2,'Zone 1 expected two touching sections');
+   near(sp[0][0],south,'Zone 1 union start');near(sp[0][1],sp[1][0],'Zone 1 plan overlap or gap');
+   near(sp[1][1],x<x0?n.facade_end_y_mm:n.balcony_return_end_y_mm,'Zone 1 exterior boundary');
+   const end=x<x0?y0:n.balcony_return_end_y_mm;
+   for(let j=0;j<37;j++){const y=south+(end-south)*(j+.613)/37;assert.equal(top.filter(q=>contains(q,[x,y],[0,1])).length,1,'Zone 1 top cap duplicate or gap');}
+  }
+  for(let i=0;i<9;i++)for(let j=0;j<13;j++){
+   const x=west+(x0-west)*(i+.37)/9,z=z0+(z1-z0)*(j+.613)/13;
+   assert.equal(skin.filter(q=>contains(q,[x,z],[0,2])).length,0,'Zone 1 buried facade skin');
+   assert.equal(skin.filter(q=>contains(q,[west-1-(i+.37),z],[0,2])).length,1,'Zone 1 visible facade skin missing');
+  }
+  for(let i=1;i<a.contact_chain_xy.length;i++){
+   const A=a.contact_chain_xy[i-1],B=a.contact_chain_xy[i];
+   assert.ok(!far.some(q=>q.pts.every(p=>Math.abs(cross(A,B,p))<1e-6)&&Math.max(...q.pts.map(p=>p[2]))>z0+1e-8&&Math.min(...q.pts.map(p=>p[2]))<z1-1e-8),'Zone 1 internal far wall cap');
+  }
+  const low=Math.min(...far.flatMap(q=>q.pts.map(p=>p[2]))),bottom=far.filter(q=>q.pts.every(p=>Math.abs(p[2]-low)<1e-8));
+  near(bottom.reduce((v,q)=>v+Math.abs(cross(q.pts[0],q.pts[1],q.pts[2]))/2,0),area(a.original_far_ring),'Zone 1 original below-floor bottom');
+  return {sections,a,mesh:[...far,...cap,...skin]};
+ };
+ const baseline=check(r,view.working),s=view.working.surfaces,a=baseline.a,cap=s.filter(q=>q.entity_id===a.cap_source_id);
+ assert.throws(()=>check(r,{...view.working,surfaces:[...s,...cap]}),/Zone 1 top cap duplicate or gap/);
+ assert.throws(()=>check(r,{...view.working,surfaces:s.filter(q=>q.entity_id!==a.cap_source_id)}),/Zone 1 top cap duplicate or gap/);
+ const bad={...view.working,architectural_plan:{...view.working.architectural_plan,wall_sections:view.working.architectural_plan.wall_sections.map(q=>q.id==='wall-living-right-far'?{...q,rings:[a.original_far_ring]}:q)}};
+ assert.throws(()=>check(r,bad),/Zone 1 double-owned plan area|Zone 1 plan overlap or gap/);
+ const fixture=JSON.parse(read('apartment-db.json')),changed={};fixture.survey.living_main_zone_depth.value_mm+=20;
+ win.HomeTwinWorking.openDatabase(changed,fixture);assert.deepEqual(check(fixture.records,changed.working),baseline,'Zone 1 partition depends on unrelated wardrobe datum');
+ win.HomeTwinWorking.openDatabase(changed,fixture);assert.deepEqual(check(fixture.records,changed.working),baseline,'Zone 1 partition changes on reopen');
+ console.log('Zone 1: 53 plan sections, 1961 cap probes, 234 facade probes; original bottom, negative fixtures, independent mutation and reopen passed');
+}
+
+
+{
  // Zone 5: exact archive edge strip already covered by a larger pair.
  const check=(r,w)=>{
   const audits=r.wardrobe_cupboard_edge_duplicate_audit;
