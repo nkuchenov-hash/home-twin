@@ -605,6 +605,7 @@ function completeCommonBaseboards(db){
   if(triangles.length)r.architecture.push({id:'common-baseboard-'+id,room_id:id,kind:'finish',material_id:p.id,source_status:'owner_scope_photo_profile_working_wall_contour',source_refs:p.source_refs,field_verified:false,render_only:true,color:p.color,triangles,runs,working_height_mm:h});
  }
  for(const item of r.architecture.filter(a=>['common-baseboard-5','common-baseboard-9'].includes(a.id)))joinCommonBaseboardCorners(item,z);
+ joinCorridorBaseboardCorners(r.architecture.filter(a=>['entrance-photo-baseboards','common-baseboard-3'].includes(a.id)),z);
  p.geometry_audit={room_ids:r.architecture.filter(a=>a.id.startsWith('common-baseboard-')).map(a=>a.room_id),excluded_room_ids:p.absent_room_ids,kitchen_status:p.kitchen?.present===false?'owner_excluded':'separate_photo_missing',coverage_status:'working_floor_contour_openings_clipped_not_field_verified'};
 }
 
@@ -642,6 +643,38 @@ function joinCommonBaseboardCorners(item,z){
  const input=item.runs.reduce((n,q)=>n+Math.hypot(q.b[0]-q.a[0],q.b[1]-q.a[1])*q.projection_mm,0),union=top.reduce((n,t)=>n+area(t),0);
  item.triangles=triangles;
  item.corner_union_audit={input_strip_area_mm2:input,union_area_mm2:union,removed_overlap_mm2:input-union,boundary,source:'same_physical_run_footprints',field_verified:false};
+}
+
+
+// Corridor skirting groups have independent source runs and measured
+// heights. Derive their exposed tops and height-layered union boundary
+// without changing either source or extending a strip into a doorway.
+function joinCorridorBaseboardCorners(items,z){
+ if(!items.length)return;
+ const footprint=({a,b,normal:n,projection_mm:t})=>[a,b,[b[0]+n[0]*t,b[1]+n[1]*t],[a[0]+n[0]*t,a[1]+n[1]*t]];
+ const groups=items.map((item,index)=>({item,index,h:item.working_height_mm,rings:item.runs.map(footprint)})).sort((a,b)=>b.h-a.h||a.index-b.index);
+ const cross=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+ const covered=[];
+ for(const g of groups){
+  const own=triangulateWallComponentUnion(g.rings),top=triangulateWallComponentUnion(g.rings,covered);
+  g.item.triangles=top.map(t=>t.map(p=>[...p,z+g.h]));
+  g.item.corner_union_audit={input_strip_area_mm2:g.item.runs.reduce((n,q)=>n+Math.hypot(q.b[0]-q.a[0],q.b[1]-q.a[1])*q.projection_mm,0),own_union_area_mm2:own.reduce((n,t)=>n+area(t),0),exposed_top_area_mm2:top.reduce((n,t)=>n+area(t),0),source:'height_layered_corridor_union',field_verified:false};
+  covered.push(...g.rings);
+ }
+ const heights=[0,...new Set(groups.map(g=>g.h))].sort((a,b)=>a-b);
+ const contains=(ring,p)=>{const s=cross(ring[0],ring[1],ring[2])>=0?1:-1;return ring.every((a,i)=>s*cross(a,ring[(i+1)%ring.length],p)>=-1e-8);};
+ for(let i=1;i<heights.length;i++){
+  const lo=heights[i-1],hi=heights[i],active=groups.filter(g=>g.h>=hi),slab={runs:active.flatMap(g=>g.item.runs),working_height_mm:hi-lo};
+  joinCommonBaseboardCorners(slab,z+lo);
+  for(const e of slab.corner_union_audit.boundary){
+   if(e.wall_back)continue;
+   const a=e.a,b=e.b,m=a.map((x,j)=>(x+b[j])/2),dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy),eps=Math.min(1e-5,L/10),n=[-dy/L*eps,dx/L*eps];
+   const left=active.find(g=>g.rings.some(r=>contains(r,m.map((x,j)=>x+n[j])))),right=active.find(g=>g.rings.some(r=>contains(r,m.map((x,j)=>x-n[j]))));
+   const owner=left||right;assert(owner,'corridor boundary without source');
+   const [A,B]=left?[a,b]:[b,a],l=z+lo,k=z+hi;
+   owner.item.triangles.push([[...A,l],[...B,l],[...B,k]],[[...A,l],[...B,k],[...A,k]]);
+  }
+ }
 }
 
 function completeSharedWoodFloor(db){
@@ -3363,7 +3396,8 @@ function syncDoorConstructionSections(r){
 // Clip the same convex room prism from imported masonry sections and meshes.
 // Component rings represent material, not alternating exterior/void rings.
 // Split crossing edges into slabs, union their intervals, then triangulate.
-function triangulateWallComponentUnion(rings){
+function triangulateWallComponentUnion(rings,excluded=[]){
+ const count=rings.length;rings=[...rings,...excluded];
  const eps=1e-8,cross=(a,b)=>a[0]*b[1]-a[1]*b[0],sub=(a,b)=>[a[0]-b[0],a[1]-b[1]];
  const xs=[],edges=[];
  for(const [index,ring] of rings.entries())for(let i=0;i<ring.length;i++){
@@ -3386,8 +3420,20 @@ function triangulateWallComponentUnion(rings){
    const hit=crossing.filter(e=>e.index===n).sort((a,b)=>at(a,m)-at(b,m));
    assert(hit.length%2===0,'odd component crossing in wall union');
    for(let j=0;j<hit.length;j+=2){
-    const lo=hit[j],hi=hit[j+1],a=at(lo,m),b=at(hi,m);if(b-a>eps)intervals.push({lo,hi,a,b});
+    const lo=hit[j],hi=hit[j+1],a=at(lo,m),b=at(hi,m);if(b-a>eps)intervals.push({lo,hi,a,b,n});
    }
+  }
+  if(excluded.length){
+   // The edge intersections already split the x axis, so the order of
+   // these endpoints cannot change inside this slab.
+   const ends=intervals.flatMap(q=>[{e:q.lo,y:q.a},{e:q.hi,y:q.b}]).sort((a,b)=>a.y-b.y);
+   for(let j=1;j<ends.length;j++){
+    const low=ends[j-1],high=ends[j];if(high.y-low.y<=eps)continue;
+    const mid=(low.y+high.y)/2,active=intervals.filter(q=>q.a<mid&&q.b>mid);
+    if(!active.some(q=>q.n<count)||active.some(q=>q.n>=count))continue;
+    const a=[l,at(low.e,l)],b=[r,at(low.e,r)],c=[r,at(high.e,r)],d=[l,at(high.e,l)];emit(a,b,c);emit(a,c,d);
+   }
+   continue;
   }
   intervals.sort((a,b)=>a.a-b.a||a.b-b.b);const merged=[];
   for(const q of intervals){const last=merged.at(-1);if(last&&q.a<=last.b+eps){if(q.b>last.b){last.b=q.b;last.hi=q.hi;}}else merged.push({...q});}

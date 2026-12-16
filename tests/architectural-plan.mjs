@@ -745,3 +745,31 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
  assert.deepEqual([5,9].map(id=>verify(source.records,id)),first);
  console.log('Living/wardrobe skirting union passed');
 }
+
+
+// Corridor: equal-height and independently measured height-step cases.
+{
+ const verify=(r)=>{
+  const items=['entrance-photo-baseboards','common-baseboard-3'].map(id=>r.architecture.find(q=>q.id===id));
+  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  const area=t=>Math.abs(cross(...t))/2;
+  const contains=(p,q,eps)=>{const {a,b,normal:n,projection_mm:t}=q,x=b[0]-a[0],y=b[1]-a[1],L=Math.hypot(x,y),u=((p[0]-a[0])*x+(p[1]-a[1])*y)/L,v=(p[0]-a[0])*n[0]+(p[1]-a[1])*n[1];return u>=eps&&u<=L-eps&&v>=eps&&v<=t-eps;};
+  for(const item of items){
+   const audit=item.corner_union_audit,z=Math.max(...item.triangles.flat().map(p=>p[2])),top=item.triangles.filter(t=>t.every(p=>p[2]===z));
+   assert.ok(audit.input_strip_area_mm2>audit.own_union_area_mm2);
+   assert.ok(Math.abs(top.reduce((n,t)=>n+area(t),0)-audit.exposed_top_area_mm2)<.01);
+   for(const t of top){const m=[0,1].map(k=>(t[0][k]+t[1][k]+t[2][k])/3);assert.ok(item.runs.some(q=>contains(m,q,-1e-7)),'Corridor cap outside original strips '+JSON.stringify(m));}
+   assert.ok(Math.abs(Math.max(...item.triangles.flat().map(p=>p[2]))-Math.min(...item.triangles.flat().map(p=>p[2]))-item.working_height_mm)<.01);
+  }
+  const sorted=items.slice().sort((a,b)=>b.working_height_mm-a.working_height_mm);
+  const a=sorted[0],b=sorted[1],z=Math.max(...b.triangles.flat().map(p=>p[2]));
+  for(const t of b.triangles.filter(t=>t.every(p=>p[2]===z))){const m=[0,1].map(k=>(t[0][k]+t[1][k]+t[2][k])/3);assert.ok(!a.runs.some(q=>contains(m,q,1e-7)),'Duplicated corridor top');}
+  return items.map(q=>q.corner_union_audit);
+ };
+ const first=verify(r),source=JSON.parse(read('apartment-db.json')),again={};win.HomeTwinWorking.openDatabase(again,source);assert.deepEqual(verify(source.records),first);
+ const changed=JSON.parse(read('apartment-db.json')),entry=changed.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone');entry.baseboard.height_mm=70;
+ win.HomeTwinWorking.openDatabase({},changed);verify(changed.records);
+ assert.equal(changed.records.architecture.find(q=>q.id==='entrance-photo-baseboards').working_height_mm,70);
+ assert.equal(changed.records.architecture.find(q=>q.id==='common-baseboard-3').working_height_mm,r.baseboard_standard.working_height_mm);
+ console.log('Corridor skirting layered union, separate measured height and reopening passed');
+}
