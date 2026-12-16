@@ -69,3 +69,37 @@ assert.equal(robe.parts.length,8);
 for(let i=0;i<8;i+=4){const [plate,peg,tip,cloth]=robe.parts.slice(i,i+4);close(plate[1]+plate[4],hostY-.01);assert.ok(cloth[0]>=host[4][0]&&cloth[0]+cloth[3]<=host[3][0]);assert.ok(peg[1]<=cloth[1]+cloth[4]&&peg[1]+peg[4]>=cloth[1]);close(peg[2]+5,cloth[2]+cloth[5]);const cv=mesh(cloth,robe,i+3);assert.ok(cv.length>1000&&cv.every(v=>v.slice(0,6).every(Number.isFinite)));assert.ok(cv.some(v=>Math.abs(v[1]-(cloth[1]+cloth[4]/2))>cloth[4]*.2));}
 const robeParts=JSON.stringify(robe.parts);run(d);assert.equal(JSON.stringify(ob(1036).parts),robeParts);assert.ok(r.elevations.find(e=>e.id==='bathroom-elevation-step').geometry.object_details.some(q=>q.id===1036));
 console.log('Bathroom robe wall contact, draped mesh and idempotence passed');
+
+ 
+// Photo-derived shared layout: preserve measured values and prove the prior
+// diagnostic failure is eliminated in the actual derived fixture geometry.
+{
+ const original=load(),s0=original.records.bathroom_shaft_survey;
+ const measured=JSON.stringify([s0.depth_mm,s0.width_range_mm,s0.countertop_measurement_mm,s0.lower_box_dimensions_mm,s0.hatch_dimensions_mm,s0.hatch_countertop_relation.exact_offset_mm]);
+ const v0={};win.HomeTwinWorking.openDatabase(v0,original);
+ const r0=original.records,p=id=>r0.photo_objects.find(q=>q.id===id);
+ const s1=r0.bathroom_shaft_survey;
+ assert.equal(JSON.stringify([s1.depth_mm,s1.width_range_mm,s1.countertop_measurement_mm,s1.lower_box_dimensions_mm,s1.hatch_dimensions_mm,s1.hatch_countertop_relation.exact_offset_mm]),measured);
+ close(p(1020).parts[0][0]+p(1020).parts[0][3],p(1015).parts[1][0]);
+ close(p(1031).preview_bounds[1][0],p(1015).parts[1][0]);
+ close(p(1018).parts[4][1]+p(1018).parts[4][4],p(1020).parts[0][1]);
+ assert.equal(s1.fixture_photo_layout.countertop_front_actual_mm,null);
+ assert.equal(p(1018).actual_dimensions_mm,null);
+ assert.deepEqual(v0.working.bathroom_seated_adult_diagnostic.contacts,[]);
+ assert.equal(v0.working.bathroom_seated_adult_diagnostic.estimated_forward_clearance_needed_mm,0);
+ const parts=JSON.stringify([1015,1016,1018,1020,1031].map(id=>p(id).parts));
+ win.HomeTwinWorking.openDatabase({},original);
+ assert.equal(JSON.stringify([1015,1016,1018,1020,1031].map(id=>p(id).parts)),parts);
+ const old=load(),oldView={};delete old.records.bathroom_shaft_survey.fixture_photo_layout;win.HomeTwinWorking.openDatabase(oldView,old);
+ assert.ok(oldView.working.bathroom_seated_adult_diagnostic.contacts.some(q=>q.target==='countertop_over_toilet'));
+ // Perturb the photo estimate, not the owner measurements: all dependent
+ // front edges follow and the no-notch case remains valid.
+ for(const delta of [-15,15]){
+  const m=load(),v={};m.records.bathroom_shaft_survey.fixture_photo_layout.countertop_front_from_shaft_outer_corner_working_mm+=delta;
+  win.HomeTwinWorking.openDatabase(v,m);
+  const e=m.records.photo_objects.find(q=>q.id===1020);
+  close(e.parts[0][1],p(1020).parts[0][1]+delta);
+  assert.deepEqual(v.working.bathroom_seated_adult_diagnostic.contacts,[]);
+ }
+ console.log('Bathroom photo layout, preserved measurements and seated clearance regression passed');
+}
