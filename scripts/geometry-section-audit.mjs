@@ -570,23 +570,32 @@ function verifyDoorApertureEvidence(db,view){
    assert.equal(q.differences_mm.working_cut_minus_archive_span,null);
    assert.equal(q.differences_mm.working_clear_minus_archive_span,null);
   }
-  if(q.entity_id==='bathroom-door-63'&&db.survey.p0_junction_owner_measurements){
-   const observed=db.survey.p0_junction_owner_measurements.bathroom.minimum_clear_passage_mm;
-   if(observed==null){assert.equal(q.clear_passage.span_mm,null);assert.equal(q.clear_passage.width_mm,null);assert.equal(q.differences_mm.working_clear_minus_archive_span,null);}
+  if(q.frame_body_span){
+   const observed=q.entity_id==='bathroom-door-63'?db.survey.p0_junction_owner_measurements.bathroom.minimum_clear_passage_mm:q.entity_id==='shower-entry'?r.rooms.find(x=>x.id===6).measurement.contour_observations?.clear_door_mm:null;
+   assert.deepEqual(q.frame_body_span.span_mm,range(f.points));
+   assert.ok(Math.abs(q.frame_body_span.calculated_mm-(q.frame_body_span.span_mm[1]-q.frame_body_span.span_mm[0]))<1e-8);
+   if(q.entity_id==='bathroom-door-63')assert.equal(f.width_measurement_role,'maximum_inner_frame_body_span_not_minimum_clear_passage');
+   if(observed==null){assert.equal(q.clear_passage.span_mm,null);assert.equal(q.clear_passage.width_mm,null);}
    else {
     assert.ok(Math.abs(q.clear_passage.width_mm-observed)<1e-8);
     assert.ok(Math.abs(q.clear_passage.residual_mm)<1e-8);
-    assert.equal(q.clear_passage.actual_minimum_width_mm,observed);
+    assert.equal(q.clear_passage.actual_minimum_width_mm??q.clear_passage.observed_width_mm,observed);
+    assert.equal(q.clear_passage.source_ids.length,2);
     const stops=q.clear_passage.source_ids.map(id=>view.working.surfaces.filter(s=>s.entity_id===id).flatMap(s=>s.pts));
     assert.ok(stops.every(s=>s.length));
-    const min=[range(stops[0])[1],range(stops[1])[0]];
+    const ranges=stops.map(range).sort((a,b)=>a[0]-b[0]),min=[ranges[0][1],ranges[1][0]];
     assert.deepEqual(q.clear_passage.span_mm,min);
     assert.ok(Math.abs(min[1]-min[0]-observed)<1e-8);
     assert.equal(f.minimum_clear_passage_mm,observed);
     assert.equal(f.stop_section.length,2);
+    for(const part of f.stop_section){
+     const idx=q.clear_passage.source_ids.indexOf(part.entity_id);assert.ok(idx>=0);
+     for(const j of [0,1]){
+      const bounds=p=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))];
+      assert.deepEqual(bounds(part.points),bounds(stops[idx]));
+     }
+    }
    }
-   assert.deepEqual(q.frame_body_span.span_mm,range(f.points));
-   assert.equal(f.width_measurement_role,'maximum_inner_frame_body_span_not_minimum_clear_passage');
   }else assert.deepEqual(q.clear_passage.span_mm,range(f.points));
   const jambs=q.installed_frame.source_ids.map(id=>r.architecture.find(x=>x.id===id));
   assert.deepEqual(q.installed_frame.envelope_span_mm,range(jambs.flatMap(x=>x.triangles.flat())));

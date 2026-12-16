@@ -45,6 +45,35 @@ try {
  });
  assert.ok(railing.length>0&&railing.width>0&&railing.visible&&railing.stroke!=='none'&&parseFloat(railing.strokeWidth)>0,
   'The published balcony railing is missing from the drawing');
+ // Verify the canonical stop polygons against active 3D surfaces and source observations.
+ const measuredStops=await frame.evaluate(()=>{
+  const {data}=window.twinGeometry;
+  return data.working.plan_features.filter(f=>f.kind==='door_opening_symbol'&&f.stop_section?.length&&f.aperture_evidence?.frame_body_span).map(f=>{
+   const root=document.querySelector('[data-door-id="'+f.entity_id+'"]'),axis=f.aperture_evidence.axis;
+   const stops=[...root.querySelectorAll('[data-door-part="stop"]')].map(e=>({entity_id:e.getAttribute('data-source-entity'),points:e.getAttribute('points').trim().split(/\s+/).map(s=>s.split(',').map(Number)),visible:getComputedStyle(e).display!=='none'&&getComputedStyle(e).visibility==='visible'}));
+   const mesh=stops.map(q=>data.working.surfaces.filter(s=>s.entity_id===q.entity_id).flatMap(s=>s.pts));
+   const bounds=p=>[0,1].map(j=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))]);
+   const clear=f.aperture_evidence.clear_passage;
+   return {id:f.entity_id,axis,stops,meshBounds:mesh.map(bounds),svgBounds:stops.map(s=>bounds(s.points)),expected:f.stop_section,body:f.aperture_evidence.frame_body_span,clear,observed:clear.actual_minimum_width_mm??clear.observed_width_mm};
+  });
+ });
+ for(const id of ['bathroom-door-63','shower-entry'])assert.ok(measuredStops.some(q=>q.id===id),'Missing measured stop section '+id);
+ for(const q of measuredStops){
+  assert.equal(q.stops.length,2);
+  assert.ok(q.stops.every(s=>s.visible));
+  assert.deepEqual(q.stops.map(s=>({entity_id:s.entity_id,points:s.points})),q.expected);
+  assert.deepEqual(q.svgBounds,q.meshBounds);
+  const ranges=q.svgBounds.map(b=>b[q.axis]).sort((a,b)=>a[0]-b[0]);
+  assert.ok(Math.abs(ranges[1][0]-ranges[0][1]-q.observed)<1e-8);
+  assert.equal(q.clear.width_mm,q.observed);
+  assert.ok(q.body.calculated_mm>q.clear.width_mm);
+  await frame.locator('#plan [data-door-id="'+q.id+'"]').press('Enter');
+  await frame.locator('#objectinfo').getByText('Чистый проход (обмер)',{exact:true}).waitFor({state:'visible'});
+  const rows=await frame.locator('#objectinfo .property-row').allTextContents();
+  assert.ok(rows.some(s=>s.includes('Чистый проход (обмер)')&&s.includes(String(q.observed)+' мм')));
+  assert.ok(rows.some(s=>s.includes('Между корпусами (геометрия)')&&s.includes(String(Math.round(q.body.calculated_mm*10)/10).replace('.',',')+' мм')));
+  await page.screenshot({path:out+'/'+q.id+'-stop-plan.png',animations:'disabled',timeout:30000});
+ }
  const result=await frame.evaluate(()=>{
   const root=document.querySelector('#plan'), features=window.twinGeometry.data.working.plan_features;
   return {doors:[...root.querySelectorAll('[data-door-id]')].map(e=>{
@@ -52,6 +81,7 @@ try {
    return {id:e.getAttribute('data-door-id'),visible:b.width>0&&b.height>0&&s.visibility!=='hidden'&&s.display!=='none',arcs:e.querySelectorAll('path[d*=" A"]').length,openLeaves:e.querySelectorAll('[data-door-part="open-leaf"]').length,closedLeaves:e.querySelectorAll('[data-door-part="closed-leaf"]').length,jambs:e.querySelectorAll('[data-door-part="jamb"]').length};
   }), kitchen:features.find(f=>f.entity_id==='kitchen-entry'&&f.kind==='door_opening_symbol')?.swing?.status, entrance:features.find(f=>f.entity_id==='entrance-main-door'&&f.kind==='door_opening_symbol')?.swing?.status};
  });
+ result.measuredStops=measuredStops;
  fs.writeFileSync(out+'/door-report.json',JSON.stringify(result,null,2));
  await page.screenshot({path:out+'/door-plan.png',animations:'disabled',timeout:30000});
  result.clearDimensions=await frame.evaluate(()=>window.twinGeometry.data.working.architectural_plan.room_dimensions.filter(d=>[1,2,5,6,7,8].includes(d.room_id)).map(d=>({room_id:d.room_id,kind:d.dimension_kind,offset:d.display_offset_mm})));
