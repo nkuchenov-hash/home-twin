@@ -22,10 +22,10 @@ function sectionTriangle(t,z){
  }
  return hits.length===2&&dist(...hits)>EPS?{a:hits[0],b:hits[1]}:null;
 }
-function meshSection(surfaces,z){
+function meshSection(surfaces,z,kinds=['architecture','wall','reveal']){
  const edges=[],coplanar=new Set(),counts={};
  for(const f of surfaces){
-  if(!['architecture','wall','reveal'].includes(f.kind))continue;
+  if(!kinds.includes(f.kind))continue;
   for(let i=1;i<f.pts.length-1;i++){
    const e=sectionTriangle([f.pts[0],f.pts[i],f.pts[i+1]],z);
    if(e?.coplanar){coplanar.add(f.entity_id);continue;}
@@ -1157,6 +1157,64 @@ report.office_shaft_contact_reopened=verifyOfficeShaftContact(reopened,reopenedV
 assert.deepEqual(report.office_shaft_contact,report.office_shaft_contact_reopened);
 const fakeExposedShaft={working:{...view.working,architectural_plan:{...view.working.architectural_plan,wall_boundary:[...view.working.architectural_plan.wall_boundary,{a:report.office_shaft_contact.edge[0],b:report.office_shaft_contact.edge[1]}]}}};
 assert.throws(()=>verifyOfficeShaftContact(db,fakeExposedShaft));
+
+// CORE-P56: a provisional aperture cut may meet an installed frame, not
+// masonry. Match the exact active jamb by opening identity AND cut boundary.
+// Never deduct these lengths from the original structural discrepancy.
+function classifyApertureContacts(db,view,report){
+ const z=report.cut_world_z_mm,p=view.working.architectural_plan;
+ const evidence=(db.records.door_aperture_evidence||[]).filter(q=>q.plan_cut?.ring&&q.installed_frame?.source_ids?.length);
+ const frames=meshSection(view.working.surfaces,z,['frame']).edges,tol=1e-6;
+ const rows=[];
+ for(const e of report.plan_edges)for(const g of e.unmatched){
+  const n=length(g);
+  const owners=evidence.filter(q=>p.openings.some(o=>o.id===q.entity_id&&coverage(g,ringEdges([o]),tol).matched_mm>=n-EPS)&&coverage(g,ringEdges([{id:q.entity_id,rings:[q.plan_cut.ring]}]),tol).matched_mm>=n-EPS);
+  const owner=owners.length===1?owners[0]:null;
+  const ids=owner?.installed_frame.source_ids.filter(id=>db.records.architecture.some(a=>a.id===id&&a.kind==='frame'&&a.parent_opening_id===owner.entity_id))||[];
+  const contact=coverage(g,frames.filter(q=>ids.includes(q.id)),tol);
+  rows.push({a:g.a,b:g.b,length_mm:n,opening_id:owner?.entity_id??null,frame_contact_mm:contact.matched_mm,frame_source_ids:contact.source_ids,unexplained_mm:n-contact.matched_mm,unexplained_segments:contact.unmatched,concealed_masonry_verified:false});
+ }
+ const raw=rows.reduce((n,q)=>n+q.length_mm,0),covered=rows.reduce((n,q)=>n+q.frame_contact_mm,0),rest=rows.reduce((n,q)=>n+q.unexplained_mm,0);
+ assert.ok(Math.abs(raw-report.plan.unmatched_mm)<1e-6,'Contact diagnostic must reconcile with unchanged structural total');
+ assert.ok(Math.abs(raw-covered-rest)<1e-6,'Contact diagnostic must partition every gap');
+ return {cut_world_z_mm:z,exact_contact_tolerance_mm:tol,structural_unmatched_mm:report.plan.unmatched_mm,installed_jamb_contact_mm:covered,unexplained_mm:rest,rows,field_verified:false,limits:['Coincident active jamb faces are installed-frame evidence, not proof of hidden masonry or wall volume.','Nonmatching and ambiguous edges remain unexplained. Original structural metric is unchanged.']};
+}
+function verifyApertureContactFixtures(){
+ const id='door',frame='jamb',a=[0,0],b=[0,10],g={a,b,length_mm:10};
+ const make=(part='jamb',dx=0)=>({kind:'frame',entity_id:part,pts:[[dx,0,0],[dx,10,0],[dx,10,20],[dx,0,20]]});
+ const e={entity_id:id,plan_cut:{ring:[a,b,[10,10],[10,0]]},installed_frame:{source_ids:[frame]}};
+ const db={records:{door_aperture_evidence:[e],architecture:[{id:frame,kind:'frame',parent_opening_id:id}]}};
+ const plan={openings:[{id,rings:[e.plan_cut.ring]}]},report={cut_world_z_mm:10,plan:{unmatched_mm:10},plan_edges:[{unmatched:[g]}]};
+ const run=(surfaces,openings=plan.openings)=>classifyApertureContacts(db,{working:{surfaces,architectural_plan:{openings}}},report);
+ assert.equal(run([make()]).installed_jamb_contact_mm,10);
+ assert.equal(run([make('wrong')]).installed_jamb_contact_mm,0);
+ assert.equal(run([make(frame,.01)]).installed_jamb_contact_mm,0);
+ assert.equal(run([make()],[]).installed_jamb_contact_mm,0);
+ assert.equal(run([]).unexplained_mm,10);
+ assert.equal(run([make(),make()]).installed_jamb_contact_mm,10);
+ db.records.architecture[0].parent_opening_id='other';
+ assert.equal(run([make()]).installed_jamb_contact_mm,0);
+ return 7;
+}
+function inspectOfficeShaftVerticalContact(db,view){
+ const c=db.records.walls.find(q=>q.id==='wall-section-12').office_shaft_internal_contact;
+ const e={a:c.edge[0],b:c.edge[1]},n=length(e);
+ const surfaces=view.working.surfaces.filter(q=>q.entity_id==='wall-bathroom-corridor-shaft');
+ const vertices=surfaces.flatMap(q=>q.pts),zmin=Math.min(...vertices.map(p=>p[2])),zmax=Math.max(...vertices.map(p=>p[2]));
+ const rows=[0,100,500,1000,1500,2000,2100,2200,2450,2500,2550].map(z=>({z_mm:z,matched_mm:coverage(e,meshSection(surfaces,z).edges,1e-6).matched_mm}));
+ assert.ok(rows.filter(q=>q.z_mm>zmin&&q.z_mm<zmax).every(q=>Math.abs(q.matched_mm-n)<1e-6),'Existing shaft contact not continuous at sampled levels');
+ assert.ok(rows.filter(q=>q.z_mm<zmin||q.z_mm>zmax).every(q=>q.matched_mm<EPS),'Unexpected shaft surface outside its active z envelope');
+ return {edge:c.edge,length_mm:n,active_surface_z_bounds_mm:[zmin,zmax],samples:rows,field_verified:false,limits:'Samples prove existing active skin only; do not infer enclosed volume, opposite material or continuous contact between samples.'};
+}
+report.aperture_contact_fixtures=verifyApertureContactFixtures();
+report.aperture_contact_classification=classifyApertureContacts(db,view,report);
+report.office_shaft_vertical_contact=inspectOfficeShaftVerticalContact(db,view);
+assert.deepEqual(inspectOfficeShaftVerticalContact(reopened,reopenedView),report.office_shaft_vertical_contact);
+const frameRemoved={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='office-entry-shared-frame-jamb-left-edges')}};
+const removedContact=classifyApertureContacts(db,frameRemoved,report);
+const removedLength=report.aperture_contact_classification.rows.filter(q=>q.frame_source_ids.includes('office-entry-shared-frame-jamb-left-edges')).reduce((n,q)=>n+q.frame_contact_mm,0);
+assert.ok(removedLength>0&&Math.abs(report.aperture_contact_classification.installed_jamb_contact_mm-removedContact.installed_jamb_contact_mm-removedLength)<1e-6,'Missing active frame must restore unexplained length');
+console.error('APERTURE_CONTACT_CLASSIFICATION '+JSON.stringify((({structural_unmatched_mm,installed_jamb_contact_mm,unexplained_mm})=>({structural_unmatched_mm,installed_jamb_contact_mm,unexplained_mm}))(report.aperture_contact_classification)));
 
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
