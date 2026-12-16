@@ -96,6 +96,11 @@ try {
   await frame.locator('#plan .dim-number').filter({hasText:new RegExp('^'+length+'$')}).first().waitFor({state:'visible',timeout:30000});
  }
  await page.screenshot({path:out+'/wardrobe-plan.png',animations:'disabled',timeout:30000});
+ // Focused evidence for zone 7 using the existing canonical plan.
+ await frame.locator('#roomfocus').selectOption('5');
+ await frame.locator('#plan [data-layer="canonical-wall-boundary"]').waitFor({state:'visible',timeout:30000});
+ await page.screenshot({path:out+'/zone-7-living-plan.png',animations:'disabled',timeout:30000});
+
  const threeNav=frame.locator('#nav').getByText(/3D|3Д|Трёхмерная/i,{exact:false}).first();
  await threeNav.click({timeout:60000});
  await frame.waitForFunction(()=>typeof window.homeTwinInspection?.door==='function',undefined,{timeout:120000});
@@ -129,6 +134,27 @@ try {
  assert.ok(livingMotion.collision&&livingMotion.collision.field_verified===false,'Missing living door clearance diagnostic');
  result.livingMotion=livingMotion;
  await page.screenshot({path:out+'/living-door-open.png',animations:'disabled',timeout:30000});
+
+ // Capture the corrected corner from the living room and corridor.
+ // Poses are derived diagnostic viewpoints, not survey measurements.
+ result.zone7=await frame.evaluate(()=>{
+  const a=window.homeTwinInspection,r=window.twinGeometry.database.records;
+  const c=r.living_straight_corner_audit,x=c.new_inside_x_mm,y=(c.range_y_mm[0]+c.range_y_mm[1])/2;
+  const floor=r.architecture.find(q=>q.id==='floor-room-5'),z=floor.triangles[0][0][2];
+  const views=[{room:5,pos:[x+900,y+600,z+1300]},{room:3,pos:[x-900,y,z+1300]}];
+  return views.map(v=>{
+   a.selectRoom(v.room);
+   const pose={pos:v.pos,yaw:Math.atan2(y-v.pos[1],x-v.pos[0]),pitch:0,fov:78};
+   const state=a.camera(pose),capture=a.capture({reuseRenderedFrame:true});
+   return {room:v.room,state,capture};
+  });
+ });
+ for(const v of result.zone7){
+  assert.equal(v.state.glError,0);
+  assert.ok(v.state.batches>0&&v.capture.png.startsWith('data:image/png;base64,'));
+  fs.writeFileSync(out+'/zone-7-room-'+v.room+'.png',Buffer.from(v.capture.png.split(',')[1],'base64'));
+  v.capture={width:v.capture.width,height:v.capture.height,pose:v.capture.pose};
+ }
  result.balconyRailing=railing;
  const browserHashes=Object.fromEntries(await Promise.all(assets.map(async n=>[n,loaded[n]?await loaded[n]:'not loaded'])));
  assert.deepEqual(browserHashes,expectedHashes,'Browser actually loaded a different revision');
