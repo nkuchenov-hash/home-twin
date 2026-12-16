@@ -195,7 +195,7 @@ function triangulateFace(loops,normal){
 }
 // Subtract existing coplanar archived triangles from the reconstructed wall
 // sides. This fills only missing portions and avoids overlapping surfaces.
-function missingWallSides(outline,z0,z1,existing){
+function missingWallSides(outline,z0,z1,existing,internalContact=()=>false){
  const result=[],eps=1e-6;
  const cross=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
  const clip=(poly,a,b,sign)=>{
@@ -213,6 +213,7 @@ function missingWallSides(outline,z0,z1,existing){
  };
  for(let i=0;i<outline.length;i++){
   const a=outline[i],b=outline[(i+1)%outline.length],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<eps)continue;
+  if(internalContact(a,b))continue;
   const u=[(b[0]-a[0])/L,(b[1]-a[1])/L],project=p=>[(p[0]-a[0])*u[0]+(p[1]-a[1])*u[1],p[2]],world=p=>[a[0]+p[0]*u[0],a[1]+p[0]*u[1],p[1]];
   let pieces=[[[0,z0],[L,z0],[L,z1],[0,z1]]];
   for(const t of existing){
@@ -231,12 +232,24 @@ function restoreBathroomPartition(db){
  const a=inner.a.slice(0,2),b=jamb.a.slice(0,2),c=outer.a.slice(0,2),d=[office.b[0],office.a[1]],f=inner.b.slice(0,2);
  // Join the current office-side wall edge rather than the obsolete
  // archival rectangle. The door ends at the original jamb.
- const candidates=r.walls.filter(w=>w.id!==id).flatMap(w=>w.rings).flat();
- const near=candidates.filter(p=>Math.abs(p[1]-d[1])<2&&p[0]>=f[0]-5&&p[0]<d[0]-100).sort((a,b)=>a[0]-b[0])[0];
+ const neighbor=r.walls.find(w=>w.id==='wall-section-6'),cap=r.architecture.find(w=>w.id==='face-3438001');
+ const distance=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+ const capPts=cap?.triangles.flat()||[];
+ // The archived cap supplies the common seam endpoint, while the
+ // finished office plane supplies its Y. Do not select an arbitrary
+ // nearby vertex of the shaft itself (that leaves a triangular gap).
+ const edges=neighbor?.rings.flatMap(ring=>ring.map((p,i)=>[p,ring[(i+1)%ring.length]]))||[];
+ const contact=[...new Map(edges.map(e=>distance(e[0],f)<.01?e:distance(e[1],f)<.01?[e[1],e[0]]:null).filter(e=>e&&Math.abs(e[1][1]-d[1])<.01&&capPts.some(p=>distance(p,e[1])<.01)).map(e=>[JSON.stringify(e),e])).values()];
+ assert(contact.length===1&&capPts.some(p=>distance(p,f)<.01),'bathroom shaft common section contact requires source evidence');
+ const [oldF,near]=contact[0];
+ assert(near[0]<f[0]&&near[1]===d[1],'bathroom shaft seam endpoint must be on office plane');
+ neighbor.rings=neighbor.rings.map(ring=>ring.map(p=>distance(p,oldF)<1e-8?f:p));
+ neighbor.source_refs=[...new Set([...(neighbor.source_refs||[]),cap.id,'face-3436869','working-face-1'])];
+ neighbor.source_status='derived_from_common_bathroom_partition_contact';neighbor.field_verified=false;
  const outerFace=r.architecture.find(v=>v.id==='face-3436650');
  const chain=outerFace?[...new Map(outerFace.triangles.flat().filter(p=>p[1]>=b[1]-.001&&p[1]<=c[1]+.001).map(p=>[p.slice(0,2).map(v=>v.toFixed(5)).join(','),p.slice(0,2)])).values()].sort((p,q)=>p[1]-q[1]):[b,c];
  assert(chain.length>=2&&Math.hypot(chain[0][0]-b[0],chain[0][1]-b[1])<.01&&Math.hypot(chain.at(-1)[0]-c[0],chain.at(-1)[1]-c[1])<.01,'shaft wall finished face chain');
- const q=near||[f[0],d[1]],outline=[a,...chain,d,q,f].filter((p,i,all)=>i===0||Math.hypot(p[0]-all[i-1][0],p[1]-all[i-1][1])>.01);
+ const q=near,outline=[a,...chain,d,q,f].filter((p,i,all)=>i===0||Math.hypot(p[0]-all[i-1][0],p[1]-all[i-1][1])>.01);
  if(!outline.flat().every(Number.isFinite)||b[0]<=a[0]||Math.abs(b[1]-a[1])>2||d[1]<=f[1]||Math.abs(step.b[0]-a[0])>2||area(outline)<=0)return false;
  const arch=r.architecture.find(v=>v.source_ref===3436898||v.id==='face-3436898');
  if(!arch?.triangles?.length)return false;
@@ -246,10 +259,10 @@ function restoreBathroomPartition(db){
  for(const z of [z0,z1])triangles.push(...triangulateFace([outline.map(p=>[...p,z])],[0,0,1]));
  if(!triangles.length)return false;
  const archived=r.architecture.filter(w=>w.id!==id&&['wall','architecture','reveal'].includes(w.kind)).flatMap(w=>w.triangles||[]);
- triangles.push(...missingWallSides(outline,z0,z1,archived));
+ triangles.push(...missingWallSides(outline,z0,z1,archived,(p,q)=>p===near&&q===f||p===f&&q===near));
  r.walls=r.walls.filter(w=>w.id!==id);r.uncertain_walls=r.uncertain_walls.filter(w=>w.id!==id);r.architecture=r.architecture.filter(w=>w.id!==id);
- r.walls.push({id,rings:[ring],source_status:status,field_verified:false,source_refs:refs,room_ids:[2,3,4],vertical_range_mm:[z0,z1],opening_status:'source_wall_geometry'});
- r.architecture.push({id,kind:'wall',source_status:status,color:[229,230,224,255],triangles});return true;
+ r.walls.push({id,rings:[ring],source_status:status,field_verified:false,source_refs:[...refs,cap.id,neighbor.id],internal_contact:{neighbor_id:neighbor.id,edge:[near,f],source_refs:[cap.id,'face-3436869','working-face-1'],field_verified:false},room_ids:[2,3,4],vertical_range_mm:[z0,z1],opening_status:'source_wall_geometry'});
+ r.architecture.push({id,kind:'wall',source_status:status,color:[229,230,224,255],source_refs:[...refs,cap.id,neighbor.id],field_verified:false,triangles});return true;
 }
 function alignBathroomFixtures(db){
  const r=db.records,room=r.rooms.find(x=>x.id===2),wall=r.segments.find(x=>x.id===3436898),back=r.segments.find(x=>x.id===3436869);

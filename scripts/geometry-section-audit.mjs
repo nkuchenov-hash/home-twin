@@ -350,6 +350,27 @@ function verifyBedroomEndReturn(db,view){
  return {id,extension_mm:length(extension),sampled_heights:5,field_verified:false,source_refs:surface.source_refs};
 }
 
+// The two sections share a material contact, not a physical air gap.
+function verifyBathroomPartitionContact(db,view){
+ const r=db.records,shaft=r.walls.find(q=>q.id==='wall-bathroom-corridor-shaft'),neighbor=r.walls.find(q=>q.id==='wall-section-6'),contact=shaft.internal_contact;
+ assert.ok(contact&&contact.neighbor_id===neighbor.id&&contact.field_verified===false,'Shaft contact provenance');
+ const [a,b]=contact.edge,e={a,b},len=length(e);
+ const cap=r.architecture.find(q=>q.id==='face-3438001'),bath=r.architecture.find(q=>q.id==='face-3436869'),office=r.architecture.find(q=>q.id==='working-face-1');
+ assert.ok(cap.triangles.flat().some(p=>dist(p,a)<.01)&&cap.triangles.flat().some(p=>dist(p,b)<.01),'Shared contact must be supported by original cap vertices');
+ assert.ok(bath.triangles.flat().some(p=>dist(p,b)<1e-6)&&office.triangles.flat().every(p=>p[1]===a[1]),'Contact endpoints must meet actual finished faces');
+ for(const w of [shaft,neighbor])assert.ok(Math.abs(coverage(e,ringEdges([w]),1e-6).matched_mm-len)<1e-6,'Missing common contact edge '+w.id);
+ assert.ok(coverage(e,view.working.architectural_plan.wall_boundary,1e-6).matched_mm<1e-6,'Internal shaft seam leaked into plan');
+ const overlap=wallFloorUnionArea(shaft,[neighbor],[]).raw_union_overlap_mm2;
+ assert.ok(overlap<1e-5,'Double ownership at shaft contact: '+overlap);
+ const bathEnd={a:[Math.min(a[0],b[0]),b[1]],b},officeEnd={a,b:[b[0],a[1]]};
+ for(const z of [100,500,1000,1500,2200]){
+  const m=meshSection(view.working.surfaces,z).edges;
+  assert.ok(coverage(e,m,1e-6).matched_mm<1e-6,'Internal shaft seam leaked into mesh at '+z);
+  for(const s of [bathEnd,officeEnd])assert.ok(Math.abs(coverage(s,m,1e-6).matched_mm-length(s))<1e-6,'Missing finished face at shaft contact, z='+z);
+ }
+ return {id:shaft.id,neighbor_id:neighbor.id,contact_length_mm:len,overlap_mm2:overlap,sampled_heights:5,field_verified:false,source_refs:contact.source_refs};
+}
+
 function fixtures(){
  const eq=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,String(a)+' != '+b);
  const e={a:[0,0],b:[10,0]};
@@ -383,6 +404,7 @@ report.resolved_body_checks=verifyResolvedBodies(db,view,win.HomeTwinWorking);
 report.partial_partition=verifyPartialPartition(db,view,win.HomeTwinWorking);
 report.shaft_recess_section=verifyShaftRecessSection(db,view);
 report.bedroom_end_return=verifyBedroomEndReturn(db,view);
+report.bathroom_partition_contact=verifyBathroomPartitionContact(db,view);
 report.prism_shell_fixtures=verifyPrismFixtures(win.HomeTwinWorking);
 report.wall_component_union=verifyWallComponentUnion(db,view,win.HomeTwinWorking);
 report.resolved_body_shells=db.records.resolved_geometry.solids.map(b=>verifyPrismShell(b,db.records.architecture.find(q=>q.id===b.id).triangles));
@@ -393,6 +415,7 @@ win.HomeTwinWorking.openDatabase(changedView,changed);
 report.resolved_body_mutation_checks=verifyResolvedBodies(changed,changedView,win.HomeTwinWorking);
 report.partial_partition_mutation=verifyPartialPartition(changed,changedView,win.HomeTwinWorking);
 report.bedroom_end_return_mutation=verifyBedroomEndReturn(changed,changedView);
+report.bathroom_partition_contact_mutation=verifyBathroomPartitionContact(changed,changedView);
 // Move the measured opening above the cut in a test copy only.
 const shaftMutation=JSON.parse(read('apartment-db.json')),shaftMutationView={};
 shaftMutation.records.bathroom_shaft_survey.countertop_measurement_mm.top_above_finished_floor+=400;
