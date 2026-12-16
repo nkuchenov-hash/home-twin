@@ -1,0 +1,26 @@
+import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8'),win={};
+new Function('window',read('working-model.js'))(win);
+const raw=read('apartment-db.json');
+
+const oldIds=[89,90,92,93,94,95],ids=oldIds.map(x=>17000+x),keep=[91,96],eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),check=(v,msg)=>{if(!v)throw Error(msg)};
+function open(edit){const d=JSON.parse(raw),v={};edit?.(d);win.HomeTwinWorking.openDatabase(v,d);return {d,v};}
+const a=open(),b=open(d=>{delete d.records.kitchen_geometry_audit.cabinet_reconstruction;});
+const q=a.d.records.kitchen_geometry_audit.cabinet_reconstruction,o=q.runtime_audit,by=id=>a.d.records.photo_objects.find(x=>x.id===id);
+check(o.modules.length===6,'six cabinets');check(o.field_verified===false&&q.actual_dimensions_mm===null,'no invented measurements');
+for(const id of oldIds){const x=by(id+17000),old=a.d.records.objects.find(y=>y.id===id);check(x&&old.current_model===false&&old.render_suppressed_by===x.id&&a.d.meta.skip_asset_ids.includes(id),'single physical identity '+id);check(x.parts.every(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0)),'positive geometry '+id);check(x.actual_dimensions_mm===null&&x.field_verified===false,'measurement status '+id);check(x.facade_panels.length===q.modules.find(m=>m.archive_id===id).panels.length,'photo panel count '+id);check(x.parts.find((p,i)=>x.part_roles[i]==='recessed_plinth')[2]===o.floor_z_mm,'floor contact '+id);}
+for(const id of keep)check(eq(a.d.records.objects.find(x=>x.id===id),b.d.records.objects.find(x=>x.id===id))&&!a.d.meta.skip_asset_ids.includes(id),'retained archive '+id);
+const overlap=(a,b)=>[Math.min(a[2],b[2])-Math.max(a[0],b[0]),Math.min(a[3],b[3])-Math.max(a[1],b[1])].every(v=>v>1e-6);
+for(let i=0;i<o.modules.length;i++)for(let j=i+1;j<o.modules.length;j++)check(!overlap(o.modules[i].body_bounds_xy_mm,o.modules[j].body_bounds_xy_mm),'cabinet collision');
+for(const u of o.modules){check(Math.abs(Math.abs(u.front_plane_mm-u.wall_plane_mm)-u.depth_mm)<1e-6,'derived depth');for(const id of keep){const k=a.d.records.objects.find(x=>x.id===id);check(!overlap(u.body_bounds_xy_mm,[k.min[0],k.min[1],k.max[0],k.max[1]]),'retained overlap '+u.id+'/'+id);}}
+for(const k of ['architecture','floors','walls','uncertain_walls'])check(eq(a.d.records[k],b.d.records[k]),'unrelated structure '+k);
+check(eq(a.d.survey,b.d.survey),'owner surveys preserved');
+check(eq(a.d.records.objects.filter(x=>!oldIds.includes(x.id)),b.d.records.objects.filter(x=>!oldIds.includes(x.id))),'unrelated archive objects');
+check(eq(a.d.records.photo_objects.filter(x=>!ids.includes(x.id)),b.d.records.photo_objects),'unrelated photo objects');
+check(eq(a.v.working.surfaces,b.v.working.surfaces),'architectural surfaces unchanged');
+check(eq(a.v.working.architectural_plan,b.v.working.architectural_plan),'architectural wall plan unchanged');
+for(const arm of ['sink','cooking'])check(a.d.records.elevations.some(e=>e.geometry?.faces?.includes(Number(q.wall_face_ids[arm].slice(5)))&&e.geometry.object_details?.some(x=>ids.includes(x.id))),'elevations '+arm);
+const c=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.working_profile.plinth_height_fraction=.17;});
+check(c.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.modules.every(u=>u.plinth_height_mm>o.modules.find(v=>v.id===u.id).plinth_height_mm),'profile mutation');
+const repeat=open();check(eq(o,repeat.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit),'deterministic reconstruction');
+console.log('K06 six IDs, photo panels, shared datum, no body collisions, owner data preserved, elevations and mutation PASS');
