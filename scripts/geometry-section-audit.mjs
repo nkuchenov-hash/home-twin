@@ -681,6 +681,44 @@ function verifyBathroomOutwardAssembly(db,view){
 report.bathroom_outward_assembly=verifyBathroomOutwardAssembly(db,view);
 assert.deepEqual(verifyBathroomOutwardAssembly(reopened,reopenedView),report.bathroom_outward_assembly);
 console.error('BATHROOM_OUTWARD_ASSEMBLY '+JSON.stringify(report.bathroom_outward_assembly));
+function verifyLivingInwardAssembly(db,view){
+ const r=db.records,id='living-entry',f=r.plan_features.find(q=>q.entity_id===id&&q.kind==='door_opening_symbol'),d=r.rooms.find(q=>q.id===5).geometry.openings.find(q=>q.id===id),b=d.working_detail.working_leaf_closed_bounds_mm;
+ const range=(p,j)=>[Math.min(...p.map(q=>q[j])),Math.max(...p.map(q=>q[j]))];
+ const [h,c,o]=f.swing.points,w=b[3]-b[0],t=b[4]-b[1];
+ assert.deepEqual(h,[b[3],b[4]]);assert.deepEqual(c,[b[0],b[4]]);
+ assert.deepEqual(h,d.swing.hinge_world_xy_mm);assert.deepEqual(h,d.working_detail.working_hinge_world_xy_mm);
+ assert.equal(d.swing.actual_angle_deg,null);assert.equal(d.working_detail.actual_hinge_side,null);
+ const angle=Math.atan2(o[1]-h[1],h[0]-o[0]);
+ assert.ok(angle>0&&angle<=Math.PI/2,'Analytical clearance bound only covers 0..90 degrees');
+ const stile=view.working.surfaces.filter(q=>q.entity_id.startsWith('living-entry-detail-leaf-')&&/(hinge|handle)-stile-edges$/.test(q.entity_id)).flatMap(q=>q.pts);
+ assert.ok(stile.length&&f.open_leaf.every(p=>stile.some(q=>dist(p,q)<1e-8)),'Rendered living leaf corners differ from rotated plan');
+ const planLeaf=r.plan_features.find(q=>q.entity_id===id&&q.kind==='door_leaf');
+ assert.ok(f.open_leaf.every(p=>planLeaf.points.some(q=>dist(p,q)<1e-8)),'Independent plan leaf differs');
+ const left=range(f.jambs[0],0)[1],right=range(f.jambs[1],0)[0];
+ const stops=['left','right','head'].map(side=>view.working.surfaces.filter(q=>q.entity_id==='local-door-rebate-living-entry-jamb-'+side+'-edges').flatMap(q=>q.pts));
+ assert.ok(stops.every(q=>q.length));
+ const gaps={left_mm:h[0]-Math.hypot(w,t)-left,right_mm:right-h[0],stop_mm:h[1]-t-Math.max(...stops.flat().map(q=>q[1]))};
+ assert.ok(Object.values(gaps).every(q=>q>0),'Continuous living leaf/jamb or stop collision');
+ assert.ok(h[0]+t/2*Math.sin(angle)>right,'Former middle axis must collide');
+ assert.equal(r.interior_door_swing_audit.find(q=>q.entity_id===id).max_sampled_overlap_mm2,0);
+ return {width_mm:w,thickness_mm:t,gaps,field_verified:false,scope:'continuous_rectangular_leaf_body_vs_side_jambs_and_stop; not hardware or whole-room swept volume'};
+}
+report.living_inward_assembly=verifyLivingInwardAssembly(db,view);
+assert.deepEqual(verifyLivingInwardAssembly(reopened,reopenedView),report.living_inward_assembly);
+console.error('LIVING_INWARD_ASSEMBLY '+JSON.stringify(report.living_inward_assembly));
+function verifyBedroomApertureObservation(d){
+ const r=d.records,p=d.survey.photo_surveys.find(q=>q.room_id===1)?.door_photo_profile?.owner_survey_2026_12_16;
+ if(!p)return null;
+ const q=r.door_aperture_evidence.find(q=>q.entity_id==='bedroom-entry'),door=r.rooms.find(q=>q.id===1).geometry.openings.find(q=>q.id==='bedroom-entry');
+ assert.equal(q.clear_passage.observed_width_mm,p.clear_width_mm);
+ assert.equal(q.clear_passage.observation_id,door.owner_survey_id);
+ assert.equal(q.clear_passage.source_status,'owner_measured_width_working_position');
+ assert.ok(Math.abs(q.clear_passage.residual_mm)<1e-8);
+ assert.equal(q.physical_wall_id,null);assert.equal(q.concealed_structural_aperture.ring,null);
+ return q.clear_passage;
+}
+report.bedroom_aperture_observation=verifyBedroomApertureObservation(db);
+assert.deepEqual(verifyBedroomApertureObservation(reopened),report.bedroom_aperture_observation);
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));

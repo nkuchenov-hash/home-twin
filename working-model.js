@@ -2776,7 +2776,21 @@ function instantiateSharedInteriorDoors(db){
  const mid=(a,b)=>a.map((v,i)=>(v+b[i])/2);
  const targets=[];
  const living=r.rooms.find(q=>q.id===5)?.geometry?.openings?.find(q=>q.id==='living-entry')?.working_detail,ls=r.plan_features.find(f=>f.entity_id==='living-entry'&&f.kind==='door_swing');
- if(living&&ls){const b=living.working_leaf_closed_bounds_mm,u=unit(ls.points[0],ls.points[2]),n=[u[1],-u[0]],t=b[4]-b[1];targets.push({id:'living-entry',room:5,prefix:'living-entry-detail-leaf-',origin:ls.points[0].map((v,i)=>v-n[i]*t/2),u,n,w:ls.radius_mm,t,h:b[5]-b[2],z:b[2],projection:living.photo_surface_profile.estimated_hardware_mm.projection,match:a=>/^living-entry-detail-(leaf-|glazing)/.test(a.id),detail:living});}
+ if(living&&ls){
+  const b=living.working_leaf_closed_bounds_mm,t=b[4]-b[1],w=b[3]-b[0],u=unit(ls.points[0],ls.points[2]),n=[u[1],-u[0]];
+  // A positive-depth inward opening requires a working pivot on the room
+  // face, not the middle of the leaf. The closed leaf and frame stay fixed.
+  // The actual hinge offset and opening angle are still unmeasured.
+  const h=[b[3],b[4]],c=[b[0],b[4]],o=h.map((v,i)=>v+u[i]*w);
+  ls.points=[h,c,o];ls.radius_mm=w;ls.axis_status='calculated_opening_face_not_measured';
+  living.working_hinge_world_xy_mm=h.slice();
+  const door=r.rooms.find(q=>q.id===5).geometry.openings.find(q=>q.id==='living-entry');
+  if(door.swing)door.swing.hinge_world_xy_mm=h.slice();
+  const origin=h.map((v,i)=>v-n[i]*t);
+  const old=r.plan_features.find(f=>f.entity_id==='living-entry'&&f.kind==='door_leaf');
+  if(old)old.points=[origin,h,o,o.map((v,i)=>v-n[i]*t)];
+  targets.push({id:'living-entry',room:5,prefix:'living-entry-detail-leaf-',origin,u,n,w,t,h:b[5]-b[2],z:b[2],projection:living.photo_surface_profile.estimated_hardware_mm.projection,match:a=>/^living-entry-detail-(leaf-|glazing)/.test(a.id),detail:living});
+ }
  const bath=r.rooms.find(q=>q.id===2),bo=bath?.geometry?.openings?.find(q=>q.kind==='door'&&q.side==='entrance'),obj=r.objects.find(q=>q.id===63),bp=obj?.photo_review?.surface_profile,br=obj?.photo_review?.reconstruction;
  if(bo?.swing&&bp&&br){
   const h=bo.swing.hinge_world_xy_mm,m=bp.working_estimates_mm,w=br.leaf_width_mm-16,t=m.leaf_thickness;
@@ -2853,7 +2867,7 @@ function instantiateSharedInteriorDoors(db){
  const frameSpecs=[];
  if(living&&ls){
   const b=living.working_leaf_closed_bounds_mm,j=living.working_frame_profile_mm,dep=living.working_frame_depth_mm,outer=living.working_opening_bounds_mm;
-  frameSpecs.push({id:'living-entry',room:5,prefix:'living-entry-shared-frame-',axis:0,inner:[b[0]-m.side_clearance,b[3]+m.side_clearance],outer:[b[0]-m.side_clearance-casing,b[3]+m.side_clearance+casing],wall:[ls.points[0][1]-dep/2,ls.points[0][1]+dep/2],floor:outer[2],head:b[5]+m.clearance_top,top:b[5]+m.clearance_top+casing,match:a=>/^living-entry-detail-(jamb-|head$)|^living-entry-shared-frame-/.test(a.id),detail:living});
+  frameSpecs.push({id:'living-entry',room:5,prefix:'living-entry-shared-frame-',axis:0,inner:[b[0]-m.side_clearance,b[3]+m.side_clearance],outer:[b[0]-m.side_clearance-casing,b[3]+m.side_clearance+casing],wall:[(b[1]+b[4]-dep)/2,(b[1]+b[4]+dep)/2],floor:outer[2],head:b[5]+m.clearance_top,top:b[5]+m.clearance_top+casing,match:a=>/^living-entry-detail-(jamb-|head$)|^living-entry-shared-frame-/.test(a.id),detail:living});
  }
  if(bo?.swing&&bp&&br){
   const h=bo.swing.hinge_world_xy_mm,w=br.leaf_width_mm,zz=bath.geometry.ceiling.world_z_mm-bath.geometry.ceiling.height_mm,t=bp.working_estimates_mm;
@@ -3942,7 +3956,7 @@ function resolveDoorApertureEvidence(r){
  // Extend the same contract to every installed interior door. A fitted
  // return or a frame envelope is not a measurement of concealed masonry.
  const remaining=[
-  {id:'bedroom-entry',axis:0,fit:'bedroom',candidates:['wall-section-10','derived-wall-cut-bedroom-entry-pier'],clear:'working_archive_not_measured'},
+  {id:'bedroom-entry',axis:0,room:1,fit:'bedroom',candidates:['wall-section-10','derived-wall-cut-bedroom-entry-pier'],clear:'working_archive_not_measured'},
   {id:'living-entry',axis:0,fit:'living',candidates:['wall-section-1','wall-section-3'],clear:'working_archive_not_measured'},
   {id:'shower-entry',axis:1,room:6,candidates:['wall-section-0','wall-section-2'],clear:'working_archive_not_measured'},
   {id:'kitchen-entry',axis:0,room:7,candidates:['wall-section-2','wall-section-15'],clear:'working_archive_not_measured'}
@@ -3958,7 +3972,7 @@ function resolveDoorApertureEvidence(r){
   const archive=fit?ext(fit.rough_opening,s.axis):null;
   const row={entity_id:s.id,axis:s.axis,field_verified:false,physical_wall_id:null,
    candidate_wall_ids:s.candidates,
-   clear_passage:{span_mm:clear,width_mm:clear[1]-clear[0],source_status:s.clear},
+   clear_passage:{span_mm:clear,width_mm:clear[1]-clear[0],source_status:opening?.owner_survey_id&&Number.isFinite(opening.actual_clear_width_mm)?'owner_measured_width_working_position':s.clear,...(opening?.owner_survey_id&&Number.isFinite(opening.actual_clear_width_mm)?{observed_width_mm:opening.actual_clear_width_mm,observation_id:opening.owner_survey_id,residual_mm:clear[1]-clear[0]-opening.actual_clear_width_mm}:{})},
    installed_frame:{source_ids:f.frame_section_source_ids.slice(),envelope_span_mm:frame},
    archive_finished_evidence:{span_mm:archive,width_mm:archive?archive[1]-archive[0]:null,source_ids:refs.slice(),source_status:fit?'fitted_existing_returns_not_measured':'archive_opening_faces_not_independently_reconstructed',field_verified:false},
    concealed_structural_aperture:{ring:null,field_verified:false,source_status:'unknown_not_measured'},
