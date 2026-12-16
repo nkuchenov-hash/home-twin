@@ -28,7 +28,7 @@ if(shard==='structure'){
   assert.ok(a.perpendicular_candidates&&a.corner_connected,'HT-Z5 L-wall candidate plan continuity');
   assert.equal(a.vertical_continuity_behind_separator,s.vertical_continuity_behind_separator);
   assert.equal(a.material_boundary_verified,false);assert.equal(a.full_height_verified,false);assert.equal(a.field_verified,false);
-  console.log('HT-Z5-C05-PHOTO-01: owner L topology and archive candidate plan continuity PASS; vertical continuity and exact material boundary unresolved');
+  console.log('HT-Z5-C05-PHOTO-01: owner L topology and archive candidate plan continuity PASS; owner height status preserved; exact material boundary unresolved');
  }
 }
 
@@ -1342,7 +1342,10 @@ console.log('Office return overlap, source preservation, mutation, reopening and
   assert.ok(x<rx&&rx<X&&X<rX);
   assert.ok(Math.abs(a.overlap_plan_area_mm2-(X-rx)*(Y-y))<1e-5);
   const ranges=['face-3439827','face-3437045'].map(id=>span(r.architecture.find(q=>q.id===id).triangles.flat(),2));
-  assert.deepEqual(a.supported_z_ranges_mm,ranges);
+  assert.deepEqual(a.archive_z_ranges_mm,ranges);
+  const confirmed=d.survey.large_cupboard_foam_block_topology?.full_height_wall_confirmed===true&&d.survey.large_cupboard_foam_block_topology?.vertical_continuity_behind_separator===true;
+  assert.equal(a.owner_confirmed_continuity,confirmed);
+  assert.deepEqual(a.supported_z_ranges_mm,confirmed?[[ranges[0][0],ranges[1][1]]]:ranges);
   const surfaces=v.working.surfaces.filter(q=>q.entity_id===right.id&&q.pts.every(p=>Math.abs(p[0]-rx)<1e-5));
   const has=(yy,z)=>surfaces.some(q=>{const [l,h]=span(q.pts,1),[b,t]=span(q.pts,2);return yy>l+1e-6&&yy<h-1e-6&&z>b+1e-6&&z<t-1e-6;});
   for(const [lo,hi] of ranges)for(const t of [.1,.5,.9]){
@@ -1350,7 +1353,14 @@ console.log('Office return overlap, source preservation, mutation, reopening and
    assert.ok(!has((y+Y)/2,z),'Internal right wall/block surface survives at '+z);
    assert.ok(has(c.y_mm[1]+1,z),'Uncovered exterior side lost at '+z);
   }
-  assert.ok(has((y+Y)/2,(ranges[0][1]+ranges[1][0])/2),'Do not remove the unsupported height band');
+  const middle=(ranges[0][1]+ranges[1][0])/2;
+  assert.equal(has((y+Y)/2,middle),!confirmed,'Foam-block continuity at former unsupported band');
+  if(confirmed){
+   assert.equal(a.owner_observation_id,'HT-Z5-C05-PHOTO-01');
+   assert.equal(a.owner_wall_height_mm,d.records.rooms.find(q=>q.id===9).measurement.height_mm);
+   for(let i=0;i<17;i++)for(let j=0;j<11;j++)assert.ok(!has(y+(Y-y)*(i+.37)/17,ranges[0][1]+(ranges[1][0]-ranges[0][1])*(j+.41)/11),'Internal contact in confirmed continuous wall');
+   assert.ok(has(c.y_mm[1]+1,middle),'Exterior surface lost in formerly unsupported band');
+  }
   assert.equal(a.material_boundary_verified,false);
   assert.equal(a.full_height_verified,false);
  };
@@ -1362,8 +1372,14 @@ console.log('Office return overlap, source preservation, mutation, reopening and
  const cupboard=JSON.parse(read('apartment-db.json')),cv={};
  cupboard.records.rooms.find(q=>q.id===9).measurement.entry_cupboard_wall.cupboard_internal_depth_mm=605;
  win.HomeTwinWorking.openDatabase(cv,cupboard);verify(cupboard,cv);
+ const unresolved=JSON.parse(read('apartment-db.json')),uv={};
+ if(unresolved.survey.large_cupboard_foam_block_topology){
+  unresolved.survey.large_cupboard_foam_block_topology.full_height_wall_confirmed=false;
+  unresolved.survey.large_cupboard_foam_block_topology.vertical_continuity_behind_separator=null;
+  win.HomeTwinWorking.openDatabase(uv,unresolved);verify(unresolved,uv);
+ }
 }
-console.log('Foam-block/right-wall contact intervals, unknown band, dimensions and reopening verified');
+console.log('Foam-block/right-wall contact intervals, owner-confirmed continuous band, negative evidence fixture, dimensions and reopening verified');
 
 
 // Cabinet depth is owner data: only the derived mesh and footprint change.

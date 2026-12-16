@@ -1556,14 +1556,18 @@ function reconcileWardrobeRightContact(db){
  const block=r.walls.find(q=>q.id==='wall-section-14'),skins=['face-3439827','face-3437045'].map(id=>face(id));
  const [bx,by,bX,bY]=bounds(block.rings[0]);
  assert(bx<x&&bX>x&&same(bY,y)&&by>=ny-1e-5,'cupboard block/right wall common footprint');
- const ranges=skins.map(q=>{
+ const archiveRanges=skins.map(q=>{
   const pts=q.triangles.flat(),[lo,hi]=ext(pts,2);
   assert(pts.every(p=>same(p[1],by))&&hi>lo,'cupboard back source plane');
   return [Math.max(lo,nz),Math.min(hi,nZ)];
  }).filter(([lo,hi])=>hi>lo).sort((a,b)=>a[0]-b[0]);
- assert(ranges.every((a,i)=>i===0||a[0]>=ranges[i-1][1]),'cupboard back source intervals overlap');
+ assert(archiveRanges.every((a,i)=>i===0||a[0]>=archiveRanges[i-1][1]),'cupboard back source intervals overlap');
+ const owner=db.survey.large_cupboard_foam_block_topology,confirmed=owner?.full_height_wall_confirmed===true&&owner?.vertical_continuity_behind_separator===true;
+ // Owner-confirmed continuous wall: merge contact only within the existing right-wall mesh.
+ const ranges=confirmed?[[Math.max(z,nz),Math.min(Z,nZ)]]:archiveRanges;
+ assert(ranges.every(([lo,hi])=>hi>lo),'cupboard block contact height');
  c.block_contacts=ranges.map(([lo,hi])=>({x_mm:x,y_mm:[by,bY],z_mm:[lo,hi]}));
- c.block_contact_audit={source_refs:[block.id,...skins.map(q=>q.id),near.id],overlap_width_mm:Math.min(bX,bounds(near.rings[0])[2])-x,overlap_plan_area_mm2:(Math.min(bX,bounds(near.rings[0])[2])-x)*(bY-by),excluded_internal_side_area_mm2:ranges.reduce((n,[lo,hi])=>n+(hi-lo)*(bY-by),0),supported_z_ranges_mm:ranges,material_boundary_verified:false,full_height_verified:false};
+ c.block_contact_audit={source_refs:[block.id,...skins.map(q=>q.id),near.id],overlap_width_mm:Math.min(bX,bounds(near.rings[0])[2])-x,overlap_plan_area_mm2:(Math.min(bX,bounds(near.rings[0])[2])-x)*(bY-by),excluded_internal_side_area_mm2:ranges.reduce((n,[lo,hi])=>n+(hi-lo)*(bY-by),0),supported_z_ranges_mm:ranges,archive_z_ranges_mm:archiveRanges,owner_confirmed_continuity:confirmed,owner_observation_id:confirmed?owner.id:null,owner_wall_height_mm:confirmed?Z-z:null,unresolved_upper_contact_mm:confirmed?Math.max(0,Z-nZ):null,material_boundary_verified:false,full_height_verified:false};
  r.wardrobe_right_contact_audit=c;
 }
 
