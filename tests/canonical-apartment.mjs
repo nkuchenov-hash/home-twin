@@ -54,7 +54,9 @@ const r = db.records;
  const profile=room.ceiling_construction.photo_preview_luminaires;
  if(profile){
   const g=room.geometry.ceiling,layout=g.luminaire_layout;
-  assert.equal(layout.actual_count,null);assert.equal(layout.fixtures.length,2);assert.equal(layout.field_verified,false);
+  assert.equal(layout.actual_count,profile.actual_count);assert.equal(layout.fixtures.length,profile.actual_count??profile.observed_count_minimum);assert.equal(layout.field_verified,false);
+  const obs=room.ceiling_construction.owner_lighting_observation;
+  if(obs){assert.equal(layout.fixtures.length,obs.recessed_count);assert.equal(obs.recessed_lamp_type,'GU10');assert.equal(room.ceiling_construction.installed_luminaire_count,obs.recessed_count+obs.vanity_fixture_count);assert.equal(layout.owner_observation.vanity_spot_count,2);assert.equal(layout.owner_observation.vanity_globe_diameter_approx_mm,150);assert.equal(layout.owner_observation.fixture_center_positions_mm,null);}
   assert.ok(geometry.skipObjects.has(7));assert.equal(r.objects.find(q=>q.id===7).current_model,false);
   const a2=t=>Math.abs((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[1][1]-t[0][1])*(t[2][0]-t[0][0]))/2;
   const sum=ceiling.triangles.reduce((n,t)=>n+a2(t),0);
@@ -110,6 +112,13 @@ const r = db.records;
  const entry=m.entry_observations,ea=room.geometry.shower_entry_observation_audit;
  if(entry){
   assert.equal(ea.source_id,entry.id);
+  if(m.frame_profile_observations){
+   const f=m.frame_profile_observations,g=ea.frame_depth_profile,parts=g.source_refs.map(id=>r.architecture.find(q=>q.id===id).triangles.flat());
+   assert.equal(g.wet_main_span.observed_mm,f.wet_main_jamb_clear_span_mm);
+   assert.ok(Math.abs(g.wet_main_span.working_mm-(Math.min(...parts[1].map(p=>p[1]))-Math.max(...parts[0].map(p=>p[1]))))<1e-7);
+   assert.deepEqual(g.high_y_projection_observed_mm,{wet:f.high_y_wet_rebate_projection_mm,corridor:f.high_y_corridor_rebate_projection_mm});
+   assert.equal(g.corridor_main_span_observed_mm,null);assert.equal(g.minimum_passage_depth_section,null);assert.equal(g.field_verified,false);
+  }
   for(const [key,target] of [['depth',entry.depth_mm],['room_offset',entry.room_corner_to_outer_casing_mm],['corridor_offset',entry.corridor_corner_to_outer_casing_mm]]){
    const row=ea[key], [u,v]=row.points_xy_mm;
    assert.equal(row.observed_mm,target);

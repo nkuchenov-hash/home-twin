@@ -5657,7 +5657,7 @@ function syncShowerMeasuredFinish(db){
   db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,archive.id])];
   r.architecture=r.architecture.filter(q=>!q.id.startsWith('shower-recessed-light-'));
   const R=profile.working_outer_diameter_mm/2,L=profile.working_lens_diameter_mm/2,T=profile.working_trim_projection_mm,D=profile.working_lens_recess_mm,N=48;
-  assert(R>L&&L>0&&T>0&&D>=0&&profile.fixtures.length===profile.observed_count_minimum,'Shower visible recessed fixture profile');
+  assert(R>L&&L>0&&T>0&&D>=0&&profile.fixtures.length===(profile.actual_count??profile.observed_count_minimum),'Shower visible recessed fixture profile');
   const limits=[ext(ceiling.flat(),0),ext(ceiling.flat(),1)],cross=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
   const slice=(poly,a,b,sign)=>{
    const out=[];for(let i=0;i<poly.length;i++){
@@ -5695,7 +5695,7 @@ function syncShowerMeasuredFinish(db){
   const net=visible.reduce((n,t)=>n+area(t),0),gross=ceiling.reduce((n,t)=>n+area(t),0);
   assert(Math.abs(gross-net-fixtures.length*ringArea(R))<.01,'Shower ceiling aperture area must be exact');
   r.architecture.find(q=>q.id===id).triangles=visible;
-  Object.assign(room.geometry.ceiling,{gross_area_m2:gross/1e6,visible_gypsum_area_m2:net/1e6,preview_apertures_area_mm2:gross-net,luminaire_layout:{source_id:profile.id,actual_count:profile.actual_count,observed_count_minimum:profile.observed_count_minimum,fixtures,field_verified:false,lighting_simulated:false}});
+  Object.assign(room.geometry.ceiling,{gross_area_m2:gross/1e6,visible_gypsum_area_m2:net/1e6,preview_apertures_area_mm2:gross-net,luminaire_layout:{source_id:profile.id,actual_count:profile.actual_count,observed_count_minimum:profile.observed_count_minimum,fixtures,owner_observation:room.ceiling_construction.owner_lighting_observation??null,field_verified:false,lighting_simulated:false}});
  }
 
  const wall=r.wall_finishes.find(f=>f.id==='shower-wall-tile'),ff=r.floor_finishes.find(f=>f.id==='shower-floor-tile');
@@ -5862,6 +5862,15 @@ function syncShowerMeasuredFinish(db){
      const high=gap.conditional_outer_casing_y_mm[1],clearHigh=high-K.observed_mm,clearLow=clearHigh-C,wetHigh=high+targetShift;
      const jamb=r.architecture.find(q=>q.id==='shower-entry-shared-frame-jamb-right-edges'),jambInner=Math.min(...jamb.triangles.flat().map(p=>p[1]));
      targetProfile={reference:'relative_to_working_entrance_casing_not_absolute',corridor_outer_mm:[high-J,high],wet_outer_mm:[wetHigh-M.observed_mm,wetHigh],clear_mm:[clearLow,clearHigh],corridor_other_side_outer_to_clear_mm:J-K.observed_mm-C,wet_other_side_outer_to_clear_mm:M.observed_mm-L.observed_mm-C,required_clear_edge_shift_mm:clearHigh-edge,working_high_jamb_inner_mm:jambInner,target_edge_beyond_working_jamb_inner_mm:clearHigh-jambInner,field_verified:false};
+    }
+    // SH-Q06 describes different depth sections of the same high-Y jamb.
+    // Do not add the two projections or force them into the symmetric archive stop.
+    const fp=m.frame_profile_observations;
+    if(fp){
+     const f=r.plan_features.find(q=>q.entity_id==='shower-entry'&&q.kind==='door_opening_symbol'),jambs=f.frame_section_source_ids.map(id=>r.architecture.find(q=>q.id===id)).sort((a,b)=>ext(a.triangles.flat(),1)[0]-ext(b.triangles.flat(),1)[0]);
+     const span=ext(jambs[1].triangles.flat(),1)[0]-ext(jambs[0].triangles.flat(),1)[1];
+     const projection=ext(jambs[1].triangles.flat(),1)[0]-edge;
+     room.geometry.shower_entry_observation_audit.frame_depth_profile={source_id:fp.id,wet_main_span:{observed_mm:fp.wet_main_jamb_clear_span_mm,working_mm:span,residual_mm:span-fp.wet_main_jamb_clear_span_mm},corridor_main_span_observed_mm:fp.corridor_main_jamb_clear_span_mm,high_y_projection_observed_mm:{wet:fp.high_y_wet_rebate_projection_mm,corridor:fp.high_y_corridor_rebate_projection_mm},working_single_stop_projection_mm:projection,opposite_projection_observed_mm:fp.opposite_jamb_rebate_projection_mm,minimum_passage_depth_section:null,source_refs:[...f.frame_section_source_ids,stopId],status:'distinct_depth_sections_not_yet_reconstructed',field_verified:false};
     }
     room.geometry.shower_entry_observation_audit.casing_to_passage={source_id:'SH-Q05',status:[K,L,M].every(q=>q.observed_mm!=null)?'owner_measurements_present':'awaiting_owner',K,L,M,actual_wet_minus_corridor_outer_edge_mm:L.actual_mm-K.actual_mm,target_wet_minus_corridor_outer_edge_mm:targetShift,target_profile:targetProfile,field_verified:[K,L,M].every(q=>q.field_verified)};
    }
