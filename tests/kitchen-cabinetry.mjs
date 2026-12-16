@@ -215,3 +215,9 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
  const rv={};win.HomeTwinWorking.openDatabase(rv,a.d);check(eq(rv.working.architectural_plan,a.v.working.architectural_plan)&&eq(a.d.records.kitchen_graphite_return_audit,k),'K04 reopen idempotence');
  console.log('K04 graphite return, shared floor/ceiling/section/elevations, isolated mutation and reopen PASS');
  }
+
+{
+ const item=a.d.records.inventory.items.find(x=>x.source==='archive'&&x.source_id===89);
+ check(item.room_id===7&&item.footprint_room_id===null&&item.room_status==='photo_observed_archive_candidate'&&item.physical_status==='superseded'&&item.source_photo_refs.includes('K-photo-04'),'K04 archive footprint conflict does not erase photo-supported identity');
+ console.log('K04 historical cabinet 89 provenance and superseded identity PASS');
+}

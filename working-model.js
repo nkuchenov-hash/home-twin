@@ -1456,6 +1456,18 @@ function inventoryApartment(db){
   if(hasBounds(b))o.preview_bounds=b;
   const photos=[...new Set(o.photos||[])];items.push(record(o,b,'photo',Number(o.room)||null,photos));
  }
+ // Existing kitchen cabinet identities are explicitly supported by the photo
+ // module inventory; do not reclassify a superseded archival body as foreign
+ // merely because its inaccurate footprint crosses the measured wall.
+ const kitchen=r.kitchen_geometry_audit?.cabinet_reconstruction;
+ for(const module of kitchen?.modules||[]){
+  const item=items.find(q=>q.source==='archive'&&q.source_id===module.archive_id);
+  const old=r.objects.find(q=>q.id===module.archive_id),active=r.photo_objects.find(q=>q.id===old?.render_suppressed_by);
+  assert(item&&old&&active&&active.room===7&&active.supersedes_archive_ids?.includes(old.id),'Kitchen archive association requires current photo replacement');
+  assert(kitchen.source_refs.includes(module.photo),'Kitchen archive association needs known photo evidence');
+  item.footprint_room_id=item.room_id;item.room_id=7;item.room_status='photo_observed_archive_candidate';
+  item.source_photo_refs=[module.photo];item.photo_match_status='archive_candidate_not_geometry_verified';
+ }
  // Photo-observed room association and archive footprint are independent evidence.
  // Keep the existing archive identity; a photo match is a candidate, not an accepted mesh.
  const showerSurvey=(db.survey.photo_surveys||[]).find(q=>q.room_id===6&&q.feature_id==='shower-photo-survey-2026-12-16');
