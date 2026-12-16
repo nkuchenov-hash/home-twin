@@ -2451,6 +2451,19 @@ function auditLivingMeasuredDepth(db){
  Object.assign(d,{a:[x,south,z],b:[x,north,z],observed_mm:obs.value_mm,calculated_mm:value,length_mm:value,residual_mm:value-obs.value_mm,source_status:Math.abs(value-obs.value_mm)<.5?'measured':'calculated_unverified'});
  r.living_measured_depth_audit={observation_id:obs.id,observed_mm:obs.value_mm,calculated_mm:value,residual_mm:value-obs.value_mm,window_wall_y_mm:north,wardrobe_end_y_mm:south,required_wardrobe_end_y_mm:north-obs.value_mm,required_reference_corner_y_mm:north-obs.value_mm-w.measurement.length_mm,current_reference_corner_y_mm:w.working.anchor[1],status:Math.abs(value-obs.value_mm)<.5?'agrees':'unresolved_constraint_conflict'};
 }
+// Independent physical datum: use the installed living-side cut casing, not the solved chain.
+function auditWardrobePhotoDatum(db){
+ const s=db.survey.additional_surveys.find(q=>q.id==='wardrobe'),photo=s?.length_reference?.photo_observation;
+ if(!photo?.physical_reference_identified)return;
+ const r=db.records,d=r.living_measured_depth_audit,side=r.architecture.find(q=>q.id==='face-3439785');
+ const door=r.plan_features.find(q=>q.kind==='door_opening_symbol'&&q.entity_id==='living-entry'),wall=side.triangles.flat(),leaf=ext(door.closed_leaf,1);
+ const items=door.casings.map(c=>{const pts=r.architecture.find(q=>q.id===c.entity_id).triangles.flat();return {id:c.entity_id,x:ext(pts,0),y:ext(pts,1),planX:ext(c.points,0),planY:ext(c.points,1)};}).filter(c=>c.x[0]>Math.max(...door.closed_leaf.map(p=>p[0]))&&c.y[0]>=leaf[1]-.01);
+ assert(items.length===1,'Unique room-facing cut casing datum');
+ const c=items[0],x=wall[0][0],y=c.y[1],gap=Math.abs(c.x[1]-x),res=d.wardrobe_end_y_mm-y-s.length_mm;
+ const planMatches=c.x.every((v,i)=>Math.abs(v-c.planX[i])<.01)&&c.y.every((v,i)=>Math.abs(v-c.planY[i])<.01);
+ const [lo,hi]=ext(wall,1),onWall=c.y[0]>=lo-.01&&y<=hi+.01;
+ r.wardrobe_photo_datum_audit={observation_id:photo.id,casing_id:c.id,wall_id:side.id,visible_corner_xy_mm:[x,y],casing_depth_interval_mm:c.y,edge_to_wall_gap_mm:gap,plan_matches_mesh:planMatches,edge_on_wall_return:onWall,required_corner_y_mm:d.required_reference_corner_y_mm,physical_wardrobe_length_mm:d.wardrobe_end_y_mm-y,observed_wardrobe_length_mm:s.length_mm,physical_length_residual_mm:res,required_shift_mm:d.required_reference_corner_y_mm-y,closed_leaf_room_face_y_mm:leaf[1],status:Math.abs(res)<.01&&gap<.01&&planMatches&&onWall?'geometry_agrees_with_photo_datum':'unresolved_physical_datum_conflict',field_verified:false};
+}
 function anchorWardrobeToLivingCorner(db){
  const r=db.records,wardrobe=r.rooms.find(q=>q.id===9),living=r.rooms.find(q=>q.id===5);
  const survey=db.survey.additional_surveys.find(q=>q.id==='wardrobe'),reference=survey?.length_reference;
@@ -5338,6 +5351,7 @@ function openDatabase(D,db){
  syncMeasuredEntryCoatRack(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
+ auditWardrobePhotoDatum(db);
  resolveOfficeLivingPartition(db);
  normalizeLivingStraightCornerSkin(db);
  conformLivingCornerEdge(db);
