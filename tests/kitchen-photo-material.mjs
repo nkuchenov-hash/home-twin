@@ -42,3 +42,18 @@ assert.deepEqual(v0.working.surfaces,view.working.surfaces);
 assert.deepEqual(v0.working.architectural_plan,view.working.architectural_plan);
 assert.deepEqual(fallback.records.floors,r.floors);
 console.log('K03 texture module mutation and unchanged physical geometry PASS');
+
+ 
+// K07: the actual downsampled photo bytes are versioned separately from geometry.
+{
+ const s=db.records.kitchen_geometry_audit.cabinet_reconstruction,m=s.worktop_reconstruction.material;
+ const {createHash}=await import('node:crypto'),uri=read(m.texture_asset).trim();
+ assert.ok(uri.startsWith('data:image/jpeg;base64,'));
+ const bytes=Buffer.from(uri.split(',')[1],'base64');
+ assert.equal(createHash('sha256').update(bytes).digest('hex'),m.texture_decoded_jpeg_sha256);
+ assert.deepEqual(m.texture_resolution_px,[128,410]);
+ assert.equal(m.texture_parent_sha256,m.source_candidate_sha256);
+ assert.equal(m.physical_repeat_mm,null);
+ assert.equal(s.runtime_audit.worktop_datums.worktop_texture_grid.physical_scale_verified,false);
+ console.log('K07 actual photo-albedo asset bytes, provenance and uncalibrated scale PASS');
+}

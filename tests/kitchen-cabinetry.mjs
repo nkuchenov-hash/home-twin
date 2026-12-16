@@ -149,3 +149,16 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
  check(rx.every(p=>p[0]>sinkBounds[0]+(sinkBounds[2]-sinkBounds[0])*sinkProfile.bowl_width_fraction&&p[0]<sinkBounds[2]),'K09 ribs remain on wing');
  console.log('K09 exterior tube normals, side levers, attached cross-wing relief and isolated mutation PASS');
 }
+
+ 
+// K07 physical UV coordinates are derived from the same L envelope as the actual mesh.
+{
+ const uv=w.worktop_texture_grid,mat=q.worktop_reconstruction.material;
+ check(uv.id===mat.texture_id&&eq(uv.grid_mm,[w.front_planes_mm.cooking,w.front_planes_mm.sink,...mat.working_repeat_mm]),'K07 canonical texture origin and repeat');
+ check(eq(uv.z_range_mm,[shell.z0,shell.z1])&&uv.physical_scale_verified===false,'K07 texture follows slab and preserves unknown scale');
+ const m=open(d=>{const x=d.records.kitchen_geometry_audit.cabinet_reconstruction;x.owner_request.actual_depths_mm=[610,620];x.worktop_reconstruction.material.working_repeat_mm=[610,1952];});
+ const u=m.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.worktop_datums;
+ check(eq(u.worktop_texture_grid.grid_mm,[u.front_planes_mm.cooking,u.front_planes_mm.sink,610,1952])&&u.worktop_texture_grid.grid_mm[0]===uv.grid_mm[0]-10&&u.worktop_texture_grid.grid_mm[1]===uv.grid_mm[1]+20,'K07 UV mutation reaches measured datum');
+ check(eq(m.d.records.architecture,a.d.records.architecture),'K07 material mutation does not alter architecture');
+ console.log('K07 photo texture canonical UV origin, repeat, edge level and mutation PASS');
+}

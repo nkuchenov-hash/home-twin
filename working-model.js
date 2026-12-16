@@ -6953,6 +6953,7 @@ function reconstructKitchenWorktop(db){
  }
  w.geometry_status='working_uncut_outer_envelope_cutouts_pending';
  w.worktop_object_id=c.id;w.worktop_area_mm2=area;
+ if(mat.texture_asset){const repeat=mat.physical_repeat_mm??mat.working_repeat_mm;assert(repeat?.length===2&&repeat.every(v=>Number.isFinite(v)&&v>0),'K07 valid material repeat');w.worktop_texture_grid={id:mat.texture_id,grid_mm:[x2,y2,...repeat],z_range_mm:[z0,z1],grain_axis:mat.grain_axis,physical_scale_verified:mat.physical_repeat_mm!=null,status:mat.texture_scale_status};}
  const contact=s.owner_request.sink_wall_contact_observation;
  if(contact){
   const archiveResidual=w.wall_span_audit.sink.span_outside_source_face_mm;
