@@ -1099,6 +1099,14 @@ const sillTop=sill.preview_bounds[1][2],topArea=woodVerts.reduce((sum,v,i)=>{if(
 near(topArea,sill.parts.reduce((sum,p)=>sum+p[3]*p[4],0),'Continuous wood covers entire sill top exactly once');
 {const again={};engine.openDatabase(again,JSON.parse(JSON.stringify(db)));assert.deepEqual(again.photo_layer.objects.find(q=>q.id===1022&&Number(q.room)===2).parts,sill.parts,'Bath sill changes on reopening');}
 
+const lowerBathBox=r.photo_objects.find(q=>q.id===1031),boxTiles=woodFixture(lowerBathBox.parts[0],lowerBathBox,0);
+assert.deepEqual(lowerBathBox.tile_finish.tile_dimensions_mm,[180,115]);
+assert.equal(lowerBathBox.tile_finish.grout_mm,3);
+assert.ok(boxTiles.length>100&&new Set(boxTiles.map(v=>v[6].join(','))).size===2,'Lower bathroom box must show measured tile and grout module');
+assert.ok(boxTiles.every(v=>v.slice(0,3).every((x,j)=>x>=lowerBathBox.preview_bounds[0][j]-.001&&x<=lowerBathBox.preview_bounds[1][j]+.001)),'Box tile outside measured envelope');
+const toiletWood=r.photo_objects.find(q=>q.id===1018),lidWood=woodFixture(toiletWood.parts[4],toiletWood,4),seatWood=woodFixture(toiletWood.parts[2],toiletWood,2);
+assert.ok(new Set(lidWood.map(v=>v[6].join(','))).size>10&&new Set(seatWood.map(v=>v[6].join(','))).size>10,'Wooden toilet seat or lid still flat');
+assert.ok(lidWood.some(v=>v[6].join(',')===woodRGB('#eeeae0').join(',')),'Photo-observed lid bumpers missing');
 const radiatorParts=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(x=>x,p=>[p]);const bathRad=r.photo_objects.find(q=>q.id===1023),radBody=bathRad.parts[0],radGrille=radiatorParts(radBody,bathRad,0);assert.ok(radGrille.length>40,'Open radiator top grille missing');assert.ok(radGrille.every(p=>p.slice(0,3).every((a,j)=>a>=radBody[j]&&a+p[j+3]<=radBody[j]+radBody[j+3]+.001)),'Radiator grille outside canonical envelope');
 const textileMesh=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(x=>x,()=>[]);
 for(const id of [1033,1034,1036]){const o=r.photo_objects.find(q=>q.id===id),i=id===1034?1:0,p=o.parts[i],v=textileMesh(p,o,i);assert.ok(v.length>1000,'Hanging textile has no drape mesh: '+id);assert.ok(v.every(a=>a.slice(0,3).every((x,j)=>x>=p[j]-1e-6&&x<=p[j]+p[j+3]+1e-6)),'Textile escapes working envelope');if(id!==1036)assert.equal(new Set(v.map(a=>a[6])).size,2,'Striped towel lost its two colours');}
