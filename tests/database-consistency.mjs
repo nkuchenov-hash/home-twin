@@ -7,8 +7,12 @@ new Function('window',read('working-model.js'))(win);
 win.HomeTwinWorking.openDatabase({},db);
 const r=db.records,p=db.meta.consistency_policy,issues=[];
 // Owner-directed removals are scoped to office; bathroom ID 1022 is unrelated.
-const officeRemovedSource=new Set([1011,1013,1014,1021,1022]),officeRemovedActive=new Set([1011,1013,1014,14021,14022]);
+const officeRemovedSource=new Set([1011,1013,1021,1022]),officeRemovedActive=new Set([1011,1013,14021,14022]);
 const officeSurvey=db.survey.photo_surveys.find(q=>q.room_id===4);
+const retainedShelf=officeSurvey.objects.find(o=>o.id===1014),activeShelf=r.photo_objects.find(o=>o.id===1014&&Number(o.room)===4);
+assert.ok(retainedShelf&&activeShelf,'Measured office shelf must remain in source and active model');
+assert.deepEqual(retainedShelf.owner_measurements_mm,{width:720,depth:293,overall_height:1730});
+assert.deepEqual(activeShelf.actual_dimensions_mm,[293,720,1730]);
 assert.ok(officeSurvey.objects.every(o=>!officeRemovedSource.has(o.id)),'Owner-removed office object in source survey');
 assert.ok(r.photo_objects.every(o=>Number(o.room)!==4||!officeRemovedActive.has(o.id)),'Owner-removed office object restored in active geometry');
 assert.ok(r.photo_objects.some(o=>Number(o.room)===4&&o.id===1010),'Office synthesizer must remain');

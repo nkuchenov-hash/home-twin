@@ -35,7 +35,7 @@
 - Inspect actual WebGL output and object shapes, not just database dimensions or bounding boxes. Continue object-by-object bathroom reconstruction using the existing archived photo references; preserve confirmed owner measurements.
 
 ## Owner-directed office removals (2026-12-15)
-- Do not restore the office (room 4) wooden wall panels (1013), open wooden shelving (1014), entrance audio speakers/subwoofer (1011), or floor plant beside the audio equipment (survey 1022 / canonical 14022). They are intentionally absent, even if visible in archived photographs or SketchUp assets. Preserve the electronic piano/synthesizer (1010), its stand, radiators, and unrelated items. No substitute objects or archival reactivation without a new explicit owner instruction.
+- Do not restore the office (room 4) wooden wall panels (1013), entrance audio speakers/subwoofer (1011), or floor plant beside the audio equipment (survey 1022 / canonical 14022). They are intentionally absent, even if visible in archived photographs or SketchUp assets. Preserve the electronic piano/synthesizer (1010), its stand, radiators, and unrelated items. No substitute objects or archival reactivation without a new explicit owner instruction.
 
 - Permanently remove all five office windowsill topiary balls and pots (office survey 1021 / canonical 14021). Do not reconstruct from archived photographs, cached objects, or substitute decorations without explicit owner instruction. Preserve unrelated white spherical light fixtures. PVC sill visible boundary must exclude coincident wall/reveal caps by actual polygon subtraction; never use depth bias to hide duplicate surfaces or alter owner dimensions.
 
@@ -47,3 +47,5 @@
 
 ## Owner-directed bathroom sill continuity (2026-12-15)
 - Bathroom wooden windowsill (room 2, object 1022) must be a single uninterrupted wooden surface from frame to front edge, with the same material across the full stepped footprint. Derive the whole shape from the shared window geometry and existing provisional projection; do not generate a second architectural sill or internal contact faces. Actual sill dimensions remain unmeasured.
+
+- Owner correction 2026-12-16: preserve desk-side open wooden shelf (1014), measured width 720, depth 293, height 1730 mm, with original survey parts and placement. Do not remove any existing furniture without explicit object-specific owner approval. Do not reactivate unrelated legacy archive groups to restore a canonical object.
