@@ -4532,8 +4532,20 @@ function normalizeWallComponentSections(db){
   if(w.ring_composition!=='union_of_exterior_components')continue;
   const input=w.rings,triangles=triangulateWallComponentUnion(input);
   assert(triangles.length,'empty declared wall component union '+w.id);
-  w.rings=triangles.map(t=>[...t,t[0]]);
-  audit.push({id:w.id,input_ring_count:input.length,union_triangle_count:triangles.length,union_area_mm2:triangles.reduce((n,t)=>n+area(t),0),source:w.ring_composition_source});
+  const unionArea=triangles.reduce((n,t)=>n+area(t),0);
+  // Clipping and ownership subtraction emit disjoint convex cells. A
+  // second union sweep would split these cells at artificial diagonals
+  // despite preserving the physical area. Keep them if the independent
+  // union calculation proves there is no material overlap.
+  const convex=ring=>{
+   const p=ring.slice(0,-1);
+   if(p.length<3||ring[0][0]!==ring.at(-1)[0]||ring[0][1]!==ring.at(-1)[1]||area(p)<=1e-10)return false;
+   const turns=p.map((a,i)=>{const b=p[(i+1)%p.length],c=p[(i+2)%p.length];return (b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);});
+   return turns.every(v=>v>=-1e-8)||turns.every(v=>v<=1e-8);
+  };
+  const retain=input.every(convex)&&Math.abs(input.reduce((n,t)=>n+area(t),0)-unionArea)<=1e-7;
+  if(!retain)w.rings=triangles.map(t=>[...t,t[0]]);
+  audit.push({id:w.id,input_ring_count:input.length,union_triangle_count:triangles.length,union_area_mm2:unionArea,source:w.ring_composition_source,retained_disjoint_cells:retain});
  }
  r.wall_component_union_audit=audit;
 }

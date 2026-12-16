@@ -515,6 +515,16 @@ assert.ok(report.plan.plan_length_mm>0&&report.plan.matched_mm>0&&report.mesh.so
 const contactSnapshot=d=>JSON.stringify(d.records.walls.filter(q=>['wall-section-5','wall-section-6','wall-section-11','derived-wall-cut-bedroom-entry-pier'].includes(q.id)).map(q=>({id:q.id,rings:q.rings,west:q.west_internal_contact,junction:q.junction_contacts})));
 const reopened=JSON.parse(JSON.stringify(db)),reopenedView={},contactBefore=contactSnapshot(reopened);
 win.HomeTwinWorking.openDatabase(reopenedView,reopened);
+// A material union can be decomposed into cells, but reopening may not
+// introduce artificial edges into an already disjoint wall section.
+const officePartition=x=>x.records.walls.find(q=>q.id==='wall-section-12');
+assert.deepEqual(officePartition(reopened).rings,officePartition(db).rings,'Office/corridor wall component cells must survive reopening unchanged');
+const officeUnion=reopened.records.wall_component_union_audit.find(q=>q.id==='wall-section-12');
+assert.equal(officeUnion.retained_disjoint_cells,true,'Reopen must retain a geometrically verified disjoint partition');
+const officeArea=officePartition(reopened).rings.reduce((n,p)=>n+Math.abs(p.reduce((a,x,i)=>{const y=p[(i+1)%p.length];return a+x[0]*y[1]-x[1]*y[0]},0))/2,0);
+assert.ok(Math.abs(officeArea-officeUnion.union_area_mm2)<1e-7,'Disjoint cells retain the same physical union area');
+report.office_partition_reopen={ring_count:officePartition(reopened).rings.length,union_area_mm2:officeArea,retained_disjoint_cells:true};
+
 assert.equal(contactSnapshot(reopened),contactBefore,'Bathroom/bedroom common contacts must survive reopening unchanged');
 report.bathroom_west_contact_reopen=verifyBathroomWestContact(reopened,reopenedView);
 report.bedroom_bathroom_contacts_reopen=verifyBedroomBathroomContacts(reopened,reopenedView);
