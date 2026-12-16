@@ -36,3 +36,5 @@
 
 ## Owner-directed office removals (2026-12-15)
 - Do not restore the office (room 4) wooden wall panels (1013), open wooden shelving (1014), entrance audio speakers/subwoofer (1011), or floor plant beside the audio equipment (survey 1022 / canonical 14022). They are intentionally absent, even if visible in archived photographs or SketchUp assets. Preserve the electronic piano/synthesizer (1010), its stand, radiators, and unrelated items. No substitute objects or archival reactivation without a new explicit owner instruction.
+
+- Permanently remove all five office windowsill topiary balls and pots (office survey 1021 / canonical 14021). Do not reconstruct from archived photographs, cached objects, or substitute decorations without explicit owner instruction. Preserve unrelated white spherical light fixtures. PVC sill visible boundary must exclude coincident wall/reveal caps by actual polygon subtraction; never use depth bias to hide duplicate surfaces or alter owner dimensions.

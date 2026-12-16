@@ -1512,13 +1512,14 @@ function applyRoomPhotoSurvey(db,room){
  const r=db.records,anchor=room.working.anchor,hidden=new Set(survey.superseded_archive_ids||[]);
  // Migrate old office survey IDs that overlapped the bathroom namespace.
  const canonicalId=id=>room.id===4&&id>=1015&&id<=1023?14000+(id-1000):id;
- const ids=new Set(survey.objects.map(q=>canonicalId(q.id))),foreignIds=new Set(r.photo_objects.filter(q=>Number(q.room)!==room.id).map(q=>q.id));
- assert(ids.size===survey.objects.length&&[...ids].every(id=>!foreignIds.has(id)),'уникальные идентификаторы фотообъектов');
+ const excluded=new Set((survey.owner_excluded_object_ids||[]).map(canonicalId)),activeObjects=survey.objects.filter(q=>!excluded.has(canonicalId(q.id)));
+ const ids=new Set(activeObjects.map(q=>canonicalId(q.id))),foreignIds=new Set(r.photo_objects.filter(q=>Number(q.room)!==room.id).map(q=>q.id));
+ assert(ids.size===activeObjects.length&&[...ids].every(id=>!foreignIds.has(id)),'уникальные идентификаторы фотообъектов');
  // The desk accessories were reconstructed at the original provisional tabletop height.
  // Resolve their vertical support against the canonical desk every time the room is built.
  const desk=room.id===4?survey.objects.find(o=>canonicalId(o.id)===14015):null;
  const deskTop=desk?.parts?.length?Math.max(...desk.parts.map(p=>p[2]+p[5])):null;
- const mapped=survey.objects.map(o=>{
+ const mapped=activeObjects.map(o=>{
   const onDesk=room.id===4&&canonicalId(o.id)===14019&&Number.isFinite(deskTop);
   const localBottom=onDesk?Math.min(...o.parts.map(p=>p[2])):0;
   const supportShift=onDesk?deskTop-localBottom:0;
@@ -1527,7 +1528,7 @@ function applyRoomPhotoSurvey(db,room){
   assert(parts.length&&parts.every(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0)),'фотокомпоненты');
   return {...o,id:canonicalId(o.id),room:room.id,parts,preview_bounds:bounds,photos:o.photos||[],status:'photo_reference_reconstruction',geometry_status:o.external_mesh?'owner_supplied_product_mesh_position_unverified':o.owner_measurements_mm?'owner_measured_dimensions_visual_shape_unverified':'visual_estimate_not_measured',actual_dimensions_mm:Array.isArray(o.actual_dimensions_mm)?o.actual_dimensions_mm:null,actual_coordinates_mm:null};
  });
- r.photo_objects=[...r.photo_objects.filter(q=>Number(q.room)!==room.id||!ids.has(canonicalId(q.id))),...mapped];
+ r.photo_objects=[...r.photo_objects.filter(q=>Number(q.room)!==room.id||(!ids.has(canonicalId(q.id))&&!excluded.has(canonicalId(q.id)))),...mapped];
  for(const o of r.objects){if(hidden.has(o.id)){o.source_status='superseded_photo';o.current_model=false;}}
  db.meta.photo.archive_hidden_in_preview=[...new Set([...(db.meta.photo.archive_hidden_in_preview||[]),...hidden])];
  db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,...hidden])];
@@ -3903,6 +3904,44 @@ function applyArchiveExclusions(db){
   o.max[j]=Math.min(o.max[j],limit);o.source_status='archive_partial_owner_exclusion';
  }
 }
+// Derive the visible boundary at PVC sill contacts from the canonical solids.
+ // The buried coplanar wall/reveal cap is not a second visible finish.
+ // Preserve closed structural bodies and all measured coordinates.
+function visiblePvcSillContacts(surfaces,r){
+ const eps=1e-6,cross=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+ const size=p=>p.length<3?0:Math.abs(p.slice(1,-1).reduce((s,q,i)=>s+cross(p[0],q,p[i+2]),0))/2;
+ const clip=(poly,a,b,sign)=>{
+  const out=[];
+  for(let i=0;i<poly.length;i++){
+   const p=poly[i],q=poly[(i+1)%poly.length],u=sign*cross(a,b,p),v=sign*cross(a,b,q);
+   if(u>=-eps)out.push(p);
+   if((u>eps&&v< -eps)||(u< -eps&&v>eps)){const t=u/(u-v);out.push(p.map((x,j)=>x+(q[j]-x)*t));}
+  }
+  return size(out)>eps?out:[];
+ };
+ const subtract=(poly,tri)=>{
+  let inside=poly;const parts=[],sign=cross(tri[0],tri[1],tri[2])>=0?1:-1;
+  for(let i=0;i<3&&inside.length;i++){const a=tri[i],b=tri[(i+1)%3],out=clip(inside,a,b,-sign);if(out.length)parts.push(out);inside=clip(inside,a,b,sign);}
+  return size(inside)>eps?parts:[poly];
+ };
+ const audit=[];
+ for(const sill of r.architecture.filter(a=>a.material_id==='white-pvc-window-sill'&&!a.render_suppressed_by)){
+  const z=Math.max(...sill.triangles.flat().map(p=>p[2])),top=sill.triangles.filter(t=>t.every(p=>Math.abs(p[2]-z)<eps)&&size(t)>eps);
+  const pts=top.flat(),lo=[0,1].map(j=>Math.min(...pts.map(p=>p[j]))),hi=[0,1].map(j=>Math.max(...pts.map(p=>p[j])));
+  surfaces=surfaces.flatMap(a=>{
+   const t=a.pts;
+   if(!['wall','reveal','architecture','trim'].includes(a.kind)||!t.every(p=>Math.abs(p[2]-z)<eps)||[0,1].some(j=>Math.max(...t.map(p=>p[j]))<=lo[j]+eps||Math.min(...t.map(p=>p[j]))>=hi[j]-eps))return [a];
+   let pieces=[t];for(const q of top)pieces=pieces.flatMap(p=>subtract(p,q));
+   const loss=size(t)-pieces.reduce((s,p)=>s+size(p),0);
+   if(loss<=eps)return [a];
+   audit.push({sill_id:sill.id,surface_id:a.entity_id,removed_coplanar_mm2:loss});
+   return pieces.flatMap(p=>p.slice(1,-1).map((q,i)=>[p[0],q,p[i+2]]).filter(f=>size(f)>eps).map(pts=>({...a,pts})));
+  });
+ }
+ r.pvc_sill_contact_audit=audit;
+ return surfaces;
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  // Runtime derived bodies must be rebuilt from source on every load.
@@ -3985,7 +4024,7 @@ function openDatabase(D,db){
   assert(mesh&&JSON.stringify(mesh.triangles)===JSON.stringify(verticalPrismTriangles(body)),'legacy transform diverged from resolved body '+body.id);
   assert(JSON.stringify(section?.rings??null)===JSON.stringify(expected?.rings??null),'legacy section diverged from resolved body '+body.id);
  }
- D.working.surfaces=uniqueRenderTriangles(D.working.surfaces);
+ D.working.surfaces=uniqueRenderTriangles(visiblePvcSillContacts(D.working.surfaces,r));
  D.working.architectural_plan=architecturalPlan(r);
  r.wall_floor_intersection_audit=auditWallFloorIntersections(r);
  D.source_records=m.source_records;D.canonical=db;D.root_faces_2018=[];

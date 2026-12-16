@@ -249,6 +249,7 @@ for(const id of ['office-detail-far-sill','office-detail-left-sill','bedroom-end
  assert.equal(f.length,1,'Duplicate or missing sill plan contour: '+id);assert.deepEqual(f[0].points,a.plan_ring);
 }
 
+assert.ok(r.pvc_sill_contact_audit.some(a=>a.sill_id==='office-detail-far-sill'&&a.removed_coplanar_mm2>0),'Office sill/wall coplanar contact not resolved');
 const photoOffice=r.photo_objects.filter(o=>Number(o.room)===office.id);
 const officeSofa=photoOffice.find(o=>o.id===1008);
 assert.ok(officeSofa&&officeSofa.parts.length===officeSofa.part_roles.length,'Office sofa must remain one canonical furniture object');
@@ -318,7 +319,7 @@ for(const id of retainedOfficeIds)assert.ok(photoOffice.some(o=>o.id===id&&o.par
 // Architectural plans are not interior decoration inventories. Retain the objects in 3D.
 const planRoles=new Set(['furniture','fixed_equipment','visual_only']);
 assert.ok(r.photo_objects.every(o=>planRoles.has(o.plan_role)),'Photo object lacks canonical drawing visibility');
-const visualOnlyNames=['Синий ковёр','Растения на подоконнике','Две картины за спинкой дивана','Подвесной светильник'];
+const visualOnlyNames=['Синий ковёр','Две картины за спинкой дивана','Подвесной светильник'];
 for(const name of visualOnlyNames){
  const o=photoOffice.find(x=>x.name===name);
  assert.equal(o?.plan_role,'visual_only','Decor wrongly included on architectural drawing: '+name);
@@ -375,8 +376,9 @@ for(const [id,dims,actual,side] of [[1012,[800,67,500],[800,67,500],'far'],[1402
 }
 assert.equal(r.architecture.filter(q=>q.id.startsWith('office-radiator-connection-')&&q.field_verified===false).length,4,'Radiator visual branch routing');
 assert.ok(photoOffice.every(o=>o.plan_rings?.length&&o.plan_rings.every(r=>r.length>=3&&r.flat().every(Number.isFinite))),'Invalid office furniture plan');
-const sillPlants=photoOffice.find(o=>o.name==='Растения на подоконнике');
-assert.equal(sillPlants?.plan_rings.length,5,'Plants lost curved plan footprints');
+assert.ok(!photoOffice.some(o=>o.id===14021||o.name==='Растения на подоконнике'),'Owner-removed sill plants restored');
+assert.ok(!db.survey.photo_surveys.find(q=>q.room_id===4).objects.some(o=>o.id===1021),'Removed plants remain in active survey');
+assert.ok(db.survey.photo_surveys.find(q=>q.room_id===4).owner_excluded_object_ids.includes(1021),'Permanent removal policy missing');
 assert.equal(ow.photo_reconstruction.verified,false,'Visual estimates must not be presented as photogrammetry');
 const roomDims=r.measurements.filter(d=>d.room_id===office.id);
 for(const label of ['Ширина у входа','Ширина у окна','Длина','Правая стена','Между наличниками','От двери до блока','Боковой оконный блок','До бокового окна'])assert.ok(roomDims.some(d=>d.label===label),'Office dimension omitted: '+label);

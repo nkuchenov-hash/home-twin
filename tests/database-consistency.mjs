@@ -7,7 +7,7 @@ new Function('window',read('working-model.js'))(win);
 win.HomeTwinWorking.openDatabase({},db);
 const r=db.records,p=db.meta.consistency_policy,issues=[];
 // Owner-directed removals are scoped to office; bathroom ID 1022 is unrelated.
-const officeRemovedSource=new Set([1011,1013,1014,1022]),officeRemovedActive=new Set([1011,1013,1014,14022]);
+const officeRemovedSource=new Set([1011,1013,1014,1021,1022]),officeRemovedActive=new Set([1011,1013,1014,14021,14022]);
 const officeSurvey=db.survey.photo_surveys.find(q=>q.room_id===4);
 assert.ok(officeSurvey.objects.every(o=>!officeRemovedSource.has(o.id)),'Owner-removed office object in source survey');
 assert.ok(r.photo_objects.every(o=>Number(o.room)!==4||!officeRemovedActive.has(o.id)),'Owner-removed office object restored in active geometry');
