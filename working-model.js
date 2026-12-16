@@ -591,7 +591,44 @@ function completeCommonBaseboards(db){
   }
   if(triangles.length)r.architecture.push({id:'common-baseboard-'+id,room_id:id,kind:'finish',material_id:p.id,source_status:'owner_scope_photo_profile_working_wall_contour',source_refs:p.source_refs,field_verified:false,render_only:true,color:p.color,triangles,runs,working_height_mm:h});
  }
+ for(const item of r.architecture.filter(a=>['common-baseboard-5','common-baseboard-9'].includes(a.id)))joinCommonBaseboardCorners(item,z);
  p.geometry_audit={room_ids:r.architecture.filter(a=>a.id.startsWith('common-baseboard-')).map(a=>a.room_id),excluded_room_ids:p.absent_room_ids,kitchen_status:p.kitchen?.present===false?'owner_excluded':'separate_photo_missing',coverage_status:'working_floor_contour_openings_clipped_not_field_verified'};
+}
+
+
+// Join actual skirting strips, preserving all run anchors and survey values.
+function joinCommonBaseboardCorners(item,z){
+ const h=item.working_height_mm,rings=item.runs.map(({a,b,normal:n,projection_mm:t})=>[a,b,[b[0]+n[0]*t,b[1]+n[1]*t],[a[0]+n[0]*t,a[1]+n[1]*t]]);
+ const top=triangulateWallComponentUnion(rings),triangles=top.map(t=>t.map(p=>[...p,z+h]));
+ const sub=(a,b)=>a.map((v,i)=>v-b[i]),cross=(a,b)=>a[0]*b[1]-a[1]*b[0],dot=(a,b)=>a[0]*b[0]+a[1]*b[1];
+ const inside=p=>rings.some(r=>{let hit=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;});
+ const edges=rings.flatMap(r=>r.map((a,i)=>[a,r[(i+1)%r.length]])),seen=new Set(),boundary=[];
+ for(const [a,b] of edges){
+  const u=sub(b,a),len=Math.hypot(...u);if(len<1e-8)continue;
+  const ts=[0,1];
+  for(const [c,d] of edges){
+   const v=sub(d,c),w=sub(c,a),k=cross(u,v);
+   if(Math.abs(k)>1e-8){const t=cross(w,v)/k,q=cross(w,u)/k;if(t>0&&t<1&&q>=-1e-9&&q<=1+1e-9)ts.push(t);}
+   else if(Math.abs(cross(w,u))/len<1e-8)for(const p of [c,d]){const t=dot(sub(p,a),u)/(len*len);if(t>0&&t<1)ts.push(t);}
+  }
+  ts.sort((a,b)=>a-b);
+  for(let i=1;i<ts.length;i++){
+   const l=ts[i-1],k=ts[i];if((k-l)*len<1e-7)continue;
+   const at=t=>a.map((x,j)=>x+t*u[j]),m=at((l+k)/2),eps=Math.min(1e-5,(k-l)*len/10),n=[-u[1]/len*eps,u[0]/len*eps];
+   const left=inside(m.map((x,j)=>x+n[j])),right=inside(m.map((x,j)=>x-n[j]));if(left===right)continue;
+   const p=at(l),q=at(k),key=[p,q].map(v=>v.map(x=>Math.round(x*1e7)).join(',')).sort().join(';');
+   if(seen.has(key))continue;seen.add(key);
+   const wallBack=item.runs.some(run=>{const v=sub(run.b,run.a),L=Math.hypot(...v),w=sub(m,run.a),t=dot(w,v)/(L*L);return Math.abs(cross(w,v))/L<1e-7&&t>=-1e-9&&t<=1+1e-9;});
+   boundary.push({a:p,b:q,wall_back:wallBack});
+   if(wallBack)continue;
+   const [A,B]=left?[p,q]:[q,p];
+   // Counterclockwise top, outward vertical normals.
+   triangles.push([[...A,z],[...B,z],[...B,z+h]],[[...A,z],[...B,z+h],[...A,z+h]]);
+  }
+ }
+ const input=item.runs.reduce((n,q)=>n+Math.hypot(q.b[0]-q.a[0],q.b[1]-q.a[1])*q.projection_mm,0),union=top.reduce((n,t)=>n+area(t),0);
+ item.triangles=triangles;
+ item.corner_union_audit={input_strip_area_mm2:input,union_area_mm2:union,removed_overlap_mm2:input-union,boundary,source:'same_physical_run_footprints',field_verified:false};
 }
 
 function completeSharedWoodFloor(db){

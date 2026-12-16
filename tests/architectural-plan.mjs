@@ -723,3 +723,25 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
  assert.deepEqual(source.records.living_door_swing_audit,audit,'Swing diagnostic must be deterministic');
  console.log('Living leaf/jamb swing diagnostic (not acceptance):',JSON.stringify({status:audit.status,opened:audit.opened,max:audit.max_sampled_overlap_mm2}));
 }
+
+
+// E02: top caps are a union, not one overlapping rectangle per run.
+{
+ const verify=(r,id)=>{
+  const item=r.architecture.find(q=>q.id==='common-baseboard-'+id),audit=item.corner_union_audit;
+  assert.ok(audit.removed_overlap_mm2>0,'Expected physical strip overlap at corners');
+  const z=Math.max(...item.triangles.flat().map(p=>p[2])),top=item.triangles.filter(t=>t.every(p=>p[2]===z));
+  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  const topArea=top.reduce((n,t)=>n+Math.abs(cross(...t))/2,0);
+  assert.ok(Math.abs(topArea-audit.union_area_mm2)<.01);
+  const runs=item.runs,inside=p=>runs.some(({a,b,normal:n,projection_mm:t})=>{const x=b[0]-a[0],y=b[1]-a[1],L=Math.hypot(x,y),u=((p[0]-a[0])*x+(p[1]-a[1])*y)/L,v=(p[0]-a[0])*n[0]+(p[1]-a[1])*n[1];return u>0&&u<L&&v>0&&v<t;});
+  for(const e of audit.boundary){const a=e.a,b=e.b,x=b[0]-a[0],y=b[1]-a[1],L=Math.hypot(x,y),m=a.map((v,i)=>(v+b[i])/2),n=[-y/L*1e-5,x/L*1e-5];assert.notEqual(inside(m.map((v,i)=>v+n[i])),inside(m.map((v,i)=>v-n[i])),'Internal skirting face');}
+  for(const t of top){const m=[0,1].map(k=>(t[0][k]+t[1][k]+t[2][k])/3);assert.ok(inside(m),'Top outside run footprints');}
+  assert.equal(item.working_height_mm,r.baseboard_standard.working_height_mm);
+  assert.ok(runs.every(q=>q.projection_mm===r.baseboard_standard.projection_mm));
+  return audit;
+ };
+ const first=[5,9].map(id=>verify(r,id)),source=JSON.parse(read('apartment-db.json')),again={};win.HomeTwinWorking.openDatabase(again,source);
+ assert.deepEqual([5,9].map(id=>verify(source.records,id)),first);
+ console.log('Living/wardrobe skirting union passed');
+}
