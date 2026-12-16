@@ -1872,7 +1872,14 @@ for(const [i,row] of report.active_wood_floor_coverage.entries()){
  const next=reopenedWoodCoverage[i];assert.equal(row.room_id,next.room_id);assert.equal(row.triangle_count,next.triangle_count);
  assert.ok(Math.abs(row.missing_mm2-next.missing_mm2)<1e-4,'Active wood coverage changes on reopen');
 }
-const droppedWoodCells={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='shared-wood-floor-3-joints'||Math.abs(cross(sub(q.pts[1],q.pts[0]),sub(q.pts[2],q.pts[0])))>=0.02)}};
+// F01 retriangulates thin fragments into neighboring same-material cells.
+// Remove the smallest *actual* positive-area joint cell, rather than relying
+// on an obsolete size range which now selects no triangles.
+const jointArea=q=>Math.abs(cross(sub(q.pts[1],q.pts[0]),sub(q.pts[2],q.pts[0])))/2;
+const jointCell=view.working.surfaces.filter(q=>q.entity_id==='shared-wood-floor-3-joints'&&jointArea(q)>1e-4).reduce((a,b)=>a==null||jointArea(b)<jointArea(a)?b:a,null);
+assert.ok(jointCell,'Negative coverage fixture needs a real active corridor joint cell');
+const droppedWoodCells={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q!==jointCell)}};
+assert.equal(droppedWoodCells.working.surfaces.length,view.working.surfaces.length-1,'Negative fixture must remove one active cell');
 assert.throws(()=>verifyActiveWoodFloorCoverage(db,droppedWoodCells),/Active floor finish gap room 3/);
 
 // CORE-P65: include the four rooms outside the shared parquet scope.

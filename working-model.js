@@ -1685,7 +1685,7 @@ function syncLargeCupboardRearLining(db){
  r.uncertain_walls=r.uncertain_walls.filter(q=>q.id!==id);
  r.uncertain_walls.push({id,rings:[ring],room_ids:[3,9],feature_id:'entry-cupboard-right',name:'Задняя фанерная облицовка большого шкафа',source_refs:[f.id,b.id,o.id],source_status:'working_minimal_adjustment_within_owner_range_not_measured',field_verified:false,vertical_range_mm:z,dimensions:{model_thickness_mm:B-y,measured_thickness_mm:null,owner_approximate_thickness_range_mm:[lo,hi]},materials:{description:'Фанера',working_thickness_mm:B-y,actual_thickness_mm:null,substrate_wall_id:b.id,attachment:'direct_to_foam_block'}});
  b.materials.assembly_model_thickness_mm=D-y;b.materials.assembly_model_includes_cupboard_lining=true;b.materials.cupboard_interior_lining.working_thickness_mm=B-y;
- f.source_status='visible_finish_of_owner_range_working_plywood_section';f.material_section_id=id;
+ f.kind='architecture';f.boundary_role='finished_material_boundary';f.source_status='visible_finish_of_owner_range_working_plywood_section';f.material_section_id=id;
 }
 
 function auditLargeCupboardAssembly(db){
