@@ -55,3 +55,25 @@ jobs:
           name: live-inspection
           path: live-inspection-output/
           retention-days: 7
+
+  kitchen-live-material:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1 pngjs@7.0.0
+      - run: npx playwright install --with-deps chromium
+      - name: Verify actual kitchen photo texture on and off in production WebGL
+        env:
+          HOME_TWIN_PASSWORD: ${{ secrets.HOME_TWIN_PASSWORD }}
+          HOME_TWIN_KITCHEN_ONLY: '1'
+        run: node tests/live-visual-inspection.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kitchen-live-material
+          path: live-inspection-output/
+          retention-days: 7

@@ -108,6 +108,40 @@ try{
  assert.equal(api.geometry.revision,db.revision,'Viewer revision differs from checkout');
  for(const method of ['camera','selectRoom','meshes','pixels','capture','pick','materials','overview','hide','distance'])assert.ok(api.methods.includes(method),'Missing production inspector method '+method);
  report.interfaceOpened=true;
+ if(process.env.HOME_TWIN_KITCHEN_ONLY==='1'){
+  report.scope='kitchen-material-only';stage='K03 focused live kitchen floor';
+  const canvas=frame.locator('canvas.ht3-canvas');await canvas.waitFor({state:'visible'});
+  await canvas.evaluate(el=>{el.style.setProperty('width','640px','important');el.style.setProperty('height','480px','important');});
+  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  const q=await frame.evaluate(()=>{
+   const a=window.homeTwinInspection,g=window.twinGeometry,r=g.database.records,room=r.rooms.find(x=>x.id===7),f=r.floor_finishes.find(x=>x.id==='kitchen-checkerboard-floor'),[x,y,X,Y]=room.geometry.bounds;
+   const source=r.architecture.find(x=>x.id==='face-'+room.geometry.floor_id),z=source.triangles[0][0][2],node=document.getElementById('ht-kitchen-tile-pixels');
+   if(!node)throw Error('Missing loaded kitchen atlas');
+   const s=JSON.parse(node.textContent);a.selectRoom(7);
+   const p={pos:[(x+X)/2,(y+Y)/2,z+1700],yaw:0,pitch:-Math.PI/2,fov:65,orthoHeight:1300},state=a.camera(p);
+   const groups=a.meshes(0).filter(m=>m.group?.startsWith('kitchen-tile-')),viewport=a.viewport(),hits=[];
+   for(let i=1;i<9;i++)for(let j=1;j<7;j++){const hit=a.pick(viewport.width*i/9,viewport.height*j/7);if(hit?.group?.startsWith('kitchen-tile-'))hits.push(hit.group);}
+   const on=a.capture({reuseRenderedFrame:true});
+   const renderer=window.htWoodFloor,bind=renderer.bind;
+   let off,restored;try{renderer.bind=(gl,program,group)=>bind(gl,program,/^kitchen-tile-(black|white)$/.test(group)?null:group);const offState=a.camera(p);if(offState.glError)throw Error('Fallback WebGL error');off=a.capture({reuseRenderedFrame:true});}finally{renderer.bind=bind;const restore=a.camera(p);if(restore.glError)throw Error('Texture restore WebGL error');restored=a.capture({reuseRenderedFrame:true});}
+   const view=a.camera({pos:[(x+X)/2,y+900,z+1450],yaw:Math.PI/2,pitch:-.23,fov:80}),perspective=a.capture({reuseRenderedFrame:true});
+   return {state,view,source:{material:s.material,width:s.width,height:s.height,grid:s.grid,joint:s.joint,byteLength:atob(s.data_b64).length},groups,hits,on,off,restored,perspective,canonicalGrid:f.runtime_texture_grid};
+  });
+  assert.equal(q.state.glError,0);assert.equal(q.view.glError,0);assert.equal(q.source.material,'kitchen-floor-photo-atlas-20261216-r1');
+  assert.deepEqual([q.source.width,q.source.height,q.source.byteLength],[128,256,128*256*4]);
+  assert.deepEqual(q.source.grid,q.canonicalGrid.grid_mm);assert.equal(q.source.joint[3],3);
+  assert.deepEqual(new Set(q.groups.filter(m=>m.visible&&m.vertices>0).map(m=>m.group)),new Set(['kitchen-tile-black','kitchen-tile-white','kitchen-tile-joints']));
+  assert.ok(q.hits.includes('kitchen-tile-black')&&q.hits.includes('kitchen-tile-white'),'Camera did not see both tile materials');
+  const {PNG}=await import('pngjs'),png=c=>Buffer.from(c.png.split(',')[1],'base64'),on=PNG.sync.read(png(q.on)),off=PNG.sync.read(png(q.off)),restored=PNG.sync.read(png(q.restored));
+  assert.deepEqual([on.width,on.height],[off.width,off.height]);let changed=0,restoredResidual=0;
+  for(let i=0;i<on.data.length;i+=4){if(Math.max(...[0,1,2].map(j=>Math.abs(on.data[i+j]-off.data[i+j])))>=3)changed++;if(Math.max(...[0,1,2].map(j=>Math.abs(on.data[i+j]-restored.data[i+j])))>=3)restoredResidual++;}
+  assert.ok(changed>on.width*on.height*.02,'Photo raster did not change actual GPU pixels');assert.ok(restoredResidual<on.width*on.height*.005,'Texture restoration did not reproduce GPU frame');
+  for(const name of ['on','off','restored','perspective'])fs.writeFileSync(path.join(out,'kitchen-'+name+'.png'),png(q[name]));
+  await frame.evaluate(()=>window.homeTwinInspection.overview(7));await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  await canvas.screenshot({path:path.join(out,'kitchen-overview.png'),timeout:30000});
+  record('kitchen-floor-material-focused',{source:q.source,groups:q.groups,hits:q.hits,changedPixels:changed,restoredResidual,pixels:on.width*on.height});
+  report.liveChecked=true;report.geometryGate='not-evaluated-kitchen-material-only';report.photoMatch='not-verified';
+ }else{
  stage='verify owner-removed office archive geometry';
  const officeArchive=await frame.evaluate(()=>{const a=window.homeTwinInspection;a.selectRoom('4');return {archive:a.meshes(22),piano:a.meshes(1010),shelf:a.meshes(1014),removed:[1011,1013,14021,14022].flatMap(id=>a.meshes(id))};});
  const cutoff=db.meta.archive_triangle_exclusions.find(q=>q.asset_id===22).min_world_mm;
@@ -298,6 +332,7 @@ try{
  report.photoMatch=complete('photo')?'passed':'failed-or-incomplete';
  report.referenceBaseline=complete('baseline')?'passed':'failed-or-incomplete';
  if(report.photoMatch!=='passed'||report.referenceBaseline!=='passed')console.warn('PHOTO_DIAGNOSTIC: incomplete appearance comparison, not a geometry release blocker');
+ }
  }
 }catch(e){
  report.failure=e.message;report.failureStage=stage;console.error('INSPECTION_STAGE '+stage+' '+e.message);
