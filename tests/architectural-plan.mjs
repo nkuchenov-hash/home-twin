@@ -541,3 +541,14 @@ console.log('Wardrobe plywood/right-wall continuity checked at seven heights inc
  const again={};win.HomeTwinWorking.openDatabase(again,fixture);verify(fixture.records,again);
 }
 console.log('Lower wardrobe pier and plywood contact, aligned piers and 780 mm passage verified');
+
+{
+ const f=id=>r.floors.find(q=>q.id===id);
+ const back=r.architecture.find(q=>q.id==='face-3437056').triangles.flat();
+ for(const a of back)assert.ok(f(3439849).rings[0].some(q=>q[0]===a[0]&&q[1]===a[1]),'Corridor floor lost a physical cupboard back node');
+ const j=r.architecture.find(q=>q.id==='face-3437297').triangles.flat();
+ for(const a of j)assert.ok(f(3439688).rings[0].some(q=>q[0]===a[0]&&q[1]===a[1]),'Shower floor lost physical jamb node');
+ for(const id of [3,6])assert.ok(Math.abs(r.final_room_area_audit.find(q=>q.room_id===id).mesh_minus_plan_m2)<1e-8,'Floor mesh area differs from contour '+id);
+ assert.ok(Math.abs(r.rooms.find(q=>q.id===3).measurement.entrance_zone.working_width_residual_mm)<.001,'Entrance width changed');
+}
+console.log('Shared corridor/cupboard and shower floor nodes verified');

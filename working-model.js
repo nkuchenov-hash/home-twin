@@ -2944,6 +2944,44 @@ function reconcileLivingNorthPartition(db){
 // including in the archive comparison mode where the window template is absent.
 // Existing physical source planes replace rounded archive floor coordinates.
 // Preserve the balcony's actual non-orthogonal outer edge and its openings.
+// Reconcile the remaining paired archive edges before union, floor finishes
+// and 3D derivation. Only near-identical source nodes of identified physical
+// faces are substituted; measured clearances are not adjusted.
+function reconcileArchiveSharedFloorNodes(db){
+ const r=db.records,wall=id=>r.walls.find(q=>q.id===id),floor=id=>r.floors.find(q=>q.id===id),face=id=>r.architecture.find(q=>q.id===id);
+ const points=ids=>ids.flatMap(id=>face(id).triangles.flat().map(p=>p.slice(0,2)));
+ const snap=ps=>p=>{
+  const dist=q=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+  const q=ps.reduce((a,b)=>dist(b)<dist(a)?b:a);
+  return dist(q)<.01?q:p;
+ };
+ const map=(q,f)=>{q.rings=q.rings.map(ring=>ring.map(f));};
+ const refs=['face-3437056','face-3437072','face-3438770','face-3437215'],p=points(refs);
+ const B=bounds(face(refs[0]).triangles.flat()),R=bounds(face(refs[1]).triangles.flat()),L=bounds(face(refs[2]).triangles.flat()),U=bounds(face(refs[3]).triangles.flat());
+ const [x,y,X]=B,Y=U[3],bottom=R[1],left=L[0],nearest=snap(p);
+ const align=q=>{
+  let m=nearest(q);
+  if(Math.abs(q[0]-x)<.01&&q[1]>=bottom-.01&&q[1]<=y+.01)m=[x,m[1]];
+  if(Math.abs(q[0]-X)<.01&&q[1]>=bottom-.01&&q[1]<=Y+.01)m=[X,m[1]];
+  if(m[0]>=left-.01&&m[0]<=X+.01&&Math.abs(q[1]-Y)<.01)m=[m[0],Y];
+  if(m[0]>=x-.01&&m[0]<=X+.01&&Math.abs(q[1]-y)<.01)m=[m[0],y];
+  return m;
+ };
+ map(wall('wall-section-12'),align);map(floor(3439849),align);
+ const showerRefs=['face-3439688','face-3437297','face-3437686'],shower=points(showerRefs),sh=snap(shower),east=Math.max(...points(['face-3439688']).map(q=>q[0]));
+ map(floor(3439688),q=>{const m=sh(q);return m===q&&Math.abs(q[0]-east)<.01?[east,q[1]]:m;});
+ for(const id of ['wall-section-0','wall-section-2'])map(wall(id),sh);
+ const entryRefs=['face-3435117','face-3435161','face-3435868'],entry=snap(points(entryRefs));
+ map(wall('wall-section-10'),entry);map(floor(3439849),entry);
+ for(const id of [3,6]){
+  const room=r.rooms.find(q=>q.id===id),f=floor(room.geometry.floor_id),mesh=face('face-'+f.id),z=mesh.triangles[0][0][2];
+  f.area=f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);
+  mesh.triangles=triangulateFace(f.rings.map(ring=>ring.map(q=>[...q,z])),[0,0,1]);
+  room.geometry.bounds=bounds(f.rings.flat());room.geometry.area_m2=f.area;
+ }
+ r.archive_shared_floor_node_audit={corridor_refs:[...refs,...entryRefs],shower_refs:showerRefs,field_verified:false};
+}
+
 function deriveRemainingArchiveFloorPlanes(db){
  const r=db.records,room=id=>r.rooms.find(q=>q.id===id),floor=id=>r.floors.find(q=>q.id===room(id)?.geometry?.floor_id),face=id=>r.architecture.find(q=>q.id===id);
  const bed=floor(1),jamb=face('face-3434609'),east=face('face-3436091'),mesh=face('face-'+bed?.id);
@@ -3678,6 +3716,7 @@ function openDatabase(D,db){
  reconcileLivingNorthPartition(db);
  reconcileLivingStraightCorner(db);
  reconcileCorridorFaceChains(db);
+ reconcileArchiveSharedFloorNodes(db);
  completeSharedWoodFloor(db);
  completeDoorwayFloorTransitions(db);
  completeEntryBaseboards(db);
