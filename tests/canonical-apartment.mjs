@@ -65,6 +65,13 @@ const r = db.records;
    const [cx,cy]=f.working_center_xy_mm;
    assert.ok(f.aperture_ring.every(q=>Math.abs(Math.hypot(q[0]-cx,q[1]-cy)-f.working_outer_diameter_mm/2)<1e-7));
    assert.ok(f.surface_ids.every(id=>r.architecture.some(q=>q.id===id)&&result.working.surfaces.some(q=>q.entity_id===id)));
+   const trim=r.architecture.find(q=>q.id===f.surface_ids[0]),lens=r.architecture.find(q=>q.id===f.surface_ids[1]);
+   const normal=t=>{const [a,b,c]=t,u=b.map((v,i)=>v-a[i]),v=c.map((q,i)=>q-a[i]);return [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];};
+   for(let i=0;i<trim.triangles.length;i++){
+    const t=trim.triangles[i],n=normal(t),dx=t.reduce((s,p)=>s+p[0]-cx,0)/3,dy=t.reduce((s,p)=>s+p[1]-cy,0)/3;
+    assert.ok(i%6<2?n[2]<0:i%6<4?n[0]*dx+n[1]*dy>0:n[0]*dx+n[1]*dy<0,'Shower recessed ring normal '+i);
+   }
+   assert.ok(lens.triangles.every(t=>normal(t)[2]<0));
    // Actual finished ceiling triangles cannot cover the lens centre.
    const cross=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
    assert.ok(ceiling.triangles.every(t=>{const s=t.map((a,i)=>cross(a,t[(i+1)%3],[cx,cy]));return !(s.every(v=>v>=-1e-7)||s.every(v=>v<=1e-7));}));

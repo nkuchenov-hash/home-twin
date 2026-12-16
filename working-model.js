@@ -5685,7 +5685,7 @@ function syncShowerMeasuredFinish(db){
    visible=outside;holes.push(hole);
    const outer=circle(cx,cy,R,Z-T),inner=circle(cx,cy,L,Z-T),lens=circle(cx,cy,L,Z+D),trim=[],glass=[];
    for(let i=0;i<N;i++){const j=(i+1)%N;
-    trim.push([outer[i],inner[i],inner[j]],[outer[i],inner[j],outer[j]],[outer[i],outer[j],hole[j]],[outer[i],hole[j],hole[i]],[inner[i],lens[j],lens[i]],[inner[i],inner[j],lens[j]]);
+    trim.push([outer[i],inner[i],inner[j]],[outer[i],inner[j],outer[j]],[outer[i],outer[j],hole[j]],[outer[i],hole[j],hole[i]],[inner[i],lens[i],lens[j]],[inner[i],lens[j],inner[j]]);
     glass.push([[cx,cy,Z+D],lens[j],lens[i]]);
    }
    const add=(suffix,triangles,color,material_id)=>r.architecture.push({id:f.id+'-'+suffix,room_id:6,kind:'lighting',source_status:profile.source_status,source_refs:f.source_refs,material_id,color,triangles,field_verified:false,render_only:true});
