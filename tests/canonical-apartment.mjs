@@ -90,6 +90,24 @@ const r = db.records;
     assert.ok(Math.abs(t.corridor_outer_mm[1]-t.clear_mm[1]-o.corridor_outer_to_clear_edge_mm)<1e-7);
     assert.ok(Math.abs(t.wet_outer_mm[1]-t.clear_mm[1]-o.room_outer_to_clear_edge_mm)<1e-7);
     assert.equal(t.field_verified,false);
+    // The supported wet-side casing fit uses measured relative placement;
+    // it does not certify the still-unresolved clear passage edge.
+    const expectedShift=o.room_outer_to_clear_edge_mm-o.corridor_outer_to_clear_edge_mm;
+    const corridorHigh=q05.K.points_xy_mm[1][1],wetHigh=q05.L.points_xy_mm[1][1];
+    if(o.room_outer_casing_span_mm===j.corridor_outer_casing_span_mm&&expectedShift===0){
+     assert.ok(Math.abs(wetHigh-corridorHigh)<1e-7);
+     assert.ok(Math.abs(q05.M.actual_mm-o.room_outer_casing_span_mm)<1e-7);
+     const span=(id,k)=>{const a=pts(id);return [Math.min(...a.map(p=>p[k])),Math.max(...a.map(p=>p[k]))];};
+     for(const side of ['left','right']){
+      assert.deepEqual(span('shower-entry-shared-frame-trim-hall-'+side+'-edges',1),span('shower-entry-shared-frame-trim-room-'+side+'-edges',1));
+      const id='shower-entry-shared-frame-jamb-'+side+'-edges',jamb=r.architecture.find(q=>q.id===id),xx=span(id,0)[1],zz=span(id,2)[0],top=span('shower-entry-shared-frame-trim-hall-head-edges',2)[0],yy=span(id,1),cc=span('shower-entry-shared-frame-trim-hall-'+side+'-edges',1);
+      const width=side==='left'?yy[1]-cc[1]:cc[0]-yy[0];
+      const caps=jamb.triangles.filter(tr=>tr.every(p=>Math.abs(p[0]-xx)<1e-7));
+      assert.equal(caps.length,width>1e-7?2:0);
+      assert.ok(Math.abs(caps.reduce((sum,[A,B,C])=>sum+Math.abs((B[1]-A[1])*(C[2]-A[2])-(B[2]-A[2])*(C[1]-A[1]))/2,0)-width*(top-zz))<1e-6);
+      assert.equal(result.working.surfaces.filter(v=>v.entity_id===id&&v.pts.every(p=>Math.abs(p[0]-xx)<1e-7)).length,caps.length);
+     }
+    }
    }
    if(q05.K.observed_mm==null||q05.L.observed_mm==null){
     assert.equal(q05.target_wet_minus_corridor_outer_edge_mm,null);

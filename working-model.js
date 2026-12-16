@@ -4478,7 +4478,7 @@ function fitDoorCasingsAndLeafSections(r,ownerJunction=null){
  // existing entrance casing. Retain the frame, leaf, aperture and wet-side casing.
  // Only apply while both new inner edges lie on the physical jamb front.
  const shower=r.rooms.find(q=>q.id===6),joint=shower?.measurement?.junction_observations,cw=shower?.measurement?.casing_observations,entrance=r.rooms.find(q=>q.id===3)?.measurement?.upper_entrance_recess?.entry_door?.owner_survey;
- let showerPlacement=null;
+ let showerPlacement=null,showerWetPlacement=null;
  if(joint&&cw&&entrance?.entry_trim_to_shower_trim_mm!=null){
   const f=r.plan_features.find(q=>q.entity_id==='shower-entry'&&q.kind==='door_opening_symbol'),front=r.photo_objects.find(q=>q.id===13125).parts[1];
   const start=front[1]+front[4]+entrance.entry_trim_to_shower_trim_mm,targets=[start+cw.corridor_casing_width_mm,start+joint.corridor_outer_casing_span_mm-cw.corridor_casing_width_mm];
@@ -4492,6 +4492,21 @@ function fitDoorCasingsAndLeafSections(r,ownerJunction=null){
     const part=f.casings.find(q=>q.entity_id===id);part.points=part.points.map(p=>[p[0],p[1]+dy]);
    }
    showerPlacement={f,js,ids,targets};
+   // SH-Q05 constrains the wet casing independently of the unverified stop profile.
+   const o=shower.measurement.casing_to_passage_observations;
+   if(o&&[o.corridor_outer_to_clear_edge_mm,o.room_outer_to_clear_edge_mm,o.room_outer_casing_span_mm].every(Number.isFinite)){
+    const wetHigh=start+joint.corridor_outer_casing_span_mm+o.room_outer_to_clear_edge_mm-o.corridor_outer_to_clear_edge_mm;
+    const wetTargets=[wetHigh-o.room_outer_casing_span_mm+cw.room_casing_width_mm,wetHigh-cw.room_casing_width_mm];
+    if(o.room_outer_casing_span_mm>2*cw.room_casing_width_mm&&wetTargets.every((v,k)=>v>=bounds[k][0]-1e-7&&v<=bounds[k][1]+1e-7)){
+     const wetIds=['shower-entry-shared-frame-trim-hall-left-edges','shower-entry-shared-frame-trim-hall-right-edges'];
+     for(let k=0;k<2;k++){
+      const id=wetIds[k],mesh=r.architecture.find(q=>q.id===id),dy=wetTargets[k]-ext(mesh.triangles.flat(),1)[1-k];
+      for(const a of r.architecture.filter(q=>q.id.startsWith(id.replace(/-edges$/,'-'))))a.triangles=a.triangles.map(tr=>tr.map(p=>[p[0],p[1]+dy,p[2]]));
+      const part=f.casings.find(q=>q.entity_id===id);part.points=part.points.map(p=>[p[0],p[1]+dy]);
+     }
+     showerWetPlacement={f,js,ids:wetIds,targets:wetTargets};
+    }
+   }
   }
  }
  const plan=architecturalPlan(r),edges=plan.wall_boundary;
@@ -4599,17 +4614,17 @@ function fitDoorCasingsAndLeafSections(r,ownerJunction=null){
    miters.push({door_id:f.entity_id,side:pair[0].entity_id.includes('-hall-')?'hall':'room',left_width_mm:L[1]-L[0],right_width_mm:R[1]-R[0],head_width_mm:Z[1]-Z[0],field_verified:false,angle_status:'derived_from_fitted_widths_not_measured'});
   }
  }
- // The old casing covered the corridor-facing jamb ends. Close only the
+ // The old casings covered both jamb ends. Close only the
  // exposed portions of the existing jamb faces after relocating the casing.
  // These are boundary faces of the same jamb, not extra fillers or wall bodies.
- if(showerPlacement){
-  const {f,js,ids}=showerPlacement,head=r.architecture.find(q=>q.id==='shower-entry-shared-frame-trim-room-head-edges'),top=ext(head.triangles.flat(),2)[0];
+ for(const [placement,wet] of [[showerPlacement,false],[showerWetPlacement,true]])if(placement){
+  const {js,ids}=placement,head=r.architecture.find(q=>q.id===('shower-entry-shared-frame-trim-'+(wet?'hall':'room')+'-head-edges')),top=ext(head.triangles.flat(),2)[0];
   for(let k=0;k<2;k++){
-   const jamb=js[k],pts=jamb.triangles.flat(),x=ext(pts,0)[0],z=ext(pts,2)[0],j=ext(pts,1),c=ext(r.architecture.find(q=>q.id===ids[k]).triangles.flat(),1),lo=k===0?c[1]:j[0],hi=k===0?j[1]:c[0];
+   const jamb=js[k],pts=jamb.triangles.flat(),x=ext(pts,0)[wet?1:0],z=ext(pts,2)[0],j=ext(pts,1),c=ext(r.architecture.find(q=>q.id===ids[k]).triangles.flat(),1),lo=k===0?c[1]:j[0],hi=k===0?j[1]:c[0];
    assert(lo>=j[0]-1e-7&&hi<=j[1]+1e-7&&hi>=lo-1e-7,'SH-Q04 exposed jamb remains on original physical body');
    if(hi-lo>1e-7){
     const A=[x,lo,z],B=[x,lo,top],C=[x,hi,top],D=[x,hi,z];
-    jamb.triangles.push([A,B,C],[A,C,D]);
+    if(wet)jamb.triangles.push([A,C,B],[A,D,C]);else jamb.triangles.push([A,B,C],[A,C,D]);
    }
   }
  }
