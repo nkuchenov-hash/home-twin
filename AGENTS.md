@@ -41,3 +41,6 @@
 
 ## Owner-directed living room sofa visibility (2026-12-15)
 - Always display the ordered Casa Divana Bali sofa (room 5, canonical ID 15006) in the shared drawing and both 3D views, even while its physical status is `planned_not_delivered`. Retain the delivery status, canonical dimensions, placement and material. Do not restore other living room furniture or hide this sofa merely because delivery is pending. The user's ordinary furniture visibility control remains available.
+
+## Owner-directed large corridor cupboard louvers (2026-12-15)
+- The six white louvered doors of the large built-in corridor cupboard (canonical facade 13101) must slope down towards the corridor: lower edge outward, upper edge inward. The cupboard interior is +Y, so the existing louver renderer requires a negative angle. Preserve all frames, slat spacing, dimensions and the estimated angle magnitude until measured. Do not reverse this orientation on reload or change unrelated cabinets.

@@ -732,6 +732,18 @@ function signature() {
  assert.deepEqual(cupboard.cupboard_interior_lining.exact_coverage,['rear_wall','left_wall','right_wall']);
  const facade=r.photo_objects.find(a=>a.id===cupboard.photo_review.model_photo_object_ids[0]);
  assert.ok(facade.parts.every(p=>p[2]+p[5]<=2514.071),'Cupboard upper doors exceed archived ceiling');
+ // The cupboard interior is on the +Y side of the facade. The owner
+ // confirmed that every louver must slope down towards the corridor (-Y).
+ const louvers=facade.parts.filter(p=>p[7]?.shape==='louver_slat');
+ assert.equal(louvers.length,234,'All six cupboard doors must retain their slats');
+ assert.equal(facade.louver_profile.outward_direction_world_y,-1);
+ assert.ok(louvers.every(p=>{
+  const m=p[7],angle=m.angle_deg*Math.PI/180;
+  const lowerY=p[1]+p[4]/2+Math.sin(angle)*m.blade_width_mm/2;
+  const upperY=p[1]+p[4]/2-Math.sin(angle)*m.blade_width_mm/2;
+  return lowerY<upperY&&m.angle_deg===facade.louver_profile.angle_deg;
+ }),'A cupboard louver slopes upwards towards the corridor');
+ {const clone=JSON.parse(JSON.stringify(db));engine.openDatabase({},clone);assert.ok(clone.records.photo_objects.find(q=>q.id===13101).parts.filter(p=>p[7]?.shape==='louver_slat').every(p=>p[7].angle_deg<0),'Reopening reverses the owner-confirmed slat direction');}
  const side=r.architecture.find(q=>q.id==='face-3439785'),lining=r.architecture.find(q=>q.id==='entry-cupboard-lining-left'),ret=r.architecture.find(q=>q.id==='entry-cupboard-left-front-return'),sidePlan=r.walls.find(q=>q.id==='wall-section-3');
  const front=cupboard.working_closed_frame_plane_y_mm;
  near(Math.max(...side.triangles.flat().map(p=>p[2])),Math.max(...lining.triangles.flat().map(p=>p[2])),'Exterior cupboard wall must hide lining to ceiling');
