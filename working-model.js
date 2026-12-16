@@ -3171,6 +3171,8 @@ function reconcileKitchenEastWall(db){
   const j=ring.findIndex(p=>Math.abs(p[0]-nx)<.01&&p[1]>=ny-.01&&p[1]<=cy+.01);
   assert(i>=0&&j>=0&&j===i+1,'shower east end section endpoints');
   ring[i]=[nX,ny];ring[j]=[nx,ny];
+  // Retain the intermediate source node on the common contact as well.
+  if(cy>ny&&!(ring[j+1][0]===nx&&ring[j+1][1]===cy))ring.splice(j+1,0,[nx,cy]);
   wall.north_end={edge:[[nx,ny],[nX,ny]],source_refs:[northEnd.id,northContact.id,outer.id],field_verified:false};
  }
  // Derive the missing kitchen return skin from the existing section,
