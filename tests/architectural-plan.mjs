@@ -515,3 +515,29 @@ console.log('Bedroom and balcony exact source floor geometry passed');
  const again={};win.HomeTwinWorking.openDatabase(again,fixture);verify(fixture.records,again);
 }
 console.log('Wardrobe plywood/right-wall continuity checked at seven heights including repeated source rebuild');
+
+// The lower pier and the plywood are contiguous material, not two exposed
+// overlapping faces. Verify geometry and passage clearance from footprints.
+{
+ const verify=(r,v)=>{
+  const p=v.working.architectural_plan,wall=id=>p.wall_sections.find(q=>q.id===id),span=(w,k)=>[Math.min(...w.rings.flat().map(q=>q[k])),Math.max(...w.rings.flat().map(q=>q[k]))];
+  const pier=wall('unverified-section-1'),ply=wall('wardrobe-cupboard-adjacent-plywood'),far=wall('unverified-section-2');
+  const [a,x]=span(pier,0),[y,Y]=span(pier,1),[b,B]=span(ply,1),[f,F]=span(far,0),[fy]=span(far,1);
+  const near=(a,b)=>assert.ok(Math.abs(a-b)<.00001,a+' != '+b);
+  near(a,f);near(x,F);near(y,b);near(fy-Y,780);
+  const faces=v.working.surfaces.filter(s=>['wardrobe-working-face-44','wardrobe-cupboard-adjacent-plywood'].includes(s.entity_id)&&s.pts.every(q=>Math.abs(q[0]-x)<.00001));
+  const has=(yy,z)=>faces.some(s=>{const a=s.pts.map(q=>[q[1],q[2]]),sign=(u,v)=> (v[0]-u[0])*(z-u[1])-(v[1]-u[1])*(yy-u[0]),v=a.map((u,i)=>sign(u,a[(i+1)%a.length]));return v.every(q=>q>=-.00001)||v.every(q=>q<=.00001);});
+  for(const z of [100,500,1000,1500,2200,2530,2550]){
+   assert.ok(!has((b+B)/2,z),'Internal lower pier/plywood face at '+z);
+   assert.ok(has(B+1,z),'Missing lower pier exposed side at '+z);
+  }
+  const cabinet=r.rooms.find(q=>q.id===9).geometry.cabinet_reconstruction;
+  assert.ok(cabinet.working_recess_mm.every(v=>v>0),'Cabinet body obstructs passage');
+  assert.equal(r.wardrobe_near_pier_contact_audit.field_verified,false);
+ };
+ verify(r,view);
+ const fixture=JSON.parse(read('apartment-db.json')),v={};fixture.survey.living_main_zone_depth.value_mm+=20;
+ win.HomeTwinWorking.openDatabase(v,fixture);verify(fixture.records,v);
+ const again={};win.HomeTwinWorking.openDatabase(again,fixture);verify(fixture.records,again);
+}
+console.log('Lower wardrobe pier and plywood contact, aligned piers and 780 mm passage verified');
