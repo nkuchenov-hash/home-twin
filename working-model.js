@@ -1860,7 +1860,7 @@ function reconcileEntryCupboard(db){
  assert(c.cut>Math.min(...pierX)&&c.cut<Math.max(...pierX),'threshold must cross the photographed pier; recheck topology if moved outside');
  if([delta,dr,dp,df,c.residual].every(v=>Math.abs(v)<1e-7))return;
  const oldNom=a.facade_bounds_mm[1],newNom=newFront+(oldNom-front),shift=(p,dy)=>[p[0],p[1]+dy,...p.slice(2)];
- const mapY=y=>y<=oldNom?y+(newNom-oldNom):y<oldBlock?newNom+(y-oldNom)*(newBlock-newNom)/(oldBlock-oldNom):y+dr;
+ const mapY=y=>Math.abs(y-rear)<1e-6?newRear:y<=oldNom?y+(newNom-oldNom):y<oldBlock?newNom+(y-oldNom)*(newBlock-newNom)/(oldBlock-oldNom):y+dr;
  const cupboardPoint=p=>[p[0],mapY(p[1]),...p.slice(2)],archMap=(q,fn)=>{if(q)q.triangles=q.triangles.map(tr=>tr.map(fn))},ringMap=(q,fn)=>{if(q?.rings)q.rings=q.rings.map(ring=>ring.map(fn))};
  const areaOf=f=>f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0),oldWardArea=wf.area;
  const edgeX=[ward.working.anchor[0],ward.geometry.bounds[2],6785.475316,6937.46],ring=hf.rings[0],idx=ring.findIndex((p,i)=>near(p[0],edgeX[0])&&i>0&&near(ring[i-1][0],edgeX[0]));
