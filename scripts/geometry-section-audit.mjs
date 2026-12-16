@@ -845,6 +845,44 @@ function verifyBalconyApertureSlice(db,view,engine){
 report.balcony_aperture_band_sections=verifyBalconyApertureSlice(db,view,win.HomeTwinWorking);
 assert.deepEqual(verifyBalconyApertureSlice(reopened,reopenedView,win.HomeTwinWorking),report.balcony_aperture_band_sections);
 
+function verifyBalconyPartitionContacts(db,view,engine){
+ const r=db.records,p=r.balcony_partition_evidence,plan=view.working.architectural_plan;
+ assert.equal(p.field_verified,false);assert.equal(p.hidden_solid_verified,false);
+ const range=engine.balconyApertureSlice(r,1000).common_face_world_z_range_mm;
+ const area=ring=>{const [x,y]=ring[0];return Math.abs(ring.reduce((n,a,i)=>{const b=ring[(i+1)%ring.length];return n+(a[0]-x)*(b[1]-y)-(a[1]-y)*(b[0]-x);},0)/2);};
+ const face=id=>r.architecture.find(q=>q.id===id);
+ const pierAreas=p.piers.map(q=>area(q.ring));
+ for(const q of p.piers){
+  assert.deepEqual(plan.wall_sections.find(w=>w.id===q.id).rings,[q.ring]);
+  assert.ok(q.source_refs.every(id=>face(id)),'Missing pier reference');
+ }
+ const near=p.floor_contacts[0],far=p.floor_contacts[1],cap=face(p.cap.face_id);
+ for(const q of p.floor_contacts){
+  const f=face(q.face_id);
+  assert.ok(q.edge.every(v=>f.triangles.flat().some(w=>dist(v,w)<1e-8&&w[2]===q.world_z_mm)),'Floor contact '+q.face_id);
+  assert.equal(q.world_z_mm,range[0]);
+ }
+ assert.equal(p.cap.world_z_mm,range[1]);
+ assert.ok([...near.edge,...far.edge].every(v=>cap.triangles.flat().some(w=>dist(v,w)<1e-8&&w[2]===p.cap.world_z_mm)),'Cap contacts');
+ const band=r.balcony_aperture_evidence.reduce((n,q)=>n+area(q.ring),0);
+ const total=(p.cap.bounds[2]-p.cap.bounds[0])*(p.cap.bounds[3]-p.cap.bounds[1]);
+ assert.ok(Math.abs(pierAreas.reduce((n,v)=>n+v,0)+band-total)<1e-6,'Partition footprint area');
+ for(const z of [100,500,1000,1500,2400,2500]){
+  const slice=engine.balconyApertureSlice(r,z),edges=meshSection(view.working.surfaces,z).edges;
+  assert.equal(slice.piers.length,2);
+  for(const q of slice.piers){
+   const ring=q.rings[0];
+   for(const [plane,id] of [[near.edge[0][1],'face-3440219'],[far.edge[0][1],'face-3439348']]){
+    const xy=ring.filter(v=>v[1]===plane).sort((a,b)=>a[0]-b[0]),edge={a:xy[0],b:xy.at(-1)};
+    assert.ok(Math.abs(coverage(edge,edges.filter(e=>e.id===id),1e-6).matched_mm-length(edge))<1e-6,'Balcony pier face missing at '+z);
+   }
+  }
+ }
+ return {pier_areas_mm2:pierAreas,partition_footprint_mm2:total,band_area_mm2:band,common_floor_z_mm:range[0],cap_z_mm:range[1],field_verified:false,hidden_solid_verified:false};
+}
+report.balcony_partition_contacts=verifyBalconyPartitionContacts(db,view,win.HomeTwinWorking);
+assert.deepEqual(verifyBalconyPartitionContacts(reopened,reopenedView,win.HomeTwinWorking),report.balcony_partition_contacts);
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));

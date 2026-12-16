@@ -4579,6 +4579,19 @@ function classifyLivingCornerContacts(db){
 // Section of the aperture band only, not a closed masonry solid. The
 // supported vertical domain is the intersection of both archived wall faces.
 // Outside that domain do not silently infer material or an opening.
+// Final finished-face evidence, after floor and junction reconciliation.
+function deriveBalconyPartitionEvidence(r){
+ const e=r.balcony_aperture_evidence;if(!e?.length)return;
+ const face=id=>r.architecture.find(q=>q.id===id),horizontal=id=>{const f=face(id),pts=f.triangles.flat(),z=pts[0][2];assert(pts.every(p=>p[2]===z),'Horizontal reference '+id);return {id,z,bounds:bounds(pts)};};
+ const south=face('face-3439348'),westX=Math.min(...south.triangles.flat().map(p=>p[0])),eastX=Math.max(...south.triangles.flat().map(p=>p[0]));
+ const [px,py]=e[0].ring[0],pX=e[2].ring[2][0],pY=e[2].ring[2][1],join=e[0].ring[2][1];
+ assert(westX<px&&pX<eastX,'Balcony finished pier widths');
+ const piers=[{id:'wall-section-16',ring:[[westX,pY],[px,pY],[px,join],[px,py],[westX,py],[westX,pY]]},{id:'wall-section-18',ring:[[eastX,py],[pX,py],[pX,pY],[eastX,pY],[eastX,py]]}];
+ const cap=horizontal('face-3439578'),kFloor=horizontal('face-3440128'),bFloor=horizontal('face-3439549');
+ assert(cap.bounds[0]===westX&&cap.bounds[2]===eastX&&cap.bounds[1]===py&&cap.bounds[3]===pY,'Balcony common partition cap');
+ assert(kFloor.bounds[3]===py&&bFloor.bounds[1]===pY,'Balcony common floor contacts');
+ r.balcony_partition_evidence={piers:piers.map(p=>({...p,field_verified:false,source_refs:['face-3439348','face-3440219','face-3439332','face-3439578']})),floor_contacts:[{room_id:7,face_id:kFloor.id,edge:[[westX,py],[eastX,py]],world_z_mm:kFloor.z},{room_id:8,face_id:bFloor.id,edge:[[westX,pY],[eastX,pY]],world_z_mm:bFloor.z}],cap:{face_id:cap.id,world_z_mm:cap.z,bounds:cap.bounds},field_verified:false,hidden_solid_verified:false};
+}
 function balconyApertureSlice(r,z){
  const evidence=r.balcony_aperture_evidence;
  if(!evidence?.length)return null;
@@ -4593,7 +4606,8 @@ function balconyApertureSlice(r,z){
   if(z>=q.world_z_range_mm[0]&&z<q.world_z_range_mm[1])active_ids.push(q.id);
   else wall_sections.push({id:'balcony-aperture-band-'+q.id,rings:[q.ring],source_refs:q.source_refs,source_status:'working_section_from_both_archive_finished_faces_not_closed_solid',field_verified:false,room_ids:[7,8]});
  }
- return {z_mm:z,common_face_world_z_range_mm:range,supported,active_ids,wall_sections,field_verified:false,hidden_solid_verified:false};
+ const piers=supported?(r.balcony_partition_evidence?.piers||[]).map(p=>({id:p.id,rings:[p.ring],source_refs:p.source_refs,source_status:'derived_from_existing_balcony_south_finished_face',field_verified:false,room_ids:[7,8]})):[];
+ return {z_mm:z,common_face_world_z_range_mm:range,supported,active_ids,wall_sections,piers,field_verified:false,hidden_solid_verified:false};
 }
 
 function architecturalPlan(r){
@@ -4604,7 +4618,10 @@ function architecturalPlan(r){
  for(const [id,section] of sectionById)if(section&&!legacy.some(w=>w.id===id))records.push(section);
  const inactiveWindowIds=new Set(bodies.filter(b=>b.window_id!=null&&(b.id.endsWith('-below')||b.id.endsWith('-above'))&&verticalPrismSection(b,PLAN_CUT_WORLD_Z_MM).length).map(b=>b.window_id));
  const balconySlice=balconyApertureSlice(r,PLAN_CUT_WORLD_Z_MM);
- if(balconySlice?.supported)records.push(...balconySlice.wall_sections);
+ if(balconySlice?.supported){
+  for(const pier of balconySlice.piers){const i=records.findIndex(q=>q.id===pier.id);assert(i>=0,'Balcony pier source missing');records[i]=pier;}
+  records.push(...balconySlice.wall_sections);
+ }
  const apertureAtCut=id=>(r.balcony_aperture_evidence||[]).find(q=>q.id===id);
  const atCut=q=>balconySlice?.supported&&balconySlice.active_ids.includes(q.id);
  const openings=[...r.windows.filter(w=>!inactiveWindowIds.has(w.id)&&(!apertureAtCut(w.id)||atCut(apertureAtCut(w.id)))).map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.aperture_evidence?.plan_cut.ring||f.rough_opening||f.points],...(f.aperture_evidence?{source_status:f.aperture_evidence.plan_cut.source_status,field_verified:false}: {})}))];
@@ -5137,6 +5154,7 @@ function openDatabase(D,db){
  conformLivingCornerEdge(db);
  classifyLivingCornerContacts(db);
  removeCupboardEdgeFacetDuplicates(db);
+ deriveBalconyPartitionEvidence(db.records);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
  const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));
