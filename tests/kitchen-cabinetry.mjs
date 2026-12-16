@@ -30,7 +30,14 @@ check(by(17091).part_roles.includes('oven_glass')&&by(17091).part_roles.includes
 const corner=ordered.at(-1),sink=o.modules.find(u=>u.archive_id===89);
 check(Math.abs(corner.body_bounds_xy_mm[0]-sink.body_bounds_xy_mm[2])<1e-8&&Math.abs(corner.visible_span_mm[0]-sink.body_bounds_xy_mm[3])<1e-8,'continuous corner datums');
 check(Math.abs(corner.hidden_corner_span_mm[0]-sink.body_bounds_xy_mm[1])<1e-8,'hidden corner to shared wall');
-const c=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.working_profile.plinth_height_fraction=.17;});
-check(c.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.modules.every(u=>u.plinth_height_mm>o.modules.find(v=>v.id===u.id).plinth_height_mm),'profile mutation');
+const observed=q.owner_request,w=o.worktop_datums;
+check(observed.actual_worktop_height_mm===905&&observed.actual_depths_mm.every(v=>v===600)&&observed.actual_plinth_height_mm===150,'owner measurements recorded');
+check(observed.actual_worktop_thickness_mm===null&&observed.actual_arm_lengths_mm.every(v=>v===null)&&observed.actual_cooking_narrow_front_width_mm===null,'ambiguous observations not converted to measurements');
+check(Math.abs(w.top_world_z_mm-o.floor_z_mm-905)<1e-8&&w.working_thickness_mm===40&&Math.abs(o.top_z_mm-o.floor_z_mm-865)<1e-8,'worktop datum and provisional underside');
+for(const u of o.modules){check(Math.abs(u.plinth_height_mm-150)<1e-8,'measured plinth '+u.id);check(Math.abs(w.front_planes_mm[u.arm]-u.wall_plane_mm)===600,'measured worktop depth '+u.id);check(Math.abs(u.depth_mm-580)<1e-8,'provisional body inset '+u.id);}
+const c=open(d=>{const x=d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request;x.actual_plinth_height_mm=160;x.actual_worktop_height_mm=915;x.actual_depths_mm=[610,610];});
+const ca=c.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit;
+check(ca.modules.every(u=>Math.abs(u.plinth_height_mm-160)<1e-8&&Math.abs(u.depth_mm-590)<1e-8),'owner plinth and worktop depth mutation');
+check(Math.abs(ca.top_z_mm-o.top_z_mm-10)<1e-8&&Math.abs(ca.worktop_datums.top_world_z_mm-w.top_world_z_mm-10)<1e-8,'owner worktop height mutation');
 const repeat=open();check(eq(o,repeat.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit),'deterministic reconstruction');
 console.log('K06 eight IDs, photo panels, shared datum, no body collisions, owner data preserved, elevations and mutation PASS');

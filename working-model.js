@@ -6168,11 +6168,15 @@ function reconstructKitchenCabinetry(db){
  const floor=face('face-3440128').triangles[0][0][2],arms={sink:{axis:0,d:1,sign:-1},cooking:{axis:1,d:0,sign:1}};
  const all=[...s.modules.map(m=>m.archive_id),...s.retained_archive_ids].map(old);
  assert(all.every(Boolean),'K06 archive identity');
- const top=all.map(o=>o.max[2]).sort((a,b)=>a-b)[Math.floor(all.length/2)],height=top-floor,base=floor+height*p.plinth_height_fraction;
+ const obs=s.owner_request??{},archiveTop=all.map(o=>o.max[2]).sort((a,b)=>a-b)[Math.floor(all.length/2)];
+ const thickness=obs.actual_worktop_thickness_mm??p.worktop_thickness_mm??null,worktopTop=obs.actual_worktop_height_mm==null?null:floor+obs.actual_worktop_height_mm;
+ const top=worktopTop!=null&&thickness!=null?worktopTop-thickness:archiveTop,height=top-floor,base=floor+(obs.actual_plinth_height_mm??height*p.plinth_height_fraction);
+ if(worktopTop!=null&&thickness!=null)assert(thickness>0&&top>base,'K06 worktop vertical chain');
  assert(height>0&&base>floor&&base<top&&p.reveal_mm>0&&p.front_thickness_mm>0&&p.plinth_setback_mm>p.front_thickness_mm,'K06 profile');
  const made=[],audit=[];
  const layout=s.working_cooking_front_photo,wallPlane=arm=>face(s.wall_face_ids[arm]).triangles[0][0][arms[arm].d];
- const armDepth=arm=>{const a=arms[arm],ds=s.modules.filter(v=>v.arm===arm&&!v.special).map(v=>{const o=old(v.archive_id);return o.max[a.d]-o.min[a.d];}).sort((u,v)=>u-v);return ds[Math.floor(ds.length/2)];};
+ const worktopDepth=arm=>obs.actual_depths_mm?.[arm==='cooking'?0:1]??null;
+ const armDepth=arm=>{const a=arms[arm],ds=s.modules.filter(v=>v.arm===arm&&!v.special).map(v=>{const o=old(v.archive_id);return o.max[a.d]-o.min[a.d];}).sort((u,v)=>u-v);const measured=worktopDepth(arm);return measured==null?ds[Math.floor(ds.length/2)]:measured-(p.worktop_front_overhang_mm??0);};
  const sinkFront=wallPlane('sink')+armDepth('sink'),cookingFront=wallPlane('cooking')-armDepth('cooking'),cookingEnd=old(93).max[1];
  if(layout)assert(cookingEnd>sinkFront&&layout.normalized_breakpoints.length===layout.left_to_right_archive_ids.length+1&&layout.normalized_breakpoints[0]===0&&layout.normalized_breakpoints.at(-1)===1&&layout.normalized_breakpoints.every((v,i,a)=>i===0||v>a[i-1]),'K06 photo chain');
  for(const [arm,a] of Object.entries(arms)){
@@ -6241,7 +6245,7 @@ function reconstructKitchenCabinetry(db){
  r.photo_objects=[...r.photo_objects.filter(o=>!ids.has(o.id)),...made];
  db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,...oldIds])];
  db.meta.photo.archive_hidden_in_preview=[...new Set([...db.meta.photo.archive_hidden_in_preview,...oldIds])];
- s.runtime_audit={floor_z_mm:floor,top_z_mm:top,modules:audit,retained_archive_ids:s.retained_archive_ids.slice(),field_verified:false,photo_match_verified:false};
+ s.runtime_audit={floor_z_mm:floor,top_z_mm:top,modules:audit,retained_archive_ids:s.retained_archive_ids.slice(),field_verified:false,photo_match_verified:false,worktop_datums:{top_world_z_mm:worktopTop,underside_world_z_mm:worktopTop==null?null:top,actual_height_mm:obs.actual_worktop_height_mm??null,actual_depths_mm:obs.actual_depths_mm??[null,null],actual_plinth_height_mm:obs.actual_plinth_height_mm??null,actual_thickness_mm:obs.actual_worktop_thickness_mm??null,working_thickness_mm:thickness,working_front_overhang_mm:p.worktop_front_overhang_mm??null,front_planes_mm:Object.fromEntries(Object.entries(arms).map(([k,a])=>[k,worktopDepth(k)==null?null:wallPlane(k)-a.sign*worktopDepth(k)])),geometry_status:'datums_only_worktop_solid_and_cutouts_pending'}};
  for(const e of r.elevations){
   const arm=Object.keys(arms).find(k=>e.geometry?.faces?.includes(Number(s.wall_face_ids[k].slice(5))));if(!arm)continue;
   const a=arms[arm],pts=(e.geometry.faces||[]).flatMap(id=>face('face-'+id)?.triangles.flat()||[]);if(!pts.length)continue;
