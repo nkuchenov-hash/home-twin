@@ -294,6 +294,36 @@ function verifyPartialPartition(db,view,engine){
  return {id:body.id,legacy_overlap_mm2:overlap,analytical_shell:shell,skin_checks:samples,upper_office_skin_mm:upper-hi,hidden_closure_verified:false};
 }
 
+
+function verifyShaftRecessSection(db,view){
+ const r=db.records,s=r.bathroom_shaft_survey,plan=view.working.architectural_plan,shaft=r.walls.find(w=>w.id===s.id),detail=shaft.recess_section;
+ assert.ok(detail&&detail.actual_depth_mm===null&&detail.field_verified===false,'Provisional recess depth must not be certified');
+ const z=plan.cut_height_mm,active=z>=detail.opening_z_range_mm[0]&&z<detail.opening_z_range_mm[1];
+ assert.equal(detail.active_at_cut,active);
+ const [ya,yb]=detail.opening_y_range_mm,depth=detail.working_depth_mm;
+ assert.equal(yb-ya,s.hatch_dimensions_mm.width);
+ assert.equal(detail.opening_z_range_mm[1]-detail.opening_z_range_mm[0],s.hatch_dimensions_mm.height);
+ const section=plan.wall_sections.find(w=>w.id===s.id);
+ assert.deepEqual(section.rings,shaft.rings);
+ const facets=view.working.surfaces.filter(q=>q.entity_id===s.id||q.entity_id==='bathroom-hatch-recess');
+ const x=Math.max(...facets.flatMap(q=>q.pts.map(p=>p[0]))),bx=x-depth;
+ const notch=[{a:[x,ya],b:[bx,ya]},{a:[bx,ya],b:[bx,yb]},{a:[bx,yb],b:[x,yb]}];
+ const edges=ringEdges([section]),m=meshSection(facets,z).edges,front={a:[x,ya],b:[x,yb]};
+ if(active){
+  for(const e of notch){
+   assert.ok(length(e)-coverage(e,edges,1e-5).matched_mm<1e-5,'Shaft plan misses recess boundary');
+   assert.ok(length(e)-coverage(e,m,1e-5).matched_mm<1e-5,'Shaft 3D misses recess boundary');
+  }
+  assert.ok(coverage(front,edges,1e-5).matched_mm<1e-5,'Shaft plan falsely closes existing hatch');
+ }else{
+  assert.ok(length(front)-coverage(front,edges,1e-5).matched_mm<1e-5,'Shaft outside opening must retain continuous skin');
+  assert.ok(length(front)-coverage(front,m,1e-5).matched_mm<1e-5,'Shaft 3D outside opening must retain continuous skin');
+ }
+ const floor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===2).geometry.floor_id);
+ assert.ok(wallFloorUnionArea(floor,[section],[]).raw_union_overlap_mm2<1e-6,'Recess section penetrates clear floor');
+ return {id:s.id,active_at_cut:active,opening_width_mm:yb-ya,working_depth_mm:depth,actual_depth_mm:detail.actual_depth_mm,cut_height_mm:z};
+}
+
 function fixtures(){
  const eq=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,String(a)+' != '+b);
  const e={a:[0,0],b:[10,0]};
@@ -325,6 +355,7 @@ report.wall_floor_union=auditWallFloorUnion(db,view);
 report.wall_floor_union_limits=['Plan-section material union after subtracting plan openings, not a proof of 3D solid overlap.','Raw and net overlaps are distinct; duplicate coverage is counted once in union.','No reporting threshold of 1 mm²; tiny positive floating-point residuals are diagnostic.'];
 report.resolved_body_checks=verifyResolvedBodies(db,view,win.HomeTwinWorking);
 report.partial_partition=verifyPartialPartition(db,view,win.HomeTwinWorking);
+report.shaft_recess_section=verifyShaftRecessSection(db,view);
 report.prism_shell_fixtures=verifyPrismFixtures(win.HomeTwinWorking);
 report.wall_component_union=verifyWallComponentUnion(db,view,win.HomeTwinWorking);
 report.resolved_body_shells=db.records.resolved_geometry.solids.map(b=>verifyPrismShell(b,db.records.architecture.find(q=>q.id===b.id).triangles));
@@ -334,6 +365,12 @@ changed.records.rooms.find(q=>q.id===4).measurement.exterior_wall_defaults.exter
 win.HomeTwinWorking.openDatabase(changedView,changed);
 report.resolved_body_mutation_checks=verifyResolvedBodies(changed,changedView,win.HomeTwinWorking);
 report.partial_partition_mutation=verifyPartialPartition(changed,changedView,win.HomeTwinWorking);
+// Move the measured opening above the cut in a test copy only.
+const shaftMutation=JSON.parse(read('apartment-db.json')),shaftMutationView={};
+shaftMutation.records.bathroom_shaft_survey.countertop_measurement_mm.top_above_finished_floor+=400;
+win.HomeTwinWorking.openDatabase(shaftMutationView,shaftMutation);
+report.shaft_recess_section_mutation=verifyShaftRecessSection(shaftMutation,shaftMutationView);
+assert.equal(report.shaft_recess_section_mutation.active_at_cut,false);
 report.resolved_body_mutation_shells=changed.records.resolved_geometry.solids.map(b=>verifyPrismShell(b,changed.records.architecture.find(q=>q.id===b.id).triangles));
 const first=db.records.resolved_geometry.solids.find(q=>q.id==='office-envelope-left-pier-0'),second=changed.records.resolved_geometry.solids.find(q=>q.id===first.id);
 assert.ok(Math.abs(Math.min(...first.footprint.map(p=>p[0]))-Math.min(...second.footprint.map(p=>p[0]))-10)<.01,'Source reveal did not update common solid');

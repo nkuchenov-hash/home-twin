@@ -756,6 +756,16 @@ function applyBathroomShaftSurvey(db){
  if(hr&&ya>Y&&yb<y&&za>z0&&zb<z1){
   for(const a of [[Y,ya,z0,z1],[yb,y,z0,z1],[ya,yb,z0,za],[ya,yb,zb,z1]])triangles.push(...plane(X,...a));
   const bx=X-hr.working_depth_mm;
+  // Slice the measured hatch at the same bounds as the reveal mesh.
+  // The floor stays outside the shaft: this recess begins above it, and
+  // hidden construction and actual recess depth remain unverified.
+  const shaft=r.walls.find(w=>w.id===id);
+  shaft.recess_section={entity_id:'bathroom-hatch-recess',cut_world_z_mm:PLAN_CUT_WORLD_Z_MM,opening_y_range_mm:[ya,yb],opening_z_range_mm:[za,zb],working_depth_mm:hr.working_depth_mm,actual_depth_mm:hr.actual_depth_mm,depth_status:hr.depth_status,field_verified:false};
+  if(PLAN_CUT_WORLD_Z_MM>=za&&PLAN_CUT_WORLD_Z_MM<zb){
+   assert(bx>x&&bx<X,'shaft recess depth outside enclosure');
+   shaft.rings=[[[x,Y],[X,Y],[X,ya],[bx,ya],[bx,yb],[X,yb],[X,y],[x,y],[x,Y]]];
+   shaft.recess_section.active_at_cut=true;
+  }else shaft.recess_section.active_at_cut=false;
   r.architecture=r.architecture.filter(a=>a.id!=='bathroom-hatch-recess');
   r.architecture.push({id:'bathroom-hatch-recess',room_id:2,kind:'reveal',source_status:'owner_measured_opening_visual_recess_depth',field_verified:false,color:[55,52,48,255],triangles:[...plane(bx,ya,yb,za,zb),...quad([X,ya,za],[bx,ya,za],[bx,ya,zb],[X,ya,zb]),...quad([X,yb,za],[X,yb,zb],[bx,yb,zb],[bx,yb,za]),...quad([X,ya,za],[X,yb,za],[bx,yb,za],[bx,ya,za]),...quad([X,ya,zb],[bx,ya,zb],[bx,yb,zb],[X,yb,zb])]});
  }else triangles.push(...plane(X,Y,y,z0,z1));
