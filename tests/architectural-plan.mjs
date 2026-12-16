@@ -1337,9 +1337,11 @@ console.log('Office return overlap, source preservation, mutation, reopening and
  const verify=(d,v)=>{
   const r=d.records,a=r.large_cupboard_outer_height_audit,obs=d.survey.large_cupboard_foam_block_topology;
   if(!obs?.full_height_wall_confirmed||!obs.vertical_continuity_behind_separator){assert.equal(a,undefined);return;}
-  assert.equal(a.ceiling_z_mm-a.floor_z_mm,r.rooms.find(q=>q.id===9).measurement.height_mm);
-  for(const id of ['ceiling-room-3','ceiling-room-9'])assert.ok(r.architecture.find(q=>q.id===id).triangles.flat().every(p=>Math.abs(p[2]-a.ceiling_z_mm)<1e-6));
-  for(const id of ['wall-section-3','wall-section-14'])assert.deepEqual(r.walls.find(q=>q.id===id).confirmed_finished_vertical_range_mm,[a.floor_z_mm,a.ceiling_z_mm]);
+  assert.equal(a.wardrobe_ceiling_z_mm-a.floor_z_mm,r.rooms.find(q=>q.id===9).measurement.height_mm);
+  assert.equal(a.ceiling_z_mm-a.floor_z_mm,d.survey.uniform_finished_ceiling.height_mm);
+  for(const [id,Z] of [['ceiling-room-3',a.ceiling_z_mm],['ceiling-room-9',a.wardrobe_ceiling_z_mm]])assert.ok(r.architecture.find(q=>q.id===id).triangles.flat().every(p=>Math.abs(p[2]-Z)<1e-6));
+  assert.equal(a.common_ceiling,Math.abs(a.ceiling_z_mm-a.wardrobe_ceiling_z_mm)<1e-6);
+  for(const id of ['wall-section-3','wall-section-14'])assert.deepEqual(r.walls.find(q=>q.id===id).confirmed_finished_vertical_range_mm,a.common_ceiling?[a.floor_z_mm,a.ceiling_z_mm]:undefined);
   const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
   for(const f of a.faces){
    const other=1-f.axis,ts=v.working.surfaces.filter(q=>q.pts.every(p=>Math.abs(p[f.axis]-f.plane_mm)<1e-6));
@@ -1359,10 +1361,19 @@ console.log('Office return overlap, source preservation, mutation, reopening and
  const again={};win.HomeTwinWorking.openDatabase(again,fixture);verify(fixture,again);
  const a=db.records.large_cupboard_outer_height_audit;
  assert.throws(()=>verify(db,{...view,working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!==a.faces[0].id)}}),/C05 outer height coverage/);
+ // Global working ceiling and independently measured wardrobe height may
+ // differ in a mutation. Both actual planes must remain authoritative.
+ const lower=JSON.parse(read('apartment-db.json')),lv={};lower.survey.uniform_finished_ceiling.height_mm-=20;
+ win.HomeTwinWorking.openDatabase(lv,lower);verify(lower,lv);
+ const la=lower.records.large_cupboard_outer_height_audit;
+ assert.equal(la.ceiling_z_mm,a.ceiling_z_mm-20);assert.equal(la.wardrobe_ceiling_z_mm,a.wardrobe_ceiling_z_mm);assert.equal(la.common_ceiling,false);
+ const oldTop={...lv,working:{...lv.working,surfaces:lv.working.surfaces.map(q=>q.entity_id===la.faces[0].id?{...q,pts:q.pts.map(p=>p[2]===la.ceiling_z_mm?[p[0],p[1],p[2]-20]:p)}:q)}};
+ assert.throws(()=>verify(lower,oldTop),/C05 outer height coverage/);
+ win.HomeTwinWorking.openDatabase(lv,lower);verify(lower,lv);
  const unresolved=JSON.parse(read('apartment-db.json')),uv={};unresolved.survey.large_cupboard_foam_block_topology.full_height_wall_confirmed=false;
  win.HomeTwinWorking.openDatabase(uv,unresolved);verify(unresolved,uv);
 }
-console.log('C05 common ceiling outer skin: 374 probes, depth mutation, reopen and missing-skin/no-evidence controls passed');
+console.log('C05 corridor ceiling outer skin: 374 probes, depth and ceiling mutations, reopen and negative controls passed');
 
 // Right wall and foam-block overlap: exclude only the internal side intervals
 // evidenced by existing cupboard rear faces, not an assumed full-height wall.

@@ -1035,7 +1035,17 @@ function signature() {
  {const clone=JSON.parse(JSON.stringify(db));engine.openDatabase({},clone);assert.ok(clone.records.photo_objects.find(q=>q.id===13101).parts.filter(p=>p[7]?.shape==='louver_slat').every(p=>p[7].angle_deg<0),'Reopening reverses the owner-confirmed slat direction');}
  const side=r.architecture.find(q=>q.id==='face-3439785'),lining=r.architecture.find(q=>q.id==='entry-cupboard-lining-left'),ret=r.architecture.find(q=>q.id==='entry-cupboard-left-front-return'),sidePlan=r.walls.find(q=>q.id==='wall-section-3');
  const front=cupboard.working_closed_frame_plane_y_mm;
- near(Math.max(...side.triangles.flat().map(p=>p[2])),Math.max(...lining.triangles.flat().map(p=>p[2])),'Exterior cupboard wall must hide lining to ceiling');
+ const top=q=>Math.max(...q.triangles.flat().map(p=>p[2]));
+ const fullHeight=db.survey.large_cupboard_foam_block_topology?.full_height_wall_confirmed===true&&db.survey.large_cupboard_foam_block_topology?.vertical_continuity_behind_separator===true;
+ if(fullHeight){
+  const hall=r.architecture.find(q=>q.id==='ceiling-room-3'),ward=r.architecture.find(q=>q.id==='ceiling-room-9'),upper=r.architecture.find(q=>q.id==='entry-cupboard-left-front-upper-return');
+  assert.ok(hall&&ward&&upper,'Confirmed C05 wall ceiling sources missing');
+  near(top(side),top(hall),'Exterior cupboard wall must reach actual corridor ceiling');
+  near(top(upper),top(hall),'Exterior cupboard front return must reach actual corridor ceiling');
+  near(Math.min(...upper.triangles.flat().map(p=>p[2])),top(lining),'Upper return must start at original lining top');
+  assert.ok(top(side)>top(lining),'Confirmed full-height wall continuation missing');
+  near(r.large_cupboard_outer_height_audit.wardrobe_ceiling_z_mm,top(ward),'Independent wardrobe ceiling retained');
+ }else near(top(side),top(lining),'Exterior cupboard wall must hide lining to ceiling');
  near(Math.min(...side.triangles.flat().map(p=>p[1])),front,'Exterior side starts at facade plane');
  near(Math.min(...sidePlan.rings[0].map(p=>p[1])),front,'Plan side starts at facade plane');
  assert.ok(ret.triangles.flat().every(p=>Math.abs(p[1]-front)<.01),'Cupboard front return is not flush');

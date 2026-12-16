@@ -1565,8 +1565,12 @@ function completeLargeCupboardOuterHeight(db){
  const block=wall('wall-section-14'),ret=wall('wall-section-3'),outer=face('face-3439785'),front=face('entry-cupboard-left-front-return'),ward=face('ceiling-room-9'),hall=face('ceiling-room-3'),ply=face('wardrobe-cupboard-adjacent-plywood');
  assert(block&&ret&&outer&&front&&ward&&hall&&ply,'C05 outer height sources');
  const [bx,by,bX,bY]=bounds(block.rings[0]),[rx,ry,rX,rY]=bounds(ret.rings[0]);
- const [z,Z]=ext(ply.triangles.flat(),2),[wz,wZ]=ext(ward.triangles.flat(),2),[hz,hZ]=ext(hall.triangles.flat(),2),same=(a,b)=>Math.abs(a-b)<1e-6;
- assert(same(wz,wZ)&&same(hz,hZ)&&same(Z,wZ)&&same(Z,hZ)&&same(bx,rx)&&Math.abs(by-rY)<.001,'C05 common ceiling and L source planes');
+ const [z,plyTop]=ext(ply.triangles.flat(),2),[wz,wZ]=ext(ward.triangles.flat(),2),[hz,Z]=ext(hall.triangles.flat(),2),same=(a,b)=>Math.abs(a-b)<1e-6;
+ // Exterior skin faces the corridor; its finished top follows that room's
+ // actual ceiling, not the independently measured wardrobe plywood height.
+ // Unequal ceilings do not prove the shape of the concealed masonry above them.
+ assert(same(wz,wZ)&&same(hz,Z)&&same(plyTop,wZ)&&same(bx,rx)&&Math.abs(by-rY)<.001,'C05 ceiling and L source planes');
+ const commonCeiling=same(wZ,Z);
  const sourceTop=Math.max(...face('entry-cupboard-lining-left').triangles.flat().map(p=>p[2]));
  assert(sourceTop<Z&&sourceTop>z,'C05 cupboard finish below common ceiling');
  const quad=(a,b,c,d)=>[[a,b,c],[a,c,d]];
@@ -1586,8 +1590,8 @@ function completeLargeCupboardOuterHeight(db){
  const id='entry-cupboard-left-front-upper-return';
  r.architecture.push({id,kind:'wall',feature_id:'entry-cupboard-right',source_status:'derived_owner_confirmed_full_height_existing_cupboard_outer_plane',source_refs:[owner.id,ret.id,hall.id,s.id],field_verified:false,color:owner.color,triangles:quad([bx,ry,sourceTop],[rX,ry,sourceTop],[rX,ry,Z],[bx,ry,Z])});
  faces.push({id,axis:1,plane_mm:ry,span_mm:[bx,rX],z_mm:[sourceTop,Z],added_area_mm2:(rX-bx)*(Z-sourceTop)});
- for(const w of [block,ret])w.confirmed_finished_vertical_range_mm=[z,Z];
- r.large_cupboard_outer_height_audit={observation_id:s.id,source_refs:[block.id,ret.id,ward.id,hall.id,ply.id],floor_z_mm:z,ceiling_z_mm:Z,archive_top_z_mm:sourceTop,extension_mm:Z-sourceTop,faces,hidden_material_boundary_verified:false,concealed_upper_contact_verified:false,field_verified:false};
+ if(commonCeiling)for(const w of [block,ret])w.confirmed_finished_vertical_range_mm=[z,Z];
+ r.large_cupboard_outer_height_audit={observation_id:s.id,source_refs:[block.id,ret.id,ward.id,hall.id,ply.id],floor_z_mm:z,ceiling_z_mm:Z,wardrobe_ceiling_z_mm:wZ,common_ceiling:commonCeiling,archive_top_z_mm:sourceTop,extension_mm:Z-sourceTop,faces,hidden_material_boundary_verified:false,concealed_upper_contact_verified:false,field_verified:false};
 }
 function auditLargeCupboardFoamBlockTopology(db){
  const s=db.survey.large_cupboard_foam_block_topology,r=db.records;if(!s)return;
