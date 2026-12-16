@@ -2952,30 +2952,47 @@ function instantiateSharedInteriorDoors(db){
  // Use the archived envelope, not invented surveyed dimensions. Keep source object 1 for plans and inventory.
  function reconstructBathroomTub(db){
   const r=db.records,o=r.objects.find(q=>q.id===1);
-  if(!o?.min||!o?.max)return;
+  if(!o?.min||!o?.max||!o.tub_photo_profile)return;
   const [x,y,z]=o.min,[X,Y,Z]=o.max,W=X-x,D=Y-y,H=Z-z;
   if(!(W>600&&D>400&&H>250))return;
-  const prefix='bathroom-tub-photo-',N=80,triangles=[];
-  const point=(a,rx,ry,zz,power=2.8,cx=(x+X)/2,cy=(y+Y)/2)=>[cx+rx*Math.sign(Math.cos(a))*Math.pow(Math.abs(Math.cos(a)),2/power),cy+ry*Math.sign(Math.sin(a))*Math.pow(Math.abs(Math.sin(a)),2/power),zz];
-  const ring=(rx,ry,zz,power,cx,cy)=>Array.from({length:N},(_,i)=>point(i*2*Math.PI/N,rx,ry,zz,power,cx,cy));
+  const p=o.tub_photo_profile,prefix='bathroom-tub-photo-',N=96,M=N/4,triangles=[];
+  // Explicit straight sides and independently rounded ends.
+  function section(q){
+   const [f,l,r,a,b,rl,rr,ry]=q;
+   const L=x+l*W,R=X-r*W,A=y+a*D,B=Y-b*D,zz=z+f*H;
+   const u=rl*W,v=rr*W,h=ry*D;
+   assert(R>L&&B>A&&u+v<R-L&&2*h<B-A,'invalid tub photo section');
+   const corners=[[R-v,B-h,v,0],[L+u,B-h,u,Math.PI/2],[L+u,A+h,u,Math.PI],[R-v,A+h,v,3*Math.PI/2]];
+   return corners.flatMap(([cx,cy,rx,ang])=>Array.from({length:M},(_,i)=>{const a=ang+i*Math.PI/(2*(M-1));return [cx+rx*Math.cos(a),cy+h*Math.sin(a),zz];}));
+  }
   const join=(A,B,arr=triangles)=>{for(let i=0;i<N;i++){const j=(i+1)%N;arr.push([A[i],A[j],B[j]],[A[i],B[j],B[i]]);}};
-  const cap=(A,center,arr)=>{for(let i=0;i<N;i++)arr.push([center,A[i],A[(i+1)%N]]);};
-  const center=(x+X)/2,cy=(y+Y)/2;
-  const outerBottom=ring(W*.43,D*.42,z+H*.08,6),outerShoulder=ring(W*.495,D*.49,Z-36,9),outerLip=ring(W*.5,D*.5,Z-7,10),lipTop=ring(W*.492,D*.49,Z,10);
-  const lipInner=ring(W*.449,D*.397,Z,3.8),roundInner=ring(W*.438,D*.383,Z-13,3.4),upperBowl=ring(W*.42,D*.36,Z-H*.15,3.1),midBowl=ring(W*.376,D*.31,Z-H*.38,2.9),lowerBowl=ring(W*.328,D*.252,Z-H*.68,2.8),bottom=ring(W*.30,D*.222,Z-H*.77,2.8);
-  const rings=[outerBottom,outerShoulder,outerLip,lipTop,lipInner,roundInner,upperBowl,midBowl,lowerBowl,bottom];
+  const cap=(A,center,arr,reverse=false)=>{for(let i=0;i<N;i++){const B=A[(i+1)%N];arr.push(reverse?[center,B,A[i]]:[center,A[i],B]);}};
+  const outer=p.outer_sections.map(section),inner=p.inner_sections.map(section),rings=[...outer,...inner];
   for(let i=0;i<rings.length-1;i++)join(rings[i],rings[i+1]);
-  cap(bottom,[center,cy,Z-H*.77],triangles);
-  cap(outerBottom,[center,cy,z+H*.08],triangles);
-  const shared={room_id:2,kind:'fixture',source_status:'photo_estimate_archive_envelope_not_measured',field_verified:false,render_only:true,source_refs:o.persistent_bathroom_photo_refs||[],source_object_id:1};
+  const bottom=inner.at(-1),bottomZ=bottom[0][2],cy=(bottom[0][1]+bottom[N/2][1])/2,drainX=x+W*p.drain_working_fraction_x;
+  // Real hole in bowl floor, not a dark disc over enamel.
+  const circle=(radius,zz)=>bottom.map(([a,b])=>{const t=Math.atan2(b-cy,a-drainX);return [drainX+radius*Math.cos(t),cy+radius*Math.sin(t),zz];});
+  const outerDrain=circle(p.drain_working_outer_radius_mm,bottomZ),innerDrain=circle(p.drain_working_inner_radius_mm,bottomZ-1),drainWell=circle(p.drain_working_inner_radius_mm,bottomZ-5);
+  assert(bottom.every(q=>Math.hypot(q[0]-drainX,q[1]-cy)>p.drain_working_outer_radius_mm),'drain does not fit bowl floor');
+  join(bottom,outerDrain);
+  cap(outer[0],[(x+X)/2,(y+Y)/2,outer[0][0][2]],triangles,true);
+  const drain=[],dark=[];
+  join(outerDrain,innerDrain,drain);join(innerDrain,drainWell,dark);cap(drainWell,[drainX,cy,bottomZ-5],dark);
+  // Overflow cover follows the actual sloping faucet-end wall.
+  const f=p.overflow_working_height_fraction,sections=p.inner_sections;
+  const i=sections.findIndex((q,i)=>i+1<sections.length&&q[0]>=f&&sections[i+1][0]<=f);
+  assert(i>=0,'overflow outside tub inner wall');
+  const A=sections[i],B=sections[i+1],slope=W*(B[1]-A[1])/(H*(B[0]-A[0])),zz=z+f*H;
+  const wallX=zz=>x+W*A[1]+slope*(zz-(z+H*A[0]));
+  const radius=p.overflow_working_radius_mm,overflow=[],norm=Math.hypot(1,slope),cz=(y+Y)/2;
+  const disc=Array.from({length:N},(_,i)=>{const a=i*2*Math.PI/N,h=zz+radius*Math.sin(a)/norm;return [wallX(h)+1,cz+radius*Math.cos(a),h];});
+  cap(disc,[wallX(zz)+1,cz,zz],overflow);
+  const shared={room_id:2,kind:'fixture',source_status:'photo_estimate_archive_envelope_not_measured',field_verified:false,render_only:true,source_refs:p.source_refs,source_object_id:1};
   r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix));
-  r.architecture.push({id:prefix+'enamel',...shared,color:[240,238,230,255],triangles});
-  const drainX=x+W*.28,bottomZ=Z-H*.77+1,drainOuter=ring(24,24,bottomZ,2,drainX,cy),drainInner=ring(16,16,bottomZ+1,2,drainX,cy),drain=[],dark=[];
-  join(drainOuter,drainInner,drain);cap(drainInner,[drainX,cy,bottomZ+1],dark);
-  r.architecture.push({id:prefix+'drain-rim',...shared,color:[163,157,145,255],triangles:drain},{id:prefix+'drain-opening',...shared,color:[65,61,55,255],triangles:dark});
-  const zz=Z-H*.20,xx=x+W*.087,overflow=[],disc=Array.from({length:N},(_,i)=>{const a=i*2*Math.PI/N;return [xx+Math.cos(a)*2,cy+25*Math.cos(a),zz+25*Math.sin(a)]});
-  cap(disc,[xx,cy,zz],overflow);
-  r.architecture.push({id:prefix+'overflow',...shared,color:[163,157,145,255],triangles:overflow});
+  r.architecture.push({id:prefix+'enamel',...shared,color:[240,238,230,255],triangles},{id:prefix+'drain-rim',...shared,color:[163,157,145,255],triangles:drain},{id:prefix+'drain-opening',...shared,color:[65,61,55,255],triangles:dark},{id:prefix+'overflow',...shared,color:[163,157,145,255],triangles:overflow});
+  if(!o.archive_outline)o.archive_outline=o.outline.map(q=>q.map(v=>v.slice()));
+  o.outline=[outer[2].map(q=>q.slice(0,2))];
+  o.working_tub_geometry={source_status:p.source_status,outer_footprint_mm:o.outline[0],section_count:rings.length,drain_center_mm:[drainX,cy,bottomZ],overflow_center_mm:[wallX(zz)+1,cz,zz],actual_dimensions_mm:null};
   db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,1])];
  }
 // Owner-confirmed interior floor junctions, 2026-12-15.
