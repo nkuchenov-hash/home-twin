@@ -1343,7 +1343,11 @@ console.log('Office return overlap, source preservation, mutation, reopening and
   assert.equal(a.common_ceiling,Math.abs(a.ceiling_z_mm-a.wardrobe_ceiling_z_mm)<1e-6);
   for(const id of ['wall-section-3','wall-section-14'])assert.deepEqual(r.walls.find(q=>q.id===id).confirmed_finished_vertical_range_mm,a.common_ceiling?[a.floor_z_mm,a.ceiling_z_mm]:undefined);
   const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
-  for(const f of a.faces){
+  assert.ok(a.hall_header&&a.hall_header.field_verified===false,'C05 hall header evidence');
+  const header=a.hall_header,source=r.architecture.find(q=>q.id==='face-3439833');
+  assert.deepEqual(r.architecture.find(q=>q.id===header.id).color,source.color);
+  assert.equal(header.span_mm[1],a.faces[1].span_mm[0]);
+  for(const f of [...a.faces,header]){
    const other=1-f.axis,ts=v.working.surfaces.filter(q=>q.pts.every(p=>Math.abs(p[f.axis]-f.plane_mm)<1e-6));
    assert.ok(Math.abs(f.added_area_mm2-(f.span_mm[1]-f.span_mm[0])*a.extension_mm)<1e-6);
    for(let i=0;i<17;i++)for(let j=0;j<11;j++){
@@ -1361,6 +1365,7 @@ console.log('Office return overlap, source preservation, mutation, reopening and
  const again={};win.HomeTwinWorking.openDatabase(again,fixture);verify(fixture,again);
  const a=db.records.large_cupboard_outer_height_audit;
  assert.throws(()=>verify(db,{...view,working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!==a.faces[0].id)}}),/C05 outer height coverage/);
+ assert.throws(()=>verify(db,{...view,working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!==a.hall_header.id)}}),/C05 outer height coverage/);
  // Global working ceiling and independently measured wardrobe height may
  // differ in a mutation. Both actual planes must remain authoritative.
  const lower=JSON.parse(read('apartment-db.json')),lv={};lower.survey.uniform_finished_ceiling.height_mm-=20;
@@ -1373,7 +1378,7 @@ console.log('Office return overlap, source preservation, mutation, reopening and
  const unresolved=JSON.parse(read('apartment-db.json')),uv={};unresolved.survey.large_cupboard_foam_block_topology.full_height_wall_confirmed=false;
  win.HomeTwinWorking.openDatabase(uv,unresolved);verify(unresolved,uv);
 }
-console.log('C05 corridor ceiling outer skin: 374 probes, depth and ceiling mutations, reopen and negative controls passed');
+console.log('C05 corridor ceiling outer skin and hall header: 561 probes, depth and ceiling mutations, reopen and negative controls passed');
 
 // C05: archive and generated top caps must have one physical owner
 // across their shared footprint. This is separate from hidden wall height.

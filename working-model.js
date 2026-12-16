@@ -1558,7 +1558,7 @@ function wardrobeContactRemainder(x,y,Y,z,Z,c,reverse=false){
 // finished ceiling. Preserve the cupboard lining and concealed material seam.
 function completeLargeCupboardOuterHeight(db){
  const r=db.records,s=db.survey.large_cupboard_foam_block_topology;
- r.architecture=r.architecture.filter(q=>q.id!=='entry-cupboard-left-front-upper-return');
+ r.architecture=r.architecture.filter(q=>!['entry-cupboard-left-front-upper-return','living-entry-hall-upper-skin'].includes(q.id));
  for(const w of r.walls.filter(q=>['wall-section-3','wall-section-14'].includes(q.id)))delete w.confirmed_finished_vertical_range_mm;
  if(s?.full_height_wall_confirmed!==true||s.vertical_continuity_behind_separator!==true){delete r.large_cupboard_outer_height_audit;return;}
  const face=id=>r.architecture.find(q=>q.id===id),wall=id=>r.walls.find(q=>q.id===id);
@@ -1590,8 +1590,22 @@ function completeLargeCupboardOuterHeight(db){
  const id='entry-cupboard-left-front-upper-return';
  r.architecture.push({id,kind:'wall',feature_id:'entry-cupboard-right',source_status:'derived_owner_confirmed_full_height_existing_cupboard_outer_plane',source_refs:[owner.id,ret.id,hall.id,s.id],field_verified:false,color:owner.color,triangles:quad([bx,ry,sourceTop],[rX,ry,sourceTop],[rX,ry,Z],[bx,ry,Z])});
  faces.push({id,axis:1,plane_mm:ry,span_mm:[bx,rX],z_mm:[sourceTop,Z],added_area_mm2:(rX-bx)*(Z-sourceTop)});
+ // Continue the existing corridor-facing header and left pier above
+ // their archived top. The opposite finished wall already meets the
+ // ceiling. This derives only the exposed skin, not hidden masonry.
+ const opening=r.rooms.find(q=>q.id===5).geometry.openings.find(q=>q.id==='living-entry').working_detail.working_opening_bounds_mm;
+ const left=wall('wall-section-1'),opposite=face('face-3437215'),cap=face('face-3437199');
+ const [lx,ly,lX]=bounds(left.rings[0]);
+ assert(same(ly,ry)&&same(lX,opening[0])&&same(opening[1],ry)&&opening[5]<sourceTop&&opposite&&cap,'C05 hall header source planes');
+ const topEdges=owner.triangles.filter(t=>t.every(p=>same(p[1],ry))).map(t=>t.filter(p=>same(p[2],sourceTop))).filter(t=>t.length===2).map(t=>ext(t,0)).sort((a,b)=>a[0]-b[0]);
+ assert(topEdges.some(([a,b])=>same(a,lx)&&same(b,lX))&&topEdges.some(([a,b])=>same(a,lX)&&same(b,bx)),'C05 hall header archive top edges');
+ const capPts=cap.triangles.flat(),oppPts=opposite.triangles.flat();
+ assert(capPts.some(p=>same(p[0],lx)&&same(p[1],ry)&&same(p[2],sourceTop))&&oppPts.some(p=>same(p[0],lX)&&p[2]>=Z-1e-6),'C05 hall header cap and opposite wall support');
+ const headerId='living-entry-hall-upper-skin';
+ const header={id:headerId,axis:1,plane_mm:ry,span_mm:[lx,bx],z_mm:[sourceTop,Z],added_area_mm2:(bx-lx)*(Z-sourceTop),source_refs:[owner.id,left.id,opposite.id,cap.id,hall.id,'living-entry'],field_verified:false};
+ r.architecture.push({id:headerId,kind:'wall',feature_id:'living-entry',source_status:'derived_existing_hall_wall_to_finished_ceiling',source_refs:header.source_refs,field_verified:false,color:owner.color,triangles:quad([lx,ry,sourceTop],[bx,ry,sourceTop],[bx,ry,Z],[lx,ry,Z])});
  if(commonCeiling)for(const w of [block,ret])w.confirmed_finished_vertical_range_mm=[z,Z];
- r.large_cupboard_outer_height_audit={observation_id:s.id,source_refs:[block.id,ret.id,ward.id,hall.id,ply.id],floor_z_mm:z,ceiling_z_mm:Z,wardrobe_ceiling_z_mm:wZ,common_ceiling:commonCeiling,archive_top_z_mm:sourceTop,extension_mm:Z-sourceTop,faces,hidden_material_boundary_verified:false,concealed_upper_contact_verified:false,field_verified:false};
+ r.large_cupboard_outer_height_audit={observation_id:s.id,source_refs:[block.id,ret.id,ward.id,hall.id,ply.id],floor_z_mm:z,ceiling_z_mm:Z,wardrobe_ceiling_z_mm:wZ,common_ceiling:commonCeiling,archive_top_z_mm:sourceTop,extension_mm:Z-sourceTop,faces,hall_header:header,hidden_material_boundary_verified:false,concealed_upper_contact_verified:false,field_verified:false};
 }
 function auditLargeCupboardFoamBlockTopology(db){
  const s=db.survey.large_cupboard_foam_block_topology,r=db.records;if(!s)return;
