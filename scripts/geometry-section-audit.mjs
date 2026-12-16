@@ -461,6 +461,23 @@ win.HomeTwinWorking.openDatabase(shaftMutationView,shaftMutation);
 report.shaft_recess_section_mutation=verifyShaftRecessSection(shaftMutation,shaftMutationView);
 assert.equal(report.shaft_recess_section_mutation.active_at_cut,false);
 report.resolved_body_mutation_shells=changed.records.resolved_geometry.solids.map(b=>verifyPrismShell(b,changed.records.architecture.find(q=>q.id===b.id).triangles));
+function verifyBedroomEastSteppedReturn(db,view){
+ const wall=db.records.walls.find(q=>q.id==='wall-section-10'),detail=wall.stepped_return;
+ assert.ok(detail&&detail.field_verified===false,'Bedroom east stepped return must retain source provenance');
+ const [A,B,C,D]=detail.points,faces=detail.source_refs.map(id=>db.records.architecture.find(q=>q.id===id));
+ const check=(e,edges)=>assert.ok(length(e)-coverage(e,edges,1e-6).matched_mm<1e-6,'Missing real bedroom east return edge');
+ const edges=[{a:A,b:B},{a:B,b:C},{a:C,b:D}];
+ assert.ok(B[1]===C[1]&&C[0]>B[0]&&D[1]<C[1],'Real stepped return geometry');
+ for(const [i,e] of edges.entries()){
+  assert.ok([e.a,e.b].every(p=>faces[i+1].triangles.flat().some(q=>dist(p,q)<1e-8)),'Return edge not supported by source face');
+  check(e,ringEdges([wall]));check(e,view.working.architectural_plan.wall_boundary);
+  for(const z of [100,500,1000,1500,2000])check(e,meshSection(view.working.surfaces,z).edges);
+ }
+ assert.ok(coverage({a:A,b:D},view.working.architectural_plan.wall_boundary,1e-6).matched_mm<1e-5,'False diagonal across real stepped return');
+ return {source_ids:detail.source_refs,edges_mm:edges.map(length),field_verified:false};
+}
+report.bedroom_east_stepped_return=verifyBedroomEastSteppedReturn(db,view);
+report.bedroom_east_stepped_return_mutation=verifyBedroomEastSteppedReturn(changed,changedView);
 const first=db.records.resolved_geometry.solids.find(q=>q.id==='office-envelope-left-pier-0'),second=changed.records.resolved_geometry.solids.find(q=>q.id===first.id);
 assert.ok(Math.abs(Math.min(...first.footprint.map(p=>p[0]))-Math.min(...second.footprint.map(p=>p[0]))-10)<.01,'Source reveal did not update common solid');
 assert.equal(report.rooms.length,db.records.rooms.length);
@@ -473,6 +490,8 @@ win.HomeTwinWorking.openDatabase(reopenedView,reopened);
 assert.equal(contactSnapshot(reopened),contactBefore,'Bathroom/bedroom common contacts must survive reopening unchanged');
 report.bathroom_west_contact_reopen=verifyBathroomWestContact(reopened,reopenedView);
 report.bedroom_bathroom_contacts_reopen=verifyBedroomBathroomContacts(reopened,reopenedView);
+report.bedroom_east_stepped_return_reopen=verifyBedroomEastSteppedReturn(reopened,reopenedView);
+assert.deepEqual(reopened.records.walls.find(q=>q.id==='wall-section-10').stepped_return,db.records.walls.find(q=>q.id==='wall-section-10').stepped_return);
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
