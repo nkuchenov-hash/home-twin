@@ -50,3 +50,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate K03 photo atlas in independent Node process
         run: node tests/kitchen-photo-material.mjs
+
+  kitchen-wall-finishes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate K05 wall finish source coverage and measured module
+        run: node tests/kitchen-wall-finishes.mjs

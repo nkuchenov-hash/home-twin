@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8'),win={};
+new Function('window',read('working-model.js'))(win);
+const raw=read('apartment-db.json');
+function open(edit){const d=JSON.parse(raw),v={};edit?.(d);win.HomeTwinWorking.openDatabase(v,d);return {d,v};}
+const a=open(),b=open(d=>{d.records.wall_finishes=d.records.wall_finishes.filter(q=>q.room_id!==7);});
+const f=a.d.records.wall_finishes.find(q=>q.id==='kitchen-cooking-wall-tile'),s=a.v.working.surfaces.filter(q=>q.material_id===f.id);
+assert.deepEqual([f.actual_tile_width_mm,f.actual_tile_height_mm,f.actual_grout_mm],[98,98,3]);
+assert.equal(f.layout_verified,false);assert.ok(s.some(q=>q.finish_role==='tile')&&s.some(q=>q.finish_role==='grout'));
+const area=t=>Math.abs((t[1][1]-t[0][1])*(t[2][2]-t[0][2])-(t[1][2]-t[0][2])*(t[2][1]-t[0][1]))/2;
+const src=b.v.working.surfaces.filter(q=>q.entity_id==='face-3440211');
+assert.ok(s.every(q=>q.entity_id==='face-3440211'&&q.pts.every(p=>p[0]===src[0].pts[0][0])));
+assert.ok(Math.abs(s.reduce((n,q)=>n+area(q.pts),0)-src.reduce((n,q)=>n+area(q.pts),0))<.01);
+const specs=a.d.records.wall_finishes.filter(q=>q.room_id===7),ids=new Set(specs.flatMap(q=>q.source_face_ids||[]));
+assert.equal(specs.length,5);for(const q of specs)assert.ok(q.runtime_coverage.area_mm2>0);
+for(const key of ['architecture','floors','walls','uncertain_walls','objects'])assert.deepEqual(a.d.records[key],b.d.records[key]);
+assert.deepEqual(a.d.survey,b.d.survey);assert.deepEqual(a.v.working.architectural_plan,b.v.working.architectural_plan);
+assert.deepEqual(a.v.working.surfaces.filter(q=>!ids.has(q.entity_id)),b.v.working.surfaces.filter(q=>!ids.has(q.entity_id)));
+const c=open(d=>{d.records.wall_finishes.find(q=>q.id===f.id).actual_tile_width_mm=108;});
+assert.notEqual(c.v.working.surfaces.filter(q=>q.material_id===f.id).length,s.length);
+assert.ok(a.d.records.elevations.some(e=>e.geometry?.kitchen_finish_refs?.some(q=>q.material_id===f.id)));
+console.log('K05: wall palette, source ownership, measured grid, exact coverage, mutation and unchanged structure PASS');

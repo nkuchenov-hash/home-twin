@@ -755,6 +755,54 @@ function completeSharedWoodFloor(db){
 }
 // One measured grid, shared by the clear floor and the existing entrance
 // transition. Partition each source polygon; never overlay a second floor.
+
+// K05: room-facing finishes are material subdivisions of the existing
+// canonical boundary, not a second wall or a coplanar overlay.
+function applyKitchenWallFinishes(db,surfaces){
+ const r=db.records,room=r.rooms.find(q=>q.id===7),tile=r.wall_finishes.find(q=>q.id==='kitchen-cooking-wall-tile');
+ if(!tile?.source_face_ids||!room)return surfaces;
+ const [x,y,X,Y]=room.geometry.bounds,z=r.architecture.find(q=>q.id==='face-'+room.geometry.floor_id).triangles[0][0][2],eps=1e-6;
+ const specs=r.wall_finishes.filter(q=>q.room_id===7&&q.source_face_ids?.length);
+ const area=(t,a,b)=>Math.abs((t[1][a]-t[0][a])*(t[2][b]-t[0][b])-(t[1][b]-t[0][b])*(t[2][a]-t[0][a]))/2;
+ const clip=(p,axis,at,sign)=>{const out=[];for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],u=sign*(a[axis]-at),v=sign*(b[axis]-at);if(u>=0)out.push(a);if((u>=0)!==(v>=0)){const t=u/(u-v);out.push(a.map((q,j)=>q+t*(b[j]-q)));}}return out;};
+ const fan=(p,a,b)=>{const out=[];for(let i=1;i+1<p.length;i++){const t=[p[0],p[i],p[i+1]];if(area(t,a,b)>1e-8)out.push(t);}return out;};
+ const plane=(p,a,b)=>p.every(q=>Math.abs(q[a]-b)<eps);
+ const audit={};
+ const note=(f,s,pts,role)=>{const a=plane(pts,0,pts[0][0])?1:0;const q=audit[f.id]??={source_surface_ids:[],area_mm2:0,grout_area_mm2:0,field_verified:false};if(!q.source_surface_ids.includes(s.entity_id))q.source_surface_ids.push(s.entity_id);q.area_mm2+=area(pts,a,2);if(role==='grout')q.grout_area_mm2+=area(pts,a,2);return {...s,pts,color:role==='grout'?f.grout_rgba:f.material==='ceramic_tile'?f.tile_rgba:f.working_rgba,material_id:f.id,finish_role:role};};
+ const out=surfaces.flatMap(s=>{
+  const f=specs.find(q=>q.source_face_ids.includes(s.entity_id));if(!f)return [s];
+  const p=s.pts,axis=plane(p,0,p[0][0])?0:plane(p,1,p[0][1])?1:-1;if(axis<0||Math.max(...p.map(q=>q[2]))-Math.min(...p.map(q=>q[2]))<eps)return [s];
+  const u=1-axis;
+  if(f.material==='ceramic_tile'){
+   if(!plane(p,0,X))return [s];
+   const tw=f.actual_tile_width_mm,th=f.actual_tile_height_mm,g=f.actual_grout_mm;
+   assert(tw>0&&th>0&&g>0&&g<Math.min(tw,th),'Kitchen cooking wall module');
+   const source=r.architecture.find(q=>q.id===s.entity_id),origin=[Math.min(...source.triangles.flat().map(q=>q[1])),z];
+   const bands=(a,origin,size)=>{const step=size+g,lo=Math.min(...p.map(q=>q[a])),hi=Math.max(...p.map(q=>q[a])),out=[];for(let i=Math.floor((lo-origin)/step);origin+i*step<hi;i++){const b=origin+i*step;out.push([b,b+size,false],[b+size,b+step,true]);}return out;};
+   const parts=[];for(const a of bands(1,origin[0],tw))for(const b of bands(2,origin[1],th)){
+    const q=clip(clip(clip(clip(p,1,a[0],1),1,a[1],-1),2,b[0],1),2,b[1],-1);
+    for(const t of fan(q,1,2))parts.push(note(f,s,t,a[2]||b[2]?'grout':'tile'));
+   }
+   assert(Math.abs(parts.reduce((n,t)=>n+area(t.pts,1,2),0)-area(p,1,2))<.01,'Kitchen wall tile exact source coverage');
+   return parts;
+  }
+  let lo=-Infinity,hi=Infinity;
+  if(f.selector==='room_min_x'){if(!plane(p,0,x))return [s];lo=y;hi=Y;}
+  if(f.selector==='room_max_y'){if(!plane(p,1,Y))return [s];lo=x;hi=X;}
+  if(f.selector==='entry_room_facing'){
+   if(plane(p,1,y)){lo=x;hi=X;}else if(!['face-3440091','face-3439640'].includes(s.entity_id))return [s];
+  }
+  if(lo===-Infinity)return [note(f,s,p,'paint')];
+  if(p.every(q=>q[u]>=lo-eps&&q[u]<=hi+eps))return [note(f,s,p,'paint')];
+  const a=fan(clip(p,u,lo,-1),u,2),b=fan(clip(clip(p,u,lo,1),u,hi,-1),u,2),c=fan(clip(p,u,hi,1),u,2);
+  return [...a.map(pts=>({...s,pts})),...b.map(pts=>note(f,s,pts,'paint')),...c.map(pts=>({...s,pts}))];
+ });
+ for(const f of specs){assert(audit[f.id]?.area_mm2>0,'Kitchen missing material source '+f.id);f.runtime_coverage=audit[f.id];}
+ // Existing elevations retain their structural geometry and reference the same finish records.
+ for(const e of r.elevations){const ids=(e.geometry?.faces||[]).map(q=>'face-'+q);const matches=specs.filter(f=>f.source_face_ids.some(id=>ids.includes(id)));if(matches.length)e.geometry.kitchen_finish_refs=matches.map(f=>({material_id:f.id,source_face_ids:f.source_face_ids.filter(id=>ids.includes(id)),tile_pitch_mm:f.material==='ceramic_tile'?[f.actual_tile_width_mm+f.actual_grout_mm,f.actual_tile_height_mm+f.actual_grout_mm]:null,field_verified:false}));}
+ return out;
+}
+
 function completeKitchenCheckerboard(db){
  const r=db.records,f=r.floor_finishes?.find(q=>q.id==='kitchen-checkerboard-floor'),room=r.rooms.find(q=>q.id===7);
  if(!f||!room)return;
@@ -5798,6 +5846,7 @@ function openDatabase(D,db){
   });
  }
  D.working.surfaces=uniqueRenderTriangles(visiblePvcSillContacts(D.working.surfaces,r));
+ D.working.surfaces=applyKitchenWallFinishes(db,D.working.surfaces);
  D.working.architectural_plan=architecturalPlan(r,db.survey);
  D.working.bathroom_seated_adult_diagnostic=seatedDiagnostic?.diagnostic??null;
  r.wall_floor_intersection_audit=auditWallFloorIntersections(r);
