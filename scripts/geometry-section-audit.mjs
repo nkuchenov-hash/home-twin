@@ -1542,7 +1542,7 @@ assert.deepEqual(inspectCorridorCeilingContacts(reopened,reopenedView),report.co
 // elevations with their preserved physical source, not a copied height.
 function verifyCorridorEntryUpperFaces(db,view){
  const r=db.records,a=r.corridor_ceiling_wall_contact_audit,Z=r.corridor_ceiling_datum_audit.working_ceiling_world_z_mm;
- const ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958"];
+ const ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958","face-3436650","face-3438705"];
  const vertices=id=>view.working.surfaces.filter(q=>q.entity_id===id).flatMap(q=>q.pts);
  const keys=pts=>[...new Set(pts.map(p=>p.join(',')))].sort();
  assert.deepEqual(a.contacts.map(q=>q.id),ids);
@@ -1552,7 +1552,7 @@ function verifyCorridorEntryUpperFaces(db,view){
   const expected=src.flat().map(p=>p[2]>Z-100&&p[2]<=Z?[p[0],p[1],Z]:p);
   assert.deepEqual(keys(v),keys(expected),'Corridor entry upper face differs from common datum: '+id);
  }
- const specs=[['34',[ids[0],ids[1]],0],['75',[ids[0],ids[1]],0],['36',[ids[3]],0],['37',[ids[2]],1],['74',[ids[4]],1],...['205','206','292','300','294'].map(id=>[id,r.elevations.find(q=>q.id===id).geometry.faces.map(n=>'face-'+n),1])];
+ const specs=[['34',[ids[0],ids[1]],0],['75',[ids[0],ids[1]],0],['36',[ids[3]],0],['37',[ids[2]],1],['74',[ids[4]],1],...['205','206','292','300','294','115','116','229'].map(id=>[id,r.elevations.find(q=>q.id===id).geometry.faces.map(n=>'face-'+n),1])];
  const elevations=specs.map(([id,group,axis])=>{
   const v=group.flatMap(vertices),ext=k=>Math.max(...v.map(p=>p[k]))-Math.min(...v.map(p=>p[k])),g=r.elevations.find(q=>q.id===id).geometry;
   assert.ok(Math.abs(g.height-ext(2))<EPS&&Math.abs(g.width-ext(axis))<EPS,'Corridor elevation not derived from final mesh: '+id);
@@ -1593,6 +1593,32 @@ const eastZ=db.records.corridor_ceiling_datum_audit.working_ceiling_world_z_mm;
 const loweredEast={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3439933'?{...q,pts:q.pts.map(p=>Math.abs(p[2]-eastZ)<EPS?[p[0],p[1],p[2]-2]:p)}:q)}};
 assert.throws(()=>verifyCorridorEntryUpperFaces(db,loweredEast),/Corridor entry upper face differs/);
 assert.throws(()=>verifyCorridorEastElevations(db,loweredEast),/Corridor east elevation area differs/);
+
+// CORE-P61h: verify west-facing wall projection and keep the opening head.
+function verifyCorridorWestElevations(db,view){
+ const r=db.records;
+ const signed=ring=>ring.reduce((n,p,i)=>{const q=ring[(i+1)%ring.length];return n+p[0]*q[1]-p[1]*q[0];},0)/2;
+ const inside=(p,ring)=>ring.reduce((v,a,i)=>{const b=ring[(i+1)%ring.length];return (a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]?!v:v;},false);
+ return ['115','116','229'].map(id=>{
+  const g=r.elevations.find(q=>q.id===id).geometry,sourceIds=g.faces.map(n=>'face-'+n);
+  const surfaces=view.working.surfaces.filter(q=>sourceIds.includes(q.entity_id));
+  const mesh=surfaces.reduce((n,q)=>n+Math.abs(signed(q.pts.map(p=>[p[1],p[2]]))),0);
+  const rings=g.rings.flat(),outline=rings.reduce((n,q)=>n+Math.abs(signed(q)),0);
+  assert.ok(Math.abs(mesh-outline)<1e-5,'Corridor west elevation area differs from emitted mesh '+id);
+  if(id!=='229'){
+   const header=surfaces.filter(q=>q.entity_id==='face-3436650'&&q.pts.every(p=>p[2]>=2119.318286-EPS));
+   assert.ok(header.length,'Corridor west header missing');
+   const pts=header.flatMap(q=>q.pts),maxY=Math.max(...surfaces.flatMap(q=>q.pts.map(p=>p[1]))),mid=maxY-(Math.min(...pts.map(p=>p[1]))+Math.max(...pts.map(p=>p[1])))/2;
+   assert.ok(!rings.some(q=>inside([mid,1000],q))&&rings.some(q=>inside([mid,2300],q)),'Corridor west elevation opening lost '+id);
+  }
+  return {id,width_mm:g.width,height_mm:g.height,projected_area_mm2:outline};
+ });
+}
+report.corridor_west_elevations=verifyCorridorWestElevations(db,view);
+assert.deepEqual(verifyCorridorWestElevations(reopened,reopenedView),report.corridor_west_elevations);
+const loweredWest={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3436650'?{...q,pts:q.pts.map(p=>Math.abs(p[2]-eastZ)<EPS?[p[0],p[1],p[2]-2]:p)}:q)}};
+assert.throws(()=>verifyCorridorEntryUpperFaces(db,loweredWest),/Corridor entry upper face differs/);
+assert.throws(()=>verifyCorridorWestElevations(db,loweredWest),/Corridor west elevation area differs/);
 
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));

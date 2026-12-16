@@ -5614,7 +5614,7 @@ function restoreCorridorCeilingWallFaces(db){
 function reconcileCorridorEntryCeilingWallFaces(db){
  const r=db.records,c=r.corridor_ceiling_datum_audit;
  if(!c)return;
- const Z=c.working_ceiling_world_z_mm,ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958"],source=r.corridor_ceiling_wall_source={},contacts=[];
+ const Z=c.working_ceiling_world_z_mm,ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958","face-3436650","face-3438705"],source=r.corridor_ceiling_wall_source={},contacts=[];
  for(const id of ids){
   const q=r.architecture.find(q=>q.id===id);
   assert(q?.triangles.length&&!q.render_suppressed_by,'Corridor entry existing face '+id);
@@ -5632,16 +5632,18 @@ function reconcileCorridorEntryCeilingWallFaces(db){
  // CORE-P61g: East-side legacy elevations contain several physical source
  // faces, including short below-floor bands. Reproject the complete source
  // group rather than adjusting an archived outline or its door opening.
- for(const id of ['205','206','292','300','294']){
+ for(const id of ['205','206','292','300','294','115','116','229']){
   const e=r.elevations.find(q=>q.id===id),g=e?.geometry;
-  assert(g?.faces?.length,'Corridor east elevation sources '+id);
+  assert(g?.faces?.length,'Corridor side elevation sources '+id);
   const tris=g.faces.flatMap(n=>{
    const q=r.architecture.find(q=>q.id==='face-'+n);
-   assert(q?.triangles.length&&!q.render_suppressed_by,'Corridor east elevation source face '+n);
+   assert(q?.triangles.length&&!q.render_suppressed_by,'Corridor side elevation source face '+n);
    return q.triangles;
   });
-  const p=projectedWallOutline(tris,1);
-  Object.assign(g,{rings:[p.rings],width:p.width,height:p.height,plane_offset:tris[0][0][0],source_status:'derived_from_canonical_3d_face_projection'});
+  // Preserve the established west-facing elevation direction. The
+  // projected width is not the unfolded length of a bent wall chain.
+  const west=id==='115'||id==='116',p=projectedWallOutline(tris,1,west);
+  Object.assign(g,{rings:[p.rings],width:p.width,height:p.height,plane_offset:(west?-1:1)*tris[0][0][0],source_status:'derived_from_canonical_3d_face_projection'});
  }
  r.corridor_ceiling_wall_contact_audit={ceiling_id:c.ceiling_id,contacts,field_verified:false,hidden_construction_verified:false};
 }
