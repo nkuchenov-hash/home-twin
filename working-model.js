@@ -5241,7 +5241,7 @@ function syncShowerMeasuredFinish(db){
    for(const t of fan(inside,axes))for(const part of partition(t,axes,offset,f)){
     const palette=f.preview_tile_variation_rgba??[f.preview_tile_rgba??a.color], [i,j]=part.tile_index, k=((i*31+j*17)%palette.length+palette.length)%palette.length;
     const color=part.grout?(f.preview_grout_rgba??a.color.map((v,i)=>i===3?v:Math.max(0,v-32))):palette[k];
-    list.push({pts:part.pts,color,material_id:f.id});
+    list.push({pts:part.pts,color,material_id:f.id,finish_role:part.grout?'grout':'tile'});
    }
   }previews[a.id]=list;
  };
@@ -5373,7 +5373,7 @@ function openDatabase(D,db){
   const p=r.shower_finish_preview.surfaces,seen=new Set();
   D.working.surfaces=D.working.surfaces.flatMap(s=>{
    if(!p[s.entity_id])return [s];if(seen.has(s.entity_id))return [];seen.add(s.entity_id);
-   return p[s.entity_id].map(q=>({...s,pts:q.pts,color:q.color,material_id:q.material_id}));
+   return p[s.entity_id].map(q=>({...s,pts:q.pts,color:q.color,material_id:q.material_id,finish_role:q.finish_role??null}));
   });
  }
  D.working.surfaces=uniqueRenderTriangles(visiblePvcSillContacts(D.working.surfaces,r));

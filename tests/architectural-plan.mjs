@@ -1249,3 +1249,22 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
  assert.deepEqual(checkShower(db,repeat),before,'Shower derived elevations must be idempotent');
  console.log('SH-04/05: shower elevations, projected coverage, threshold footprint, height mutation and reload passed');
 }
+
+
+{
+ // SH-14: use the same physical module and texture grouping in both 3D views.
+ const walkWindow={},mod={exports:{}};
+ new Function('window','module',read('walk-camera.js'))(walkWindow,mod);
+ const group=mod.exports.surfaceGroup||walkWindow.HomeTwinWalk.surfaceGroup;
+ const p=db.records.shower_finish_preview,faces=view.working.surfaces.filter(f=>p.source_surface_ids.includes(f.entity_id));
+ const tile=faces.filter(f=>f.finish_role==='tile'),grout=faces.filter(f=>f.finish_role==='grout');
+ assert.ok(tile.length&&grout.length,'Shower ceramic/grout roles missing');
+ assert.deepEqual(new Set(tile.map(group)),new Set(['shower-stone-floor','shower-stone-wall-x','shower-stone-wall-y']));
+ assert.ok(grout.every(f=>!group(f).startsWith('shower-stone-')),'Grout must not get stone raster');
+ const f=db.records.floor_finishes.find(f=>f.id==='shower-floor-tile'),w=db.records.wall_finishes.find(f=>f.id==='shower-wall-tile');
+ assert.equal(f.texture_asset,w.texture_asset);assert.equal(f.photo_texture.variants,2);
+ assert.equal(f.photo_texture.grout_baked_into_texture,false);
+ assert.ok(read(f.texture_asset).startsWith('data:image/jpeg;base64,/9j/'));
+ assert.deepEqual(p.floor_pitch_mm,[601,601]);assert.deepEqual(p.wall_pitch_mm,[601,601]);
+ console.log('SH-14: shared photo-atlas grouping and separate grout passed');
+}
