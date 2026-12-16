@@ -369,6 +369,17 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
  const g=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16').geometry_verification;
  if(g.followup_status==='answered'){
   const room=r.rooms.find(q=>q.id===1),f=r.floors.find(q=>q.id===room.geometry.floor_id),shelf=r.photo_objects.find(q=>q.id===1002&&q.room===1);
+  // Height is measured between physical surfaces, not copied from the ceiling metadata.
+  const ceiling=r.architecture.find(q=>q.id==='ceiling-room-1'),floorMesh=r.architecture.find(q=>q.id==='face-'+f.id);
+  if(g.actual_finished_ceiling_mm!=null){
+   assert.ok(ceiling?.triangles.length&&floorMesh?.triangles.length,'BR-03 physical ceiling and floor');
+   const z=floorMesh.triangles[0][0][2],Z=ceiling.triangles[0][0][2];
+   assert.ok(ceiling.triangles.flat().every(q=>Math.abs(q[2]-Z)<1e-6));
+   assert.deepEqual(ceiling.triangles.map(t=>t.map(q=>q.slice(0,2))),floorMesh.triangles.map(t=>t.map(q=>q.slice(0,2))));
+   report('bedroom-finished-ceiling-height',Z-z,g.actual_finished_ceiling_mm,p.linear_tolerance_mm,'mm');
+   assert.equal(room.geometry.ceiling.world_z_mm,Z);
+   assert.equal(room.ceiling_actual_mm,g.actual_finished_ceiling_mm);
+  }
   const pts=f.rings.flat(),x=Math.min(...pts.map(q=>q[0])),X=Math.max(...pts.map(q=>q[0])),y=Math.min(...pts.map(q=>q[1])),Y=Math.max(...pts.map(q=>q[1]));
   assert.ok(pts.every(q=>Math.abs(q[0]-x)<.02||Math.abs(q[0]-X)<.02||Math.abs(q[1]-y)<.02||Math.abs(q[1]-Y)<.02),'Bedroom rectangle no longer valid; use measured section endpoints');
   const board=r.architecture.find(q=>q.id==='common-baseboard-1'),at=Y-Math.min(300,(Y-y)/4);

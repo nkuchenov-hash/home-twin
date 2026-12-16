@@ -5717,6 +5717,29 @@ function syncShowerMeasuredFinish(db){
 }
 
 // BR-03: measured longitudinal depth; absolute anchor remains provisional.
+// BR-03: measured clear height; the horizontal extent follows the shared physical floor.
+function syncBedroomMeasuredCeiling(db){
+ const r=db.records,g=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16')?.geometry_verification;
+ const h=g?.actual_finished_ceiling_mm;if(h==null)return;
+ const room=r.rooms.find(q=>q.id===1),floor=r.floors.find(q=>q.id===room.geometry.floor_id),mesh=r.architecture.find(q=>q.id==='face-'+floor.id);
+ assert(Number.isFinite(h)&&h>0&&mesh?.triangles.length,'BR-03 measured ceiling and physical floor');
+ const z=mesh.triangles[0][0][2],Z=z+h;
+ assert(mesh.triangles.flat().every(p=>Math.abs(p[2]-z)<1e-6),'BR-03 level floor datum');
+ const id='ceiling-room-1',triangles=mesh.triangles.map(t=>t.map(p=>[p[0],p[1],Z]));
+ const A=triangles.reduce((n,t)=>n+area(t.map(p=>p.slice(0,2))),0)/1e6;
+ assert(Math.abs(A-floor.area)<1e-6,'BR-03 ceiling/floor shared contour');
+ r.architecture=r.architecture.filter(q=>q.id!==id);
+ r.architecture.push({id,room_id:1,kind:'ceiling',source_status:'owner_measured_height_working_floor_extent',field_verified:false,source_refs:[mesh.id,'BR-Q01','BR-photo-07','BR-photo-11'],color:[241,240,236,255],triangles});
+ room.ceiling_actual_mm=h;
+ room.geometry.ceiling={height_mm:h,actual_height_mm:h,world_z_mm:Z,area_m2:A,source_status:'owner_measured_height_working_floor_extent',layout_verified:false,construction_type:null};
+ // Keep actual archived upper wall faces and explicitly expose the unfinished contact.
+ const wallIds=['face-3434520','face-3434537','face-3434445','face-3436021','face-3436091','face-3434609'];
+ r.bedroom_ceiling_contact_audit={ceiling_id:id,source_floor_id:mesh.id,field_verified:false,wall_contacts:wallIds.map(id=>{
+  const q=r.architecture.find(q=>q.id===id);assert(q?.triangles.length,'BR-03 ceiling contact '+id);
+  const top=Math.max(...q.triangles.flat().map(p=>p[2]));return {wall_id:id,wall_top_world_z_mm:top,ceiling_world_z_mm:Z,residual_mm:Z-top};
+ })};
+}
+
 function syncBedroomShelfChain(db){
  const r=db.records,g=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16')?.geometry_verification;
  if(g?.longitudinal_chain?.endpoint_surface_status!=='finished_wall_confirmed_both_ends')return;
@@ -5911,6 +5934,7 @@ function openDatabase(D,db){
  applyArchiveExclusions(db);
  syncMeasuredEntryCoatRack(db);
  syncBedroomShelfChain(db);
+ syncBedroomMeasuredCeiling(db);
  reconstructSmallCupboardPhoto(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
