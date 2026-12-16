@@ -502,6 +502,15 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
     assert.ok(Number.isFinite(direct)&&direct>0,'BR-Q01f direct observation');
     report('bedroom-entry-smooth-span-direct',actual,direct,p.linear_tolerance_mm,'mm');
     report('bedroom-entry-smooth-span-reference-chain',g.actual_clear_span_x_mm,direct,p.linear_tolerance_mm,'mm');
+   }else if(entryObs.status==='resolved_from_existing_skirting_chain'){
+    assert.equal(entryObs.direct_measurement_required,false);
+    const derived=g.actual_clear_span_between_skirting_mm+g.skirting_projection_left_mm+g.skirting_projection_right_mm;
+    assert.equal(audit.derived_from_skirting_mm,derived);
+    assert.equal(audit.physical_minus_derived_mm,actual-derived);
+    assert.equal(audit.direct_observed_mm,null);
+    // This is the same owner chain checked by bedroom-clear-span-skirting;
+    // also verify the wall faces independently without labelling it direct.
+    report('bedroom-entry-smooth-span-derived',actual,derived,p.linear_tolerance_mm,'mm');
    }else assert.equal(entryObs.status,'awaiting_owner');
   }
   report('bedroom-clear-span-skirting',planes[1]-planes[0],g.actual_clear_span_between_skirting_mm,p.linear_tolerance_mm,'mm');
