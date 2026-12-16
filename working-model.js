@@ -3679,6 +3679,25 @@ function reconcileExactReturnNodes(db){
   shower.source_refs=[...new Set([...(shower.source_refs||[]),returnFace.id,north.id,south.id])];
   shower.exact_return_nodes={points,source_refs:[returnFace.id,north.id,south.id],field_verified:false};
  }
+ // Bedroom east partition: use the common existing return/side skin nodes.
+ // Do not move measured room datums or interpolate a new finished plane.
+ const east=wall('wall-section-10');
+ if(east){
+  const refs=[['face-3436099','face-3436105','face-3436072'],['face-3436084','face-3438369','face-3436072']];
+  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const nodes=refs.map(ids=>{
+   const ps=ids.map(id=>face(id)?.triangles.flat().map(p=>p.slice(0,2))||[]);
+   const shared=ps[0].filter(p=>ps.slice(1).every(q=>q.some(v=>dist(p,v)<1e-8)));
+   const unique=shared.filter((p,i)=>!shared.slice(0,i).some(q=>dist(p,q)<1e-8));
+   assert(unique.length===1,'Bedroom east return source node not unique');
+   return unique[0];
+  });
+  for(const p of nodes)assert(east.rings.flat().some(q=>dist(p,q)<.01),'Bedroom east exact source node not present');
+  east.rings=east.rings.map(ring=>ring.map(p=>nodes.find(q=>dist(p,q)<.01)||p));
+  east.source_refs=[...new Set([...(east.source_refs||[]),...refs.flat()])];
+  east.exact_bedroom_return_nodes={points:nodes,source_refs:refs,field_verified:false};
+ }
+
 }
 
 function reconcileArchiveSharedFloorNodes(db){

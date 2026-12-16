@@ -1321,6 +1321,32 @@ assert.deepEqual(verifyEntranceReturnNode(reopened,reopenedView),report.entrance
 const badEntrance={records:{...db.records,walls:db.records.walls.map(w=>w.id==='wall-section-10'?{...w,rings:w.rings.map(r=>r.map(p=>dist(p,report.entrance_return_node.point_mm)<EPS?[p[0]-.002,p[1]]:p))}:w)}};
 assert.throws(()=>verifyEntranceReturnNode(badEntrance,view),/Rounded entrance section vertex/);
 
+
+// CORE-P60b: independent active slices meet at both bedroom return nodes.
+// Use the physical sources rather than the derived node audit metadata.
+function verifyBedroomExactReturnNodes(db,view){
+ const refs=[['face-3436099','face-3436105'],['face-3436084','face-3438369']];
+ const wall=db.records.walls.find(q=>q.id==='wall-section-10');
+ const z=view.working.architectural_plan.cut_height_mm,edges=meshSection(view.working.surfaces,z).edges;
+ const nodes=refs.map(ids=>{
+  const [a,b]=ids.map(id=>edges.filter(e=>e.id===id).flatMap(e=>[e.a,e.b]));
+  const matches=a.filter(p=>b.some(q=>dist(p,q)<EPS));
+  const distinct=matches.filter((p,i)=>!matches.slice(0,i).some(q=>dist(p,q)<EPS));
+  assert.equal(distinct.length,1,'Bedroom return active junction not unique');
+  const p=distinct[0];
+  assert.ok(wall.rings.flat().some(q=>dist(p,q)<EPS),'Rounded bedroom section vertex');
+  assert.ok(view.working.architectural_plan.wall_boundary.some(e=>[e.a,e.b].some(q=>dist(p,q)<EPS)),'Bedroom return missing from plan boundary');
+  return p;
+ });
+ return nodes;
+}
+report.bedroom_exact_return_nodes=verifyBedroomExactReturnNodes(db,view);
+assert.deepEqual(verifyBedroomExactReturnNodes(reopened,reopenedView),report.bedroom_exact_return_nodes);
+for(const node of report.bedroom_exact_return_nodes){
+ const bad={records:{...db.records,walls:db.records.walls.map(w=>w.id==='wall-section-10'?{...w,rings:w.rings.map(r=>r.map(p=>dist(p,node)<EPS?[p[0]-.002,p[1]]:p))}:w)}};
+ assert.throws(()=>verifyBedroomExactReturnNodes(bad,view),/Rounded bedroom section vertex/);
+}
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
