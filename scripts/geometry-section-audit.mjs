@@ -906,6 +906,36 @@ function auditDoorFrameGapEvidence(db,view,report){
 report.door_frame_gap_evidence=auditDoorFrameGapEvidence(db,view,report);
 assert.ok(report.door_frame_gap_evidence.every(q=>q.concealed_structural_aperture_verified===false));
 
+
+// Attribute wall-adjacent gaps to installed casing separately from structural
+// material. Only active side-casing meshes belonging to this door are eligible;
+// decorative texture subfaces are part of the same installed casing.
+function auditDoorAdjacentCasing(db,view,report){
+ const z=view.working.architectural_plan.cut_height_mm,rows=[];
+ for(const aperture of db.records.door_aperture_evidence){
+  const f=db.records.plan_features.find(q=>q.kind==='door_opening_symbol'&&q.entity_id===aperture.entity_id);
+  const ids=f.casings.map(q=>q.entity_id),prefixes=ids.map(id=>id.replace(/-edges$/,'-texture-'));
+  const casingSurfaces=view.working.surfaces.filter(q=>q.kind==='trim'&&(ids.includes(q.entity_id)||prefixes.some(p=>q.entity_id?.startsWith(p))));
+  const edges=meshSection(casingSurfaces.map(q=>({...q,kind:'architecture'})),z).edges;
+  const relevant=report.plan_edges.filter(q=>q.plan_candidate_ids.some(id=>aperture.candidate_wall_ids.includes(id))&&!q.plan_candidate_ids.some(id=>db.records.door_aperture_evidence.some(a=>a.entity_id===id)));
+  let raw=0,matched=0;const segments=[];
+  for(const q of relevant)for(const e of q.unmatched){
+   const c=coverage(e,edges,1e-6);
+   raw+=e.length_mm;matched+=c.matched_mm;
+   segments.push({a:e.a,b:e.b,length_mm:e.length_mm,casing_matched_mm:c.matched_mm,casing_surface_ids:c.source_ids,unexplained:c.unmatched});
+  }
+  assert.ok(matched>=0&&matched<=raw+1e-6);
+  rows.push({entity_id:aperture.entity_id,candidate_wall_ids:aperture.candidate_wall_ids,raw_wall_gap_mm:raw,casing_matched_mm:matched,not_explained_by_casing_mm:raw-matched,source_ids:ids,segments,concealed_structural_aperture_verified:false});
+ }
+ return rows;
+}
+report.door_adjacent_casing_evidence=auditDoorAdjacentCasing(db,view,report);
+const officeCasing=report.door_adjacent_casing_evidence.find(q=>q.entity_id==='office-detail-door');
+assert.ok(officeCasing.raw_wall_gap_mm>officeCasing.casing_matched_mm&&officeCasing.casing_matched_mm>0,'Office casing coverage must not imply structural closure');
+const noTrim={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.kind!=='trim')}};
+assert.ok(auditDoorAdjacentCasing(db,noTrim,report).every(q=>q.casing_matched_mm===0),'Missing installed casing must not be inferred from its 2D envelope');
+assert.deepEqual(auditDoorAdjacentCasing(reopened,reopenedView,report),report.door_adjacent_casing_evidence);
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
