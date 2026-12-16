@@ -791,6 +791,30 @@ function syncBathroomMeasuredAssembly(db,X,Y,rear,z0){
  const r=db.records,s=r.bathroom_shaft_survey,m=s.countertop_measurement_mm,h=s.hatch_dimensions_mm,p=s.hatch_position_mm,rel=s.hatch_countertop_relation,box=s.lower_box_dimensions_mm,hr=s.hatch_recess_geometry;
  if(!m||!h||!p||!rel||!box||!hr)return;
  const [v,e,t,n,k]=[1015,1020,1018,1031,1032].map(id=>r.photo_objects.find(o=>o.id===id));if(!v||!e||!t||!n||!k)return;
+ // Reconstruct unmeasured fixture anchors from the photo-observed relationships.
+ const layout=s.fixture_photo_layout;
+ if(layout&&!v.actual_dimensions_mm&&!v.actual_coordinates_mm&&!t.actual_dimensions_mm&&!t.actual_coordinates_mm){
+  const front=Y+(layout.countertop_front_actual_mm??layout.countertop_front_from_shaft_outer_corner_working_mm),back=rear-2,left=X+2+box.width;
+  const oldLeft=v.parts[1][0],oldRight=oldLeft+v.parts[1][3],oldFront=v.parts[1][1],oldBack=v.parts[2][1]+v.parts[2][4],sink=v.parts[5];
+  const right=oldRight,sw=sink[3],sd=sink[4],sx=(left+right-sw)/2,sy=(front+back-sd)/2;
+  assert(right-left>sw+40&&back-front>sd+40,'photo-derived vanity footprint cannot fit existing basin');
+  const map=(n,a,b,c,d,e,f,g,h)=>n<=b?e+(n-a)*(f-e)/(b-a):n>=c?g+(n-c)*(h-g)/(d-c):f+(n-b)*(g-f)/(c-b);
+  const mx=n=>map(n,oldLeft,sink[0],sink[0]+sw,oldRight,left,sx,sx+sw,right);
+  const my=n=>map(n,oldFront,sink[1],sink[1]+sd,oldBack,front,sy,sy+sd,back);
+  const fx=sx-sink[0],fy=Math.min(sy-sink[1],back-Math.max(...v.parts.slice(10).map(p=>p[1]+p[4])));
+  v.parts=v.parts.map((p,i)=>{if(i===5||i>=10)return [p[0]+fx,p[1]+(i===5?sy-sink[1]:fy),...p.slice(2)];const x=mx(p[0]),y=my(p[1]);return [x,y,p[2],mx(p[0]+p[3])-x,my(p[1]+p[4])-y,p[5],...p.slice(6)];});
+  // The actual seat is in front of the slab, the tank below it, and
+  // the lower communication box remains behind/beside the toilet.
+  const seat=t.parts[2],lid=t.parts[4],dx=(X+2+left)/2-(seat[0]+seat[3]/2),dy=front-(lid[1]+lid[4]);
+  t.parts=t.parts.map(p=>[p[0]+dx,p[1]+dy,...p.slice(2)]);
+  t.geometry_status='photo_estimate_from_box_and_countertop_relationships_not_measured';
+  t.photo_layout_source_refs=layout.source_refs;
+  v.photo_layout_source_refs=layout.source_refs;
+  const mirror=r.photo_objects.find(q=>q.id===1016);
+  if(mirror&&!mirror.actual_dimensions_mm&&!mirror.actual_coordinates_mm&&mirror.parts.length===1){
+   const q=mirror.parts[0],w=Math.min(q[3],right-left);q[0]=(left+right-w)/2;q[5]*=w/q[3];q[3]=w;
+  }
+ }
  const top=z0+m.top_above_finished_floor,bottom=top-m.thickness,ht=top+rel.exact_offset_mm,hb=ht-h.height;
  assert([top,bottom,ht,hb,h.width,box.width,box.depth,box.height].every(Number.isFinite)&&m.thickness>0&&h.width>0&&h.height>0&&box.width>0&&box.depth>0&&box.height>0&&hb<bottom&&ht>top,'bathroom measured assembly');
  const oldTop=v.parts[1][2]+v.parts[1][5],oldBottom=v.parts[1][2],dt=top-oldTop,dbot=bottom-oldBottom;
@@ -813,8 +837,12 @@ function syncBathroomMeasuredAssembly(db,X,Y,rear,z0){
  // The cutout follows the estimated toilet base; its physical shape is unverified.
  const c=s.lower_box_geometry?.clearance_mm??2,base=t.parts[0],bx=X+c,by=rear-c-box.depth,br=rear-c,bx1=bx+box.width;
  const nl=Math.max(bx,base[0]-c),nr=Math.min(bx1,base[0]+base[3]+c),nb=Math.min(br,Math.max(by,base[1]+base[4]+c));
- assert(nl>bx&&nr<bx1&&nr>nl&&nb>by&&nb<br,'bathroom estimated toilet notch needs review');
- const color=n.parts[0][6];n.parts=[[bx,nb,z0,box.width,br-nb,box.height,color],[bx,by,z0,nl-bx,nb-by,box.height,color],[nr,by,z0,bx1-nr,nb-by,box.height,color]];
+ const color=n.parts[0][6];
+ if(nr<=nl||nb<=by)n.parts=[[bx,by,z0,box.width,box.depth,box.height,color]];
+ else{
+  assert(nl>bx&&nr<bx1&&nb<br,'bathroom estimated toilet notch needs review');
+  n.parts=[[bx,nb,z0,box.width,br-nb,box.height,color],[bx,by,z0,nl-bx,nb-by,box.height,color],[nr,by,z0,bx1-nr,nb-by,box.height,color]];
+ }
  n.actual_dimensions_mm=[box.width,box.depth,box.height];n.owner_measurement={...n.owner_measurement,...box};
  n.tile_finish={tile_dimensions_mm:r.bathroom_tile_profile.measured_tile_dimensions_mm,grout_mm:r.bathroom_tile_profile.measured_grout_mm,source_refs:['bath-photo-03','bath-photo-04'],layout_status:'photo_estimate_not_measured'};
  t.bowl_profile={...t.bowl_profile,wood_finish:'photo_observed_wood_grain',lid_bumpers:{count:2,source_refs:['bath-photo-04','bath-photo-12'],size_status:'visual_estimate_not_measured'}};
@@ -4166,7 +4194,7 @@ function bathroomSeatedAdultDiagnostic(r){
  // Test the actual ellipsoids against measured countertop slab and local
  // shaft/vanity geometry, not only overlaps between furniture envelopes.
  const shaft=r.walls.find(q=>q.id==='bathroom-window-toilet-shaft'),ring=shaft?.rings?.[0],shaftBox=ring?[Math.min(...ring.map(p=>p[0])),Math.min(...ring.map(p=>p[1])),z0,Math.max(...ring.map(p=>p[0]))-Math.min(...ring.map(p=>p[0])),Math.max(...ring.map(p=>p[1]))-Math.min(...ring.map(p=>p[1])),r.rooms.find(q=>q.id===2).geometry.ceiling.height_mm]:null;
- const targets=[['countertop_over_toilet',extension.parts[0]],['vanity_body',vanity.parts[0]],['vanity_countertop',vanity.parts[1]],['vanity_countertop',vanity.parts[2]],['vanity_countertop',vanity.parts[3]],['vanity_countertop',vanity.parts[4]],...(shaftBox?[['shaft_outer_envelope',shaftBox]]:[])];
+ const targets=[['countertop_over_toilet',extension.parts[0]],['vanity_body',vanity.parts[0]],['vanity_countertop',vanity.parts[1]],['vanity_countertop',vanity.parts[2]],['vanity_countertop',vanity.parts[3]],['vanity_countertop',vanity.parts[4]],['toilet_tank',toilet.parts[3]],['toilet_upright_lid',toilet.parts[4]],...((r.photo_objects.find(q=>q.id===1031)?.parts||[]).map(p=>['lower_communication_box',p])),...(shaftBox?[['shaft_outer_envelope',shaftBox]]:[])];
  const contacts=[];for(let i=0;i<parts.length;i++){const p=parts[i],c=p.slice(0,3).map((v,j)=>v+p[j+3]/2),h=p.slice(3,6).map(v=>v/2);for(const [target,b] of targets){const dist=c.reduce((sum,v,j)=>{const near=Math.max(b[j],Math.min(v,b[j]+b[j+3]));return sum+((near-v)/h[j])**2},0);if(dist<1-1e-8){contacts.push({body_part:roles[i],target,ellipsoid_intersection:true});p[6]='#d24b32';}}}
  const slab=extension.parts[0],slabFront=slab[1];let needed=0;
  for(let i=0;i<parts.length;i++){const p=parts[i],c=p.slice(0,3).map((v,j)=>v+p[j+3]/2),h=p.slice(3,6).map(v=>v/2),z=Math.max(slab[2],Math.min(c[2],slab[2]+slab[5])),x=Math.max(slab[0],Math.min(c[0],slab[0]+slab[3])),f=1-((z-c[2])/h[2])**2-((x-c[0])/h[0])**2;if(f>0)needed=Math.max(needed,c[1]+h[1]*Math.sqrt(f)-slabFront);}
