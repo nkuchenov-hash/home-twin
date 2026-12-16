@@ -171,10 +171,10 @@ try {
  // Do not change the database, CPU geometry, GPU buffers or production viewer.
  const diagnostic=await frame.evaluate(async()=>{
   const a=window.homeTwinInspection,g=window.twinGeometry,r=g.database.records;
-  const ids=['face-3438668','face-3439083','face-3439089'];
+  const ids=['face-3438668','face-3439083','face-3439089','face-3439077'];
   const key=pts=>pts.map(p=>p.map(Math.fround).join(',')).sort().join(';');
   const targets=new Map(r.architecture.filter(s=>ids.includes(s.id)).flatMap(s=>s.triangles.map(pts=>[key(pts),s.id])));
-  if(targets.size!==4)throw Error('Zone 7 diagnostic: unexpected source facets '+targets.size);
+  if(targets.size!==5)throw Error('Zone 7 diagnostic: unexpected source facets '+targets.size);
   const c=r.living_straight_corner_audit,x=c.new_inside_x_mm,y=c.range_y_mm[0],mid=(y+c.range_y_mm[1])/2;
   const z=r.architecture.find(q=>q.id==='floor-room-5').triangles[0][0][2],pos=[x+1600,y+2300,z+1400],target=[x,mid,z+1250];
   const dx=target[0]-pos[0],dy=target[1]-pos[1],dz=target[2]-pos[2];
@@ -225,8 +225,18 @@ try {
    const j=4*(y*baseline.width+x),ref=4*(y*baseline.width+550);
    if([0,1,2].some(k=>Math.abs(b[j+k]-b[ref+k])>2))seamPixels++;
   }
+  for(let y=860;y<889;y++)for(let x=555;x<565;x++){
+   const j=4*(y*baseline.width+x),ref=4*(y*baseline.width+565);
+   if([0,1,2].some(k=>Math.abs(b[j+k]-b[ref+k])>2))seamPixels++;
+  }
   if(seamPixels)throw Error('Zone 7 visible seam pixels: '+seamPixels);
-  return {hits,sourceIds:ids,baseline:baseline.png,variant:variant.png,restored:true,changedPixels,seamPixels,changedBounds:changedPixels?[minX,minY,maxX,maxY]:null};
+  let edgeGlints=0;
+  for(let y=150;y<820;y++)for(let x=485;x<492;x++){
+   const j=4*(y*baseline.width+x),l=4*(y*baseline.width+480),r=4*(y*baseline.width+495);
+   if([0,1,2].some(k=>b[j+k]>Math.max(b[l+k],b[r+k])+2))edgeGlints++;
+  }
+  if(edgeGlints)throw Error('Zone 7 perpendicular edge glints: '+edgeGlints);
+  return {hits,sourceIds:ids,baseline:baseline.png,variant:variant.png,restored:true,changedPixels,seamPixels,edgeGlints,changedBounds:changedPixels?[minX,minY,maxX,maxY]:null};
  });
  for(const key of ['baseline','variant']){
   fs.writeFileSync(out+'/zone-7-contact-'+key+'.png',Buffer.from(diagnostic[key].split(',')[1],'base64'));

@@ -83,7 +83,7 @@ const p=view.working.architectural_plan,r=db.records;
  // Check the external boundary using rays at 11 heights on both sides
  // of each source contact. Reopening must not mutate the primary fixture.
  const check=(r,w)=>{
-  const ids=['face-3438668','face-3439083','face-3439089'],audit=r.living_corner_contact_audit;
+  const ids=['face-3438668','face-3439083','face-3439089','face-3439077'],audit=r.living_corner_contact_audit;
   assert.ok(audit,'Missing internal wall contact classification');
   assert.deepEqual(audit.contacts.map(q=>q.id),ids);
   assert.equal(audit.hidden_closure_verified,false);
@@ -99,7 +99,7 @@ const p=view.working.architectural_plan,r=db.records;
   };
   for(const [i,id] of ids.entries()){
    const f=r.architecture.find(q=>q.id===id),p=f.triangles.flat(),range=j=>[Math.min(...p.map(q=>q[j])),Math.max(...p.map(q=>q[j]))];
-   assert.equal(f.triangles.length,[2,1,1][i],'Archive contact lost '+id);
+   assert.equal(f.triangles.length,[2,1,1,1][i],'Archive contact lost '+id);
    assert.equal(f.boundary_role,'internal_wall_contact');
    assert.ok(!w.surfaces.some(s=>s.entity_id===id),'Internal contact leaked into exposed mesh '+id);
    const [a,A]=range(0),[y,Y]=range(1),[z,Z]=range(2);
@@ -122,7 +122,32 @@ const p=view.working.architectural_plan,r=db.records;
  const q=r.architecture.find(q=>q.id==='face-3438668');
  assert.throws(()=>check(r,{...view.working,surfaces:[...view.working.surfaces,...q.triangles.map(pts=>({pts,entity_id:q.id,kind:q.kind,color:q.color}))]}),/Internal contact leaked/);
  assert.throws(()=>check(r,{...view.working,surfaces:view.working.surfaces.filter(s=>s.entity_id!=='face-3438705')}),/Missing opposing physical skin/);
- console.log('Zone 7: 66 opposing/exterior ray pairs, four internal source facets retained, no exposed contact, mutation/reopen and two negative tests passed');
+ console.log('Zone 7: 88 opposing/exterior ray pairs, five internal source facets retained, no exposed contact, mutation/reopen and two negative tests passed');
+}
+
+{
+ // The perpendicular corner must not have a T-junction at an existing
+ // height: compare actual boundary segments, not just bounding boxes.
+ const check=(r,w)=>{
+  const c=r.living_straight_corner_audit,x=c.new_inside_x_mm,y=c.range_y_mm[0],ids=['face-3437215','face-3438770'];
+  const on=p=>Math.abs(p[0]-x)<1e-8&&Math.abs(p[1]-y)<1e-8;
+  const sets=ids.map(id=>w.surfaces.filter(s=>s.entity_id===id).flatMap(s=>s.pts.flatMap((a,k)=>{const b=s.pts[(k+1)%s.pts.length];return on(a)&&on(b)?[[Math.min(a[2],b[2]),Math.max(a[2],b[2])]]:[];})).sort((a,b)=>a[0]-b[0]));
+  const source=r.architecture.find(q=>q.id===ids[0]).triangles.flat().filter(on);
+  const lo=Math.min(...source.map(p=>p[2])),top=Math.max(...source.map(p=>p[2]));
+  const levels=r.living_corner_edge_audit.levels_mm.filter(z=>z>=lo&&z<=top);
+  const expected=levels.slice(1).map((z,i)=>[levels[i],z]);
+  assert.deepEqual(sets[0],expected,'Perpendicular corner edge T-junction');
+  assert.deepEqual(sets[1].filter(q=>q[0]>=lo&&q[1]<=top),expected,'Perpendicular corner edge T-junction');
+  return sets;
+ };
+ const before=check(r,view.working),fresh=JSON.parse(read('apartment-db.json')),v={};
+ fresh.survey.living_main_zone_depth.value_mm+=20;win.HomeTwinWorking.openDatabase(v,fresh);assert.deepEqual(check(fresh.records,v.working),before);
+ win.HomeTwinWorking.openDatabase(v,fresh);assert.deepEqual(check(fresh.records,v.working),before);
+ const id='face-3437215',ss=view.working.surfaces.filter(q=>q.entity_id===id),x=r.living_straight_corner_audit.new_inside_x_mm,y=r.living_straight_corner_audit.range_y_mm[0];
+ const corner=ss.filter(s=>s.pts.filter(p=>p[0]===x&&p[1]===y).length===2);
+ assert.ok(corner.length>1);
+ assert.throws(()=>check(r,{...view.working,surfaces:view.working.surfaces.filter(s=>s!==corner[0])}),/Perpendicular corner edge T-junction/);
+ console.log('Zone 7: conforming shared perpendicular edge, area unchanged; mutation/reopen and missing-edge negative fixture passed');
 }
 
 {

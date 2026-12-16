@@ -4177,6 +4177,38 @@ function normalizeLivingStraightCornerSkin(db){
  r.living_straight_corner_skin_audit={source_refs:ids,finish_reference:faces[3].id,intervals_mm:groups.map(g=>g.ys),vertical_levels_mm:levels,projected_area_mm2:groups.reduce((sum,g)=>sum+g.A,0),elevation_width_mm:width,source_status:'calculated_from_existing_room_facing_planes',field_verified:false};
 }
 
+
+/* Adjacent perpendicular room skins share one vertical edge. Insert the
+   existing endpoint heights into both triangulations, without moving any
+   point or changing the visible wall areas. */
+function conformLivingCornerEdge(db){
+ const r=db.records,c=r.living_straight_corner_audit;if(!c)return;
+ const x=c.new_inside_x_mm,y=c.range_y_mm[0],ids=['face-3437215','face-3438770'];
+ const faces=ids.map(id=>r.architecture.find(q=>q.id===id));
+ const on=p=>Math.abs(p[0]-x)<1e-8&&Math.abs(p[1]-y)<1e-8;
+ const levels=[...new Set(faces.flatMap(f=>f.triangles.flat().filter(on).map(p=>p[2])))].sort((a,b)=>a-b);
+ const area3=([a,b,c])=>{const u=b.map((v,i)=>v-a[i]),v=c.map((v,i)=>v-a[i]);return Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])/2;};
+ const counts=[];
+ for(const f of faces){
+  const n=f.triangles.length,oldArea=f.triangles.reduce((s,t)=>s+area3(t),0),triangles=[],colors=[];
+  for(const [i,t] of f.triangles.entries()){
+   const k=t.findIndex((a,k)=>on(a)&&on(t[(k+1)%3]));
+   let parts=[t];
+   if(k>=0){
+    const a=t[k],b=t[(k+1)%3],c=t[(k+2)%3],lo=Math.min(a[2],b[2]),hi=Math.max(a[2],b[2]);
+    const inner=levels.filter(z=>z>lo+1e-8&&z<hi-1e-8).map(z=>[x,y,z]);
+    if(a[2]>b[2])inner.reverse();
+    const pts=[a,...inner,b];parts=pts.slice(1).map((p,j)=>[pts[j],p,c]);
+   }
+   triangles.push(...parts);if(f.triangle_colors)colors.push(...parts.map(()=>f.triangle_colors[i]));
+  }
+  assert(Math.abs(oldArea-triangles.reduce((s,t)=>s+area3(t),0))<1e-6,'living corner edge area conservation '+f.id);
+  f.triangles=triangles;if(f.triangle_colors)f.triangle_colors=colors;
+  counts.push({id:f.id,before:n,after:triangles.length,area_mm2:oldArea});
+ }
+ r.living_corner_edge_audit={source_refs:ids,x_mm:x,y_mm:y,levels_mm:levels,faces:counts,field_verified:false};
+}
+
 /* Preserve archive contact facets as provenance, not exposed boundary.
    Only classify the known contacts when the common sections and adjacent
    skins still support their geometry; never shrink the physical wall. */
@@ -4193,7 +4225,7 @@ function classifyLivingCornerContacts(db){
  const area3=([a,b,c])=>{const u=b.map((v,i)=>v-a[i]),v=c.map((v,i)=>v-a[i]);return Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])/2;};
  const specs=[
   {ids:['face-3438668'],left:1,right:2,opposite:['face-3438705','wall-bathroom-corridor-shaft']},
-  {ids:['face-3439083','face-3439089'],left:2,right:3,opposite:['wall-bathroom-corridor-shaft','working-face-15']}
+  {ids:['face-3439083','face-3439089','face-3439077'],left:2,right:3,opposite:['wall-bathroom-corridor-shaft','working-face-15']}
  ];
  const rows=[];
  for(const spec of specs){
@@ -4685,6 +4717,7 @@ function openDatabase(D,db){
  auditLivingMeasuredDepth(db);
  resolveOfficeLivingPartition(db);
  normalizeLivingStraightCornerSkin(db);
+ conformLivingCornerEdge(db);
  classifyLivingCornerContacts(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
