@@ -255,6 +255,33 @@ try {
   assert.ok(v.center&&v.targetHitDistanceMm<8&&v.center.pointMm[2]>v.stripZ[0]&&v.center.pointMm[2]<v.stripZ[1],'C05 upper strip occluded or missing '+v.name+': '+JSON.stringify(v.center));
  }
 
+ // C05: reproduce the four previously green gap pixels by projecting
+ // physical points just above the old header top into the original camera.
+ // Check actual GPU intersection and actual rendered pixel color.
+ result.zone5HeaderSeam=await frame.evaluate(async view=>{
+  const inspection=window.homeTwinInspection,a=window.twinGeometry.database.records.large_cupboard_outer_height_audit,h=a.hall_header;
+  if(!h)throw Error('C05 hall header audit missing');
+  inspection.selectRoom(3);
+  const pose=view.state.pose,state=inspection.camera(pose),capture=inspection.capture({reuseRenderedFrame:true});
+  const im=new Image();im.src=capture.png;await im.decode();
+  const canvas=document.createElement('canvas');canvas.width=im.width;canvas.height=im.height;
+  const ctx=canvas.getContext('2d');ctx.drawImage(im,0,0);
+  const {yaw,pitch,pos,fov}=pose,F=[Math.cos(yaw)*Math.cos(pitch),Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch)],R=[Math.sin(yaw),-Math.cos(yaw),0],U=[-Math.cos(yaw)*Math.sin(pitch),-Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch)],dot=(a,b)=>a.reduce((s,v,j)=>s+v*b[j],0),k=Math.tan(fov*Math.PI/360);
+  const probes=[.507,.515,.525,.538].map(q=>{
+   const target=[h.span_mm[0]+q*(h.span_mm[1]-h.span_mm[0]),h.plane_mm,h.z_mm[0]+.7],d=target.map((v,j)=>v-pos[j]),depth=dot(d,F);
+   const x=Math.round((1+dot(d,R)/(depth*k*canvas.width/canvas.height))*canvas.width/2-.5),y=Math.round((1-dot(d,U)/(depth*k))*canvas.height/2-.5);
+   if(x<0||x>=canvas.width||y<0||y>=canvas.height)throw Error('C05 seam probe outside camera: '+JSON.stringify({x,y,target}));
+   const hit=inspection.pick(x,y),rgb=Array.from(ctx.getImageData(x,y,1,1).data).slice(0,3);
+   return {x,y,target,hit,rgb,error_mm:hit?Math.hypot(...hit.pointMm.map((v,j)=>v-target[j])):null};
+  });
+  return {state,header:h,probes};
+ },result.zone5Upper.find(v=>v.name==='outer-side-upper'));
+ assert.equal(result.zone5HeaderSeam.state.glError,0);
+ for(const q of result.zone5HeaderSeam.probes){
+  assert.ok(q.hit&&q.error_mm<1,'C05 hall header ray still sees through old gap: '+JSON.stringify(q));
+  assert.ok(Math.min(...q.rgb)>100&&Math.max(...q.rgb)-Math.min(...q.rgb)<16,'C05 hall header pixel still green/dark: '+JSON.stringify(q));
+ }
+
  // Zone 8: inspect the two finished sides of the common partition
  // and the corridor return in the actual published scene.
  result.zone8=await frame.evaluate(()=>{
