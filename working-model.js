@@ -1210,6 +1210,20 @@ function reconcileWardrobeRightContact(db){
  q.triangles=q.triangles.filter(t=>!internal.includes(t));q.source_status='derived_from_wardrobe_plywood_section_and_adjacent_wall_contact';
  upper.triangles=wardrobeContactRemainder(x,y,fy,nZ,Z,c).flatMap(([a,b,d,e])=>[[a,b,d],[a,d,e]]);
  upper.source_status='derived_from_existing_upper_wall_and_wardrobe_plywood_contact';
+ // The archive-backed foam block footprint overlaps the right wall by a
+ // narrow strip. Derive only the vertical intervals supported by the two
+ // existing cupboard-back faces; the unobserved band remains unresolved.
+ const block=r.walls.find(q=>q.id==='wall-section-14'),skins=['face-3439827','face-3437045'].map(id=>face(id));
+ const [bx,by,bX,bY]=bounds(block.rings[0]);
+ assert(bx<x&&bX>x&&same(bY,y)&&by>=ny-1e-5,'cupboard block/right wall common footprint');
+ const ranges=skins.map(q=>{
+  const pts=q.triangles.flat(),[lo,hi]=ext(pts,2);
+  assert(pts.every(p=>same(p[1],by))&&hi>lo,'cupboard back source plane');
+  return [Math.max(lo,nz),Math.min(hi,nZ)];
+ }).filter(([lo,hi])=>hi>lo).sort((a,b)=>a[0]-b[0]);
+ assert(ranges.every((a,i)=>i===0||a[0]>=ranges[i-1][1]),'cupboard back source intervals overlap');
+ c.block_contacts=ranges.map(([lo,hi])=>({x_mm:x,y_mm:[by,bY],z_mm:[lo,hi]}));
+ c.block_contact_audit={source_refs:[block.id,...skins.map(q=>q.id),near.id],overlap_width_mm:Math.min(bX,bounds(near.rings[0])[2])-x,overlap_plan_area_mm2:(Math.min(bX,bounds(near.rings[0])[2])-x)*(bY-by),excluded_internal_side_area_mm2:ranges.reduce((n,[lo,hi])=>n+(hi-lo)*(bY-by),0),supported_z_ranges_mm:ranges,material_boundary_verified:false,full_height_verified:false};
  r.wardrobe_right_contact_audit=c;
 }
 
@@ -1233,7 +1247,7 @@ function reconcileWardrobeNearPierContact(db){
 function rightWallSurfaces(db){
  const r=db.records,records=[...r.walls,...r.uncertain_walls].filter(w=>w.id?.startsWith('wall-living-right-')),out=[];
  for(const w of records){const range=w.vertical_range_mm??db.meta.working.wall_sections?.find(x=>x.id===w.id)?.vertical_range_mm;if(!range)continue;const [z0,z1]=range,p=w.rings[0].slice(0,-1),col=[35,65,52,255],add=pts=>out.push({pts,color:col,kind:'wall',status:w.source_status||'calculated_unverified',entity_id:w.id});
-  for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],c=r.wardrobe_right_contact_audit;if(w.id==='wall-living-right-near'&&c&&Math.abs(a[0]-c.x_mm)<.00001&&Math.abs(b[0]-c.x_mm)<.00001){for(const quad of wardrobeContactRemainder(c.x_mm,Math.min(a[1],b[1]),Math.max(a[1],b[1]),z0,z1,c,a[1]>b[1]))add(quad);}else add([[...a,z0],[...b,z0],[...b,z1],[...a,z1]]);}
+  for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],c=r.wardrobe_right_contact_audit;if(w.id==='wall-living-right-near'&&c&&Math.abs(a[0]-c.x_mm)<.00001&&Math.abs(b[0]-c.x_mm)<.00001){let rects=wardrobeContactRemainder(c.x_mm,Math.min(a[1],b[1]),Math.max(a[1],b[1]),z0,z1,c,a[1]>b[1]);for(const contact of c.block_contacts||[])rects=rects.flatMap(q=>wardrobeContactRemainder(c.x_mm,ext(q,1)[0],ext(q,1)[1],ext(q,2)[0],ext(q,2)[1],contact,a[1]>b[1]));for(const quad of rects)add(quad);}else add([[...a,z0],[...b,z0],[...b,z1],[...a,z1]]);}
   for(const z of [z0,z1])for(const pts of triangulateFace([p.map(q=>[...q,z])],[0,0,1]))add(pts);
  }
  return out;
