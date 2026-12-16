@@ -2967,12 +2967,12 @@ function instantiateSharedInteriorDoors(db){
   else {const pre=q.room===1?'bedroom-entry-detail-leaf-':targets.find(t=>t.id===q.id)?.prefix;const p=r.architecture.filter(a=>pre&&a.id.startsWith(pre)&&/^(hinge-stile|handle-stile)-/.test(a.id.slice(pre.length)));if(!p.length)continue;leaf=bounds(p);}
   const [lo,hi]=leaf[axis],zt=leaf[2][1],p=q.back>0?leaf[dep][1]+workingStopGap:leaf[dep][0]-workingStopGap;
   const d0=q.back>0?p:p-q.depth,d1=q.back>0?p+q.depth:p;
-  const measuredClear=q.room===2?measuredBath?.minimum_clear_passage_mm:null;
+  const measuredClear=q.room===2?measuredBath?.minimum_clear_passage_mm:q.room===6?shower?.measurement?.contour_observations?.clear_door_mm:null;
   // The measured total intrusion constrains the sum, not its distribution.
   // Retain the previous symmetric working profile; individual projections
   // and stop depth remain unmeasured, not owner-confirmed.
   const intrusion=measuredClear==null?null:ir-il-measuredClear;
-  assert(intrusion==null||intrusion>0&&measuredClear>0,'Bathroom minimum passage must be smaller than frame span');
+  assert(intrusion==null||intrusion>0&&measuredClear>0,'Measured minimum passage must be smaller than frame span');
   const leftEnd=intrusion==null?lo+4:il+intrusion/2,rightStart=intrusion==null?hi-4:ir-intrusion/2,headBottom=zt-4;
   if(!(il<leftEnd&&rightStart<ir&&leftEnd<rightStart&&headBottom<top&&headBottom>floor))continue;
   const color=[...profile.samples.stile.rgb,255],P=(u,v,z)=>axis===0?[u,v,z]:[v,u,z];
@@ -5266,7 +5266,7 @@ function syncShowerMeasuredFinish(db){
    return {id:'shower-clear-'+key,source_refs:refs,planes_mm:planes,actual_mm:actual,observed_mm:target,residual_mm:actual-target,field_verified:Math.abs(actual-target)<=db.meta.consistency_policy.linear_tolerance_mm};
   };
   const length=make('length',observations.length_reference,0,observations.length_mm),width=make('width',observations.width_reference,1,observations.width_mm);
-  room.geometry.shower_contour_audit={source_id:observations.id,length,width,rectangular_target_area_m2:observations.length_mm*observations.width_mm/1e6,working_inner_area_m2:room.geometry.ceiling.area_m2,door:{observed_mm:observations.clear_door_mm,raw_input:observations.raw_door_input,status:observations.door_input_status},absolute_plane_placement_status:observations.absolute_plane_placement_status,field_verified:false};
+  room.geometry.shower_contour_audit={source_id:observations.id,length,width,rectangular_target_area_m2:observations.length_mm*observations.width_mm/1e6,working_inner_area_m2:room.geometry.ceiling.area_m2,door:{observed_mm:observations.clear_door_mm,raw_input:observations.raw_door_input,status:observations.door_input_status,physical_passage:room.geometry.openings?.find(q=>q.id==='shower-entry')?.clear_passage??null},absolute_plane_placement_status:observations.absolute_plane_placement_status,field_verified:false};
  }
 
  const previews={};
@@ -5368,6 +5368,22 @@ function openDatabase(D,db){
    row.differences_mm.working_clear_minus_archive_span=row.clear_passage.width_mm==null?null:row.clear_passage.width_mm-row.archive_finished_evidence.width_mm;
    row.differences_mm.working_frame_body_minus_archive_span=width-row.archive_finished_evidence.width_mm;
    symbol.width_measurement_role='maximum_inner_frame_body_span_not_minimum_clear_passage';
+  }
+ }
+ // SH-Q01: derive the minimum passage from the actual fitted rebate surfaces.
+ {
+  const r=db.records,room=r.rooms.find(q=>q.id===6),obs=room.measurement?.contour_observations;
+  if(obs?.clear_door_mm!=null){
+   const row=r.door_aperture_evidence.find(q=>q.entity_id==='shower-entry'),symbol=r.plan_features.find(q=>q.entity_id===row.entity_id&&q.kind==='door_opening_symbol'),opening=room.geometry.openings.find(q=>q.id===row.entity_id);
+   const ids=['left','right'].map(side=>'local-door-rebate-shower-entry-jamb-'+side+'-edges');
+   const stops=ids.map(id=>r.architecture.find(q=>q.id===id));
+   assert(stops.every(q=>q?.triangles.length),'SH-Q01 physical stop surfaces');
+   const limits=stops.map(q=>ext(q.triangles.flat(),1)),clear=[limits[0][1],limits[1][0]],width=clear[1]-clear[0];
+   row.frame_body_span={span_mm:row.clear_passage.span_mm,calculated_mm:row.clear_passage.width_mm,source_status:'working_archive_frame_body_not_measured'};
+   row.clear_passage={span_mm:clear,width_mm:width,observed_width_mm:obs.clear_door_mm,residual_mm:width-obs.clear_door_mm,observation_id:obs.id,source_status:'owner_measured_minimum_width_working_stop_distribution',source_ids:ids,projection_distribution_status:'symmetric_working_estimate_not_measured',field_verified:false};
+   symbol.minimum_clear_passage_mm=width;symbol.observed_minimum_clear_passage_mm=obs.clear_door_mm;
+   symbol.stop_section=stops.map((q,i)=>({entity_id:q.id,points:[[ext(q.triangles.flat(),0)[0],limits[i][0]],[ext(q.triangles.flat(),0)[1],limits[i][0]],[ext(q.triangles.flat(),0)[1],limits[i][1]],[ext(q.triangles.flat(),0)[0],limits[i][1]]]}));
+   opening.actual_clear_width_mm=obs.clear_door_mm;opening.owner_survey_id=obs.id;opening.clear_passage=row.clear_passage;
   }
  }
  fitDoorCasingsAndLeafSections(db.records,db.survey.p0_junction_owner_measurements);

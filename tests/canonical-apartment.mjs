@@ -35,6 +35,13 @@ const r = db.records;
  assert.equal(a.rectangular_target_area_m2,o.length_mm*o.width_mm/1e6);
  for(const q of [a.length,a.width])assert.ok(Math.abs(q.actual_mm-q.observed_mm-q.residual_mm)<1e-8);
  assert.equal(a.door.observed_mm,o.clear_door_mm);
+ if(o.clear_door_mm!=null){
+  const d=a.door.physical_passage,s=r.plan_features.find(q=>q.entity_id==='shower-entry'&&q.kind==='door_opening_symbol');
+  const limits=d.source_ids.map(id=>r.architecture.find(q=>q.id===id).triangles.flat().map(p=>p[1]));
+  assert.ok(Math.abs(Math.min(...limits[1])-Math.max(...limits[0])-o.clear_door_mm)<1e-7);
+  assert.ok(Math.abs(s.minimum_clear_passage_mm-o.clear_door_mm)<1e-7);
+  assert.ok(s.stop_section.every(q=>d.source_ids.includes(q.entity_id)&&result.working.surfaces.some(v=>v.entity_id===q.entity_id)));
+ }
  assert.equal(a.field_verified,false);
  console.log('PASS: shower measured height, tile modules and material-only surface partition');
 }

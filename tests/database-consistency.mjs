@@ -218,6 +218,15 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
   report('shower-clear-'+key,Math.abs(planes[1]-planes[0]),target,p.linear_tolerance_mm,'mm');
  }
 }
+{
+ const m=r.rooms.find(q=>q.id===6).measurement.contour_observations;
+ if(m?.clear_door_mm!=null){
+  const stops=['left','right'].map(side=>r.architecture.find(q=>q.id==='local-door-rebate-shower-entry-jamb-'+side+'-edges'));
+  assert.ok(stops.every(q=>q?.triangles.length));
+  const ys=stops.map(q=>q.triangles.flat().map(p=>p[1]));
+  report('shower-clear-door',Math.min(...ys[1])-Math.max(...ys[0]),m.clear_door_mm,p.linear_tolerance_mm,'mm');
+ }
+}
 const known=new Map(p.known_conflicts.map(q=>[q.id,q]));for(const q of issues){console.log('OPEN',JSON.stringify(q));const k=known.get(q.id);assert.ok(k,'New contradiction: '+q.id);assert.ok(q.unit==='mm'&&q.residual<=k.maximum_residual_mm+0.001,'Worsened contradiction: '+q.id)}
 for(const k of known.keys())assert.ok(issues.some(q=>q.id===k),'Resolved exception must be removed: '+k);
 // Known conflicts are diagnostics, never a successful release check.
