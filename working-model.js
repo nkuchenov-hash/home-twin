@@ -5266,6 +5266,68 @@ function syncShowerMeasuredFinish(db){
    for(const t of fan(poly,axes))out.push({pts:t,grout:a[2]||b[2],tile_index:[a[3],b[3]]});
   }return out;
  };
+
+ // SH-04/05: derive room-facing elevations from the physical wall mesh,
+ // not from the height or extent of unrelated archive wall groups.
+ const qbounds=bounds(ceiling.flat()),specs=[
+  {face:3437686,side:'entry',name:'Стена с дверью',axis:1,direction:1,span:[qbounds[1],qbounds[3]]},
+  {face:3437713,side:'vanity',name:'Стена с раковинами',axis:0,direction:-1,span:[qbounds[0],qbounds[2]]},
+  {face:3439179,side:'shower_toilet',name:'Стена душевой кабины и унитаза',axis:1,direction:-1,span:[qbounds[1],qbounds[3]]},
+  {face:3439704,side:'laundry',name:'Стена стиральной машины',axis:0,direction:1,span:[qbounds[0],qbounds[2]]}
+ ];
+ const elevationPrefix='shower-elevation-',emap=db.meta.engineering.face_to_wall;
+ const status='derived_from_clipped_archived_room_faces_not_field_verified';
+ r.elevations=r.elevations.filter(e=>!String(e.id).startsWith(elevationPrefix));
+ const rect=(u,U,v,V)=>[[u,v],[U,v],[U,V],[u,V],[u,v]];
+ const a2=t=>Math.abs((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[1][1]-t[0][1])*(t[2][0]-t[0][0]))/2;
+ const unique=arr=>arr.sort((a,b)=>a-b).filter((v,i)=>!i||v-arr[i-1]>1e-7);
+ const elevationAudit=[];
+ for(const s of specs){
+  const face=r.architecture.find(a=>a.id==='face-'+s.face),[lo,hi]=s.span,W=hi-lo;
+  assert(face?.triangles.length&&W>0,'shower elevation source '+s.face);
+  const u=p=>s.direction===1?p[s.axis]-lo:hi-p[s.axis], projected=[];
+  for(const t of face.triangles){
+   let p=clip(clip(t,2,z,1),2,Z,-1);
+   p=clip(clip(p,s.axis,lo,1),s.axis,hi,-1);
+   for(const v of fan(p,[s.axis,2]))projected.push(v.map(p=>[u(p),p[2]-z]));
+  }
+  // Orthogonal source faces: partition by source vertices. Never cover
+  // a missing region or accept overlapping/partially filled cells silently.
+  const sourcePoints=face.triangles.flat();
+  const us=unique([0,W,...sourcePoints.map(u).filter(v=>v>0&&v<W)]);
+  const vs=unique([0,h,...sourcePoints.map(p=>p[2]-z).filter(v=>v>0&&v<h)]);
+  const rows=[],uncovered=[];
+  for(let j=0;j+1<vs.length;j++){
+   const v=vs[j],V=vs[j+1];let active=null;
+   for(let i=0;i+1<us.length;i++){
+    const u0=us[i],U=us[i+1],A=(U-u0)*(V-v);let sum=0;
+    for(const t of projected){
+     let p=clip(clip(clip(clip(t,0,u0,1),0,U,-1),1,v,1),1,V,-1);
+     for(const tri of fan(p,[0,1]))sum+=a2(tri);
+    }
+    const filled=Math.abs(sum-A)<.02,empty=sum<.02;
+    assert(filled||empty,'nonrectangular or overlapping shower elevation cell '+s.face+' '+sum+'/'+A);
+    if(filled){if(active)active[1]=U;else active=[u0,U,v,V];}
+    else {if(active){rows.push(active);active=null;}uncovered.push([u0,U,v,V]);}
+   }
+   if(active)rows.push(active);
+  }
+  const merged=[];
+  for(const row of rows){const prev=merged.find(q=>q[0]===row[0]&&q[1]===row[1]&&q[3]===row[2]);if(prev)prev[3]=row[3];else merged.push(row.slice());}
+  const wallArea=projected.reduce((n,t)=>n+a2(t),0),drawnArea=merged.reduce((n,[u,U,v,V])=>n+(U-u)*(V-v),0);
+  assert(Math.abs(wallArea-drawnArea)<.1,'shower elevation projected source area '+s.face);
+  const details=merged.map(([u,U,v,V])=>({kind:'wall',ring:rect(u,U,v,V),status,source_refs:[face.id]})),eid=elevationPrefix+s.side;
+  const opening=s.side==='entry'?room.geometry.openings?.find(q=>q.id==='shower-entry'):null,b=opening?.working_opening_bounds_mm;
+  const op=b?{kind:'door',entity_id:opening.id,start_mm:b[1]-lo,end_mm:b[4]-lo,bottom_mm:0,top_mm:b[5]-z,source_status:'working_archive_not_measured',field_verified:false}:null;
+  if(op)details.push({kind:'door',ring:rect(op.start_mm,op.end_mm,op.bottom_mm,op.top_mm),status:op.source_status,source_refs:opening.source_refs});
+  r.elevations.push({id:eid,geometry:{room_id:6,side:s.side,name:s.name,faces:[s.face],rings:details.map(d=>[d.ring]),details,object_details:[],width:W,height:h,opening:op,source_status:status,field_verified:false,projection:{world_axis:s.axis,direction:s.direction,span_mm:s.span,floor_z_mm:z,ceiling_z_mm:Z,source_refs:[face.id]},tile_grid:{pitch_mm:[m.wall_tile.width_mm+m.wall_tile.grout_mm,m.wall_tile.height_mm+m.wall_tile.grout_mm],layout_verified:false},uncovered_regions:uncovered.map(([u,U,v,V])=>({ring:rect(u,U,v,V),source_status:'source_face_absent_physical_reason_not_verified'}))},measurements:[['Длина стены',Math.round(W*1000)/1000,'расчёт по рабочим граням, не обмер'],['Чистовая высота',h,'обмер владельца'],...(op?[['Ширина архивного выреза',op.end_mm-op.start_mm,'расчёт, не чистый проход'],['Высота архивного выреза',op.top_mm,'расчёт, не обмер']]:[])]});
+  emap[String(s.face)]=eid;
+  elevationAudit.push({id:eid,source_id:face.id,width_mm:W,height_mm:h,source_wall_area_mm2:wallArea,drawn_wall_area_mm2:drawnArea,uncovered_area_mm2:W*h-wallArea,opening:op,field_verified:false});
+ }
+ room.geometry.shower_elevation_audit=elevationAudit;
+ room.geometry.ceiling.plan_extent_status='working_room_inner_faces_exclude_archived_door_recess';
+ room.geometry.ceiling.door_recess_excluded_area_m2=room.geometry.area_m2-room.geometry.ceiling.area_m2;
+
  const previews={};
  const materialize=(a,axes,offset,f,isFloor)=>{
   const list=[];for(const tri of a.triangles){
