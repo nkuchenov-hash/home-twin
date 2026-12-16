@@ -478,6 +478,28 @@ function verifyBedroomEastSteppedReturn(db,view){
 }
 report.bedroom_east_stepped_return=verifyBedroomEastSteppedReturn(db,view);
 report.bedroom_east_stepped_return_mutation=verifyBedroomEastSteppedReturn(changed,changedView);
+function verifyKitchenShowerReturns(db,view){
+ const r=db.records,wall=r.walls.find(q=>q.id==='wall-section-2'),neighbor=r.walls.find(q=>q.id==='wall-section-0'),north=wall.north_end,south=wall.south_east_return;
+ assert.ok(north&&south&&north.field_verified===false&&south.field_verified===false,'Shower and kitchen returns must retain provisional provenance');
+ const check=(e,edges)=>assert.ok(length(e)-coverage(e,edges,1e-6).matched_mm<1e-6,'Missing common kitchen/shower boundary');
+ const N={a:north.edge[0],b:north.edge[1]},S={a:south.edge[0],b:south.edge[1]},boundary=view.working.architectural_plan.wall_boundary;
+ const face=r.architecture.find(q=>q.id===north.source_refs[0]),derived=r.architecture.filter(q=>q.id==='kitchen-south-east-return');
+ assert.ok([N.a,N.b].every(p=>face.triangles.flat().some(q=>dist(p,q)<1e-8)),'North return source endpoints');
+ assert.equal(derived.length,1);assert.deepEqual(derived[0].source_refs,south.source_refs);
+ for(const e of [N,S]){check(e,ringEdges([wall]));check(e,boundary);}
+ assert.ok(wallFloorUnionArea(wall,[neighbor],[]).raw_union_overlap_mm2<1e-6,'Double ownership at shower wall contact');
+ for(const z of [100,500,1000,1500,2000]){
+  const m=meshSection(view.working.surfaces,z).edges;
+  check(N,m);check(S,m);
+  const skin=m.filter(q=>q.id==='kitchen-south-east-return');
+  check(S,skin);
+  assert.ok(Math.abs(skin.reduce((n,q)=>n+length(q),0)-length(S))<1e-6,'Duplicate/incomplete derived kitchen return');
+  assert.ok(coverage(S,m.filter(q=>q.id!=='kitchen-south-east-return'),1e-6).matched_mm<1e-6,'Derived return duplicates another active structural face');
+ }
+ return {north_mm:length(N),south_mm:length(S),source_ids:[...north.source_refs,...south.source_refs],field_verified:false};
+}
+report.kitchen_shower_returns=verifyKitchenShowerReturns(db,view);
+report.kitchen_shower_returns_mutation=verifyKitchenShowerReturns(changed,changedView);
 const first=db.records.resolved_geometry.solids.find(q=>q.id==='office-envelope-left-pier-0'),second=changed.records.resolved_geometry.solids.find(q=>q.id===first.id);
 assert.ok(Math.abs(Math.min(...first.footprint.map(p=>p[0]))-Math.min(...second.footprint.map(p=>p[0]))-10)<.01,'Source reveal did not update common solid');
 assert.equal(report.rooms.length,db.records.rooms.length);
@@ -492,6 +514,8 @@ report.bathroom_west_contact_reopen=verifyBathroomWestContact(reopened,reopenedV
 report.bedroom_bathroom_contacts_reopen=verifyBedroomBathroomContacts(reopened,reopenedView);
 report.bedroom_east_stepped_return_reopen=verifyBedroomEastSteppedReturn(reopened,reopenedView);
 assert.deepEqual(reopened.records.walls.find(q=>q.id==='wall-section-10').stepped_return,db.records.walls.find(q=>q.id==='wall-section-10').stepped_return);
+report.kitchen_shower_returns_reopen=verifyKitchenShowerReturns(reopened,reopenedView);
+assert.deepEqual(report.kitchen_shower_returns_reopen,report.kitchen_shower_returns);
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
