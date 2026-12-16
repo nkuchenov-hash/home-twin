@@ -117,3 +117,7 @@ for(const arm of ['cooking','sink']){const p=q.worktop_reconstruction.working_ap
 const appStart=source.indexOf('if(o.kitchen_appliance_faces){'),appEnd=source.indexOf('\\n ',appStart),appMesh=new Function('q','o','i','rgb',source.slice(appStart,appEnd));
 for(const id of [17101,17102]){const obj=by(id),v=appMesh(obj.parts[0],obj,0,rgb);check(v.length>30&&v.length%3===0&&v.every(x=>x.slice(0,6).every(Number.isFinite)),'K07 real renderer appliance '+id);}
 console.log('K07 working cutouts, physical rims, recessed sink and clearance meshes PASS');
+
+const sinkRim=by(17102),sinkVertices=appMesh(sinkRim.parts[0],sinkRim,0,rgb),sinkProfile=q.worktop_reconstruction.working_appliance_profile.sink,sinkBounds=placement.sink.bounds_xy_mm,bowlCenter=[(sinkBounds[0]+sinkProfile.bowl_border_mm+sinkBounds[0]+(sinkBounds[2]-sinkBounds[0])*sinkProfile.bowl_width_fraction)/2,(sinkBounds[1]+sinkBounds[3])/2];
+let bowlWalls=0;for(let i=0;i<sinkVertices.length;i+=3){const v=sinkVertices.slice(i,i+3);if(v.some(p=>p[2]<shell.z0)&&v.some(p=>p[2]>shell.z1)){const A=v[0],cx=v.reduce((n,p)=>n+p[0],0)/3,cy=v.reduce((n,p)=>n+p[1],0)/3;check(A[5]>0&&A[3]*(bowlCenter[0]-cx)+A[4]*(bowlCenter[1]-cy)>0,'K09 basin walls face inward and upwards');bowlWalls++;}}check(bowlWalls===8,'K09 four recessed basin walls');
+console.log('K09 basin inward normals PASS');

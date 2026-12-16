@@ -6908,7 +6908,7 @@ function reconstructKitchenInsetAppliances(r,s,c,w,o){
    for(const x of sub(b,q))flat(x,top,p.steel_css);
    edge(b,z,top,p.steel_css);
    const Q=ring(q),F=ring(f);flat(f,bottom,p.steel_css);
-   for(let i=0;i<4;i++){const j=(i+1)%4;quad([...Q[j],top],[...Q[i],top],[...F[i],bottom],[...F[j],bottom],p.steel_css);}
+   for(let i=0;i<4;i++){const j=(i+1)%4;quad([...Q[i],top],[...Q[j],top],[...F[j],bottom],[...F[i],bottom],p.steel_css);}
    const span=b[2]-q[2];for(let i=1;i<=5;i++){const x=q[2]+span*i/6;flat([x-1.5,b[1]+36,x+1.5,b[3]-36],top+p.rib_height_mm,p.rib_css);}
   }
   voids.push({bounds_xy_mm:hole,z_min_mm:bottom,z_max_mm:loZ});
