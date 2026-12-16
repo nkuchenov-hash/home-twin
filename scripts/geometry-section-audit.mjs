@@ -324,6 +324,32 @@ function verifyShaftRecessSection(db,view){
  return {id:s.id,active_at_cut:active,opening_width_mm:yb-ya,working_depth_mm:depth,actual_depth_mm:detail.actual_depth_mm,cut_height_mm:z};
 }
 
+// Compare the active mesh to the shared pier edge and existing return.
+function verifyBedroomEndReturn(db,view){
+ const r=db.records,id='shared-exterior-3435245-end-return';
+ const pier=r.walls.find(q=>q.id==='shared-exterior-3435245-pier-1'),original=r.architecture.find(q=>q.id==='face-3435997'),surface=r.architecture.find(q=>q.id===id);
+ assert.ok(pier&&original&&surface&&surface.field_verified===false,'Bedroom end return provenance');
+ assert.deepEqual(surface.source_refs,[original.id,pier.id]);
+ const pts=original.triangles.flat(),x=pts[0][0],old=Math.min(...pts.map(p=>p[1])),outer=Math.min(...pier.rings.flat().map(p=>p[1])),inner=Math.max(...pier.rings.flat().map(p=>p[1]));
+ assert.ok(old>outer&&inner>old,'Bedroom pier extension geometry');
+ const edge={a:[x,outer],b:[x,inner]},extension={a:[x,outer],b:[x,old]};
+ assert.ok(Math.abs(coverage(edge,ringEdges([pier]),1e-6).matched_mm-length(edge))<1e-6,'Return is not an edge of the plan pier');
+ const active=view.working.surfaces.filter(f=>[id,original.id].includes(f.entity_id));
+ const z0=Math.max(pier.vertical_range_mm[0],Math.min(...pts.map(p=>p[2]))),z1=Math.min(pier.vertical_range_mm[1],Math.max(...pts.map(p=>p[2])));
+ for(const t of [.05,.25,.5,.75,.95]){
+  const z=z0+(z1-z0)*t,m=meshSection(active,z).edges;
+  assert.ok(Math.abs(coverage(edge,m,1e-6).matched_mm-length(edge))<1e-6,'Bedroom end return discontinuity at '+z);
+  const added=m.filter(q=>q.id===id);
+  assert.ok(Math.abs(added.reduce((n,q)=>n+length(q),0)-length(extension))<1e-6,'Duplicate or incomplete derived return at '+z);
+  assert.ok(Math.abs(coverage(extension,added,1e-6).matched_mm-length(extension))<1e-6,'Derived return does not meet the exterior plane');
+ }
+ for(const t of surface.triangles){
+  const n=cross(sub(t[1].slice(1),t[0].slice(1)),sub(t[2].slice(1),t[0].slice(1)));
+  assert.ok(n>0,'Bedroom return outward normal');
+ }
+ return {id,extension_mm:length(extension),sampled_heights:5,field_verified:false,source_refs:surface.source_refs};
+}
+
 function fixtures(){
  const eq=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,String(a)+' != '+b);
  const e={a:[0,0],b:[10,0]};
@@ -356,6 +382,7 @@ report.wall_floor_union_limits=['Plan-section material union after subtracting p
 report.resolved_body_checks=verifyResolvedBodies(db,view,win.HomeTwinWorking);
 report.partial_partition=verifyPartialPartition(db,view,win.HomeTwinWorking);
 report.shaft_recess_section=verifyShaftRecessSection(db,view);
+report.bedroom_end_return=verifyBedroomEndReturn(db,view);
 report.prism_shell_fixtures=verifyPrismFixtures(win.HomeTwinWorking);
 report.wall_component_union=verifyWallComponentUnion(db,view,win.HomeTwinWorking);
 report.resolved_body_shells=db.records.resolved_geometry.solids.map(b=>verifyPrismShell(b,db.records.architecture.find(q=>q.id===b.id).triangles));
@@ -365,6 +392,7 @@ changed.records.rooms.find(q=>q.id===4).measurement.exterior_wall_defaults.exter
 win.HomeTwinWorking.openDatabase(changedView,changed);
 report.resolved_body_mutation_checks=verifyResolvedBodies(changed,changedView,win.HomeTwinWorking);
 report.partial_partition_mutation=verifyPartialPartition(changed,changedView,win.HomeTwinWorking);
+report.bedroom_end_return_mutation=verifyBedroomEndReturn(changed,changedView);
 // Move the measured opening above the cut in a test copy only.
 const shaftMutation=JSON.parse(read('apartment-db.json')),shaftMutationView={};
 shaftMutation.records.bathroom_shaft_survey.countertop_measurement_mm.top_above_finished_floor+=400;

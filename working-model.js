@@ -2826,6 +2826,18 @@ function syncSharedExteriorWalls(db){
    if(h<=l)continue;const ring=[P(l,0,0),P(h,0,0),P(h,T,0),P(l,T,0)].map(p=>p.slice(0,2));ring.push(ring[0]);
    pier(s.id+'-pier-'+i,ring,s.room,[s.id],z0,z1);
   }
+  // Continue the existing bedroom end return through the common exterior
+  // pier extension. Derive the new surface from the same pier edge as plan.
+  if(s.id===3435245){
+   const end=r.architecture.find(q=>q.id==='face-3435997'),ring=r.walls.find(q=>q.id===pre+s.id+'-pier-1')?.rings[0];
+   assert(end?.triangles?.length&&ring&&!end.render_suppressed_by,'bedroom exterior return source');
+   const pts=end.triangles.flat(),u=axis===1?0:1,v=1-u,depths=pts.map(p=>(p[v]-inside)*sign);
+   assert(pts.every(p=>Math.abs(p[u]-b)<1e-8)&&Math.abs(Math.min(...depths))<1e-8&&Math.abs(Math.max(...depths)-oldDepth)<1e-8,'bedroom return source must meet existing end pier');
+   const low=Math.max(z0,Math.min(...pts.map(p=>p[2]))),high=Math.min(z1,Math.max(...pts.map(p=>p[2])));
+   const edge=ring.filter(p=>Math.abs(p[u]-b)<1e-8),outerDepth=Math.max(...edge.map(p=>(p[v]-inside)*sign));
+   assert(edge.length===2&&outerDepth>oldDepth&&high>low,'bedroom derived return bounds');
+   put(pre+s.id+'-end-return','wall',quad(P(b,outerDepth,low),P(b,oldDepth,low),P(b,oldDepth,high),P(b,outerDepth,high)),wallColor,{room_id:s.room,parent_window_id:s.id,source_refs:[end.id,pre+s.id+'-pier-1'],source_status:'derived_from_existing_bedroom_end_return_and_common_exterior_pier'});
+  }
   put(pre+s.id+'-wall-caps','wall',[...quad(P(a,oldDepth,z0),P(b,oldDepth,z0),P(b,T,z0),P(a,T,z0)),...quad(P(a,oldDepth,z1),P(b,oldDepth,z1),P(b,T,z1),P(a,T,z1))],wallColor,{room_id:s.room,parent_window_id:s.id});
   put(pre+s.id+'-reveals','reveal',[...quad(P(lo,0,bottom),P(lo,T,bottom),P(lo,T,top),P(lo,0,top)),...quad(P(hi,T,bottom),P(hi,0,bottom),P(hi,0,top),P(hi,T,top)),...quad(P(lo,0,top),P(lo,T,top),P(hi,T,top),P(hi,0,top)),...quad(P(lo,T,bottom),P(lo,D,bottom),P(hi,D,bottom),P(hi,T,bottom))],wallColor,common);
   const p=Math.min(t.frame_face_width_mm,(hi-lo)/8,(top-bottom)/8);
