@@ -4130,6 +4130,52 @@ function normalizeLivingStraightCornerSkin(db){
  r.living_straight_corner_skin_audit={source_refs:ids,finish_reference:faces[3].id,intervals_mm:groups.map(g=>g.ys),vertical_levels_mm:levels,projected_area_mm2:groups.reduce((sum,g)=>sum+g.A,0),elevation_width_mm:width,source_status:'calculated_from_existing_room_facing_planes',field_verified:false};
 }
 
+/* Preserve archive contact facets as provenance, not exposed boundary.
+   Only classify the known contacts when the common sections and adjacent
+   skins still support their geometry; never shrink the physical wall. */
+function classifyLivingCornerContacts(db){
+ const r=db.records,skin=r.living_straight_corner_skin_audit;if(!skin)return;
+ const face=id=>r.architecture.find(q=>q.id===id),x=r.living_straight_corner_audit.new_inside_x_mm;
+ const wallIds=['wall-section-12','derived-wall-cut-office-living'];
+ const plan=architecturalPlan(r),walls=plan.wall_sections.filter(w=>wallIds.includes(w.id));
+ assert(walls.length===2,'living corner contact wall sections');
+ const line=(ring,y)=>{
+  const xs=[];for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length];if((a[1]>y)!==(b[1]>y))xs.push(a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]));}
+  xs.sort((a,b)=>a-b);return Array.from({length:xs.length/2},(_,i)=>xs.slice(i*2,i*2+2));
+ };
+ const area3=([a,b,c])=>{const u=b.map((v,i)=>v-a[i]),v=c.map((v,i)=>v-a[i]);return Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])/2;};
+ const specs=[
+  {ids:['face-3438668'],left:1,right:2,opposite:['face-3438705','wall-bathroom-corridor-shaft']},
+  {ids:['face-3439083','face-3439089'],left:2,right:3,opposite:['wall-bathroom-corridor-shaft','working-face-15']}
+ ];
+ const rows=[];
+ for(const spec of specs){
+  const before=face(skin.source_refs[spec.left]),after=face(skin.source_refs[spec.right]),seam=skin.intervals_mm[spec.left][1];
+  const exterior=[before,after].map(q=>q.triangles.filter(t=>t.every(p=>Math.abs(p[0]-x)<1e-8)).flat());
+  const low=Math.max(...exterior.map(p=>ext(p,2)[0])),high=Math.min(...exterior.map(p=>ext(p,2)[1]));
+  const opposite=spec.opposite.map(id=>face(id));
+  assert(opposite.every(q=>q?.triangles?.length),'living corner opposite skin missing');
+  for(const id of spec.ids){
+   const f=face(id);assert(f?.triangles.length,'living corner missing archive contact '+id);
+   const p=f.triangles.flat(),[a,A]=ext(p,0),[y,Y]=ext(p,1),[z,Z]=ext(p,2);
+   // .01 mm is coordinate equivalence, not a construction tolerance.
+   assert(A===x&&a<A&&Math.abs(y-seam)<.01&&Math.abs(Y-seam)<.01&&z>=low-1e-8&&Z<=high+1e-8,'living corner contact outside adjacent skin '+id);
+   for(const [i,Y0] of [y-.02,Y+.02].entries()){
+    const spans=walls.flatMap(w=>w.rings.flatMap(ring=>line(ring,Y0))).sort((a,b)=>a[0]-b[0]);
+    let end=a;for(const [lo,hi] of spans)if(lo<=end+1e-7&&hi>end)end=hi;
+    assert(end>=A-1e-7,'living corner contact not backed by wall '+id);
+    assert(!plan.openings.some(o=>o.rings.some(ring=>line(ring,Y0).some(([lo,hi])=>lo<A-1e-7&&hi>a+1e-7))),'living corner contact crosses opening '+id);
+    const q=opposite[i],ps=q.triangles.flat(),[qz,qZ]=ext(ps,2);
+    assert(qz<=z+1e-8&&qZ>=Z-1e-8,'living corner opposite skin does not cover contact height '+id);
+   }
+   f.boundary_role='internal_wall_contact';
+   f.internal_contact={source_refs:[before.id,after.id,...spec.opposite,...wallIds],seam_y_mm:seam,area_mm2:f.triangles.reduce((n,t)=>n+area3(t),0),source_status:'calculated_from_existing_wall_sections_and_skins',field_verified:false};
+   rows.push({id,...f.internal_contact,triangles:f.triangles.length});
+  }
+ }
+ r.living_corner_contact_audit={contacts:rows,external_surface_area_mm2:skin.projected_area_mm2,hidden_closure_verified:false};
+}
+
 function architecturalPlan(r){
  const bodies=[...(r.resolved_geometry?.solids||[]),...(r.resolved_geometry?.partial_solids||[])],bodyIds=new Set(bodies.map(b=>b.id));
  const sectionById=new Map(bodies.map(b=>[b.id,prismWallRecord(b,PLAN_CUT_WORLD_Z_MM)]));
@@ -4592,6 +4638,7 @@ function openDatabase(D,db){
  auditLivingMeasuredDepth(db);
  resolveOfficeLivingPartition(db);
  normalizeLivingStraightCornerSkin(db);
+ classifyLivingCornerContacts(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
  const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));
@@ -4609,7 +4656,7 @@ function openDatabase(D,db){
  const seatedDiagnostic=bathroomSeatedAdultDiagnostic(r);
  if(seatedDiagnostic)D.photo_layer.objects.push(seatedDiagnostic);
  D.room_measurements=room_measurements;
- D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
+ D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&a.boundary_role!=='internal_wall_contact'&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
  // A migrated body may not be independently changed by a legacy transform.
  for(const body of r.resolved_geometry?.solids||[]){
   const mesh=r.architecture.find(q=>q.id===body.id),section=r.walls.find(q=>q.id===body.id),expected=prismWallRecord(body,PLAN_CUT_WORLD_Z_MM);

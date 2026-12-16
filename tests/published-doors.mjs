@@ -173,7 +173,7 @@ try {
   const a=window.homeTwinInspection,g=window.twinGeometry,r=g.database.records;
   const ids=['face-3438668','face-3439083','face-3439089'];
   const key=pts=>pts.map(p=>p.map(Math.fround).join(',')).sort().join(';');
-  const targets=new Map(g.data.working.surfaces.filter(s=>ids.includes(s.entity_id)).map(s=>[key(s.pts),s.entity_id]));
+  const targets=new Map(r.architecture.filter(s=>ids.includes(s.id)).flatMap(s=>s.triangles.map(pts=>[key(pts),s.id])));
   if(targets.size!==4)throw Error('Zone 7 diagnostic: unexpected source facets '+targets.size);
   const c=r.living_straight_corner_audit,x=c.new_inside_x_mm,y=c.range_y_mm[0],mid=(y+c.range_y_mm[1])/2;
   const z=r.architecture.find(q=>q.id==='floor-room-5').triangles[0][0][2],pos=[x+1600,y+2300,z+1400],target=[x,mid,z+1250];
@@ -209,7 +209,7 @@ try {
   const restored=a.capture();
   if(restored.png!==baseline.png)throw Error('Zone 7 diagnostic did not restore baseline');
   const hits=Object.fromEntries(seen);
-  if(ids.some(id=>!hits[id])||Object.values(hits).reduce((a,b)=>a+b,0)!==4)throw Error('Zone 7 diagnostic could not identify exactly four source triangles on GPU: '+JSON.stringify(hits));
+  if(Object.keys(hits).length)throw Error('Zone 7 internal archive contacts reached GPU: '+JSON.stringify(hits));
   async function pixels(frame){
    const image=new Image();image.src=frame.png;await image.decode();
    const c=document.createElement('canvas');c.width=frame.width;c.height=frame.height;
@@ -217,7 +217,16 @@ try {
   }
   const b=await pixels(baseline),v=await pixels(variant);let changedPixels=0,minX=Infinity,minY=Infinity,maxX=-1,maxY=-1;
   for(let i=0;i<b.length;i+=4){if(b[i]===v[i]&&b[i+1]===v[i+1]&&b[i+2]===v[i+2]&&b[i+3]===v[i+3])continue;changedPixels++;const x=(i/4)%baseline.width,y=Math.floor(i/4/baseline.width);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}
-  return {hits,sourceIds:ids,baseline:baseline.png,variant:variant.png,restored:true,changedPixels,changedBounds:changedPixels?[minX,minY,maxX,maxY]:null};
+  if(changedPixels)throw Error('Zone 7 excluding internal contacts still changes pixels');
+  // Reference camera and viewport from the causal A/B experiment.
+  if(baseline.width!==1028||baseline.height!==1000)throw Error('Zone 7 pixel regression needs the reference viewport');
+  let seamPixels=0;
+  for(let y=150;y<750;y++)for(let x=535;x<568;x++){
+   const j=4*(y*baseline.width+x),ref=4*(y*baseline.width+550);
+   if([0,1,2].some(k=>Math.abs(b[j+k]-b[ref+k])>2))seamPixels++;
+  }
+  if(seamPixels)throw Error('Zone 7 visible seam pixels: '+seamPixels);
+  return {hits,sourceIds:ids,baseline:baseline.png,variant:variant.png,restored:true,changedPixels,seamPixels,changedBounds:changedPixels?[minX,minY,maxX,maxY]:null};
  });
  for(const key of ['baseline','variant']){
   fs.writeFileSync(out+'/zone-7-contact-'+key+'.png',Buffer.from(diagnostic[key].split(',')[1],'base64'));

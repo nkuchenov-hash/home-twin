@@ -80,6 +80,52 @@ const p=view.working.architectural_plan,r=db.records;
 }
 
 {
+ // Check the external boundary using rays at 11 heights on both sides
+ // of each source contact. Reopening must not mutate the primary fixture.
+ const check=(r,w)=>{
+  const ids=['face-3438668','face-3439083','face-3439089'],audit=r.living_corner_contact_audit;
+  assert.ok(audit,'Missing internal wall contact classification');
+  assert.deepEqual(audit.contacts.map(q=>q.id),ids);
+  assert.equal(audit.hidden_closure_verified,false);
+  const x=r.living_straight_corner_audit.new_inside_x_mm;
+  const surfaces=w.surfaces.filter(s=>['architecture','wall','reveal'].includes(s.kind));
+  const hits=(y,z)=>{
+   const xs=[];
+   for(const s of surfaces){const [a,b,c]=s.pts,dy=b[1]-a[1],dz=b[2]-a[2],ey=c[1]-a[1],ez=c[2]-a[2],det=dy*ez-dz*ey;if(Math.abs(det)<1e-10)continue;
+    const u=((y-a[1])*ez-(z-a[2])*ey)/det,v=(dy*(z-a[2])-dz*(y-a[1]))/det;
+    if(u< -1e-8||v< -1e-8||u+v>1+1e-8)continue;
+    xs.push({x:a[0]+u*(b[0]-a[0])+v*(c[0]-a[0]),id:s.entity_id});
+   }return xs;
+  };
+  for(const [i,id] of ids.entries()){
+   const f=r.architecture.find(q=>q.id===id),p=f.triangles.flat(),range=j=>[Math.min(...p.map(q=>q[j])),Math.max(...p.map(q=>q[j]))];
+   assert.equal(f.triangles.length,[2,1,1][i],'Archive contact lost '+id);
+   assert.equal(f.boundary_role,'internal_wall_contact');
+   assert.ok(!w.surfaces.some(s=>s.entity_id===id),'Internal contact leaked into exposed mesh '+id);
+   const [a,A]=range(0),[y,Y]=range(1),[z,Z]=range(2);
+   assert.equal(A,x);
+   const opposite=i===0?['face-3438705','wall-bathroom-corridor-shaft']:['wall-bathroom-corridor-shaft','working-face-15'];
+   const exterior=i===0?['face-3438678','face-3438686']:['face-3438686','face-3438717'];
+   for(const [j,Y0] of [y-.02,Y+.02].entries())for(let k=1;k<12;k++){
+    const Z0=z+(Z-z)*k/12,h=hits(Y0,Z0);
+    assert.ok(h.some(q=>q.id===opposite[j]&&q.x<=a+1e-7),'Missing opposing physical skin '+id);
+    assert.ok(h.some(q=>q.id===exterior[j]&&Math.abs(q.x-x)<1e-7),'Missing exterior physical skin '+id);
+   }
+  }
+  return audit;
+ };
+ const before=check(r,view.working),reopened={},reopenFixture=JSON.parse(read('apartment-db.json'));
+ win.HomeTwinWorking.openDatabase(reopened,reopenFixture);win.HomeTwinWorking.openDatabase(reopened,reopenFixture);
+ assert.deepEqual(check(reopenFixture.records,reopened.working),before);
+ const fixture=JSON.parse(read('apartment-db.json')),changed={};fixture.survey.living_main_zone_depth.value_mm+=20;win.HomeTwinWorking.openDatabase(changed,fixture);
+ assert.deepEqual(check(fixture.records,changed.working),before);
+ const q=r.architecture.find(q=>q.id==='face-3438668');
+ assert.throws(()=>check(r,{...view.working,surfaces:[...view.working.surfaces,...q.triangles.map(pts=>({pts,entity_id:q.id,kind:q.kind,color:q.color}))]}),/Internal contact leaked/);
+ assert.throws(()=>check(r,{...view.working,surfaces:view.working.surfaces.filter(s=>s.entity_id!=='face-3438705')}),/Missing opposing physical skin/);
+ console.log('Zone 7: 66 opposing/exterior ray pairs, four internal source facets retained, no exposed contact, mutation/reopen and two negative tests passed');
+}
+
+{
  // The two physical side skins must meet the existing front cap at the plan cut.
  const check=(records,working)=>{
   const a=records.living_wardrobe_geometry_audit.entry_cupboard,front=a.working_closed_frame_plane_y_mm;
