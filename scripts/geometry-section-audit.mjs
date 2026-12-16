@@ -1557,8 +1557,9 @@ function auditDoorwayFloorCoverage(db,view){
    return {z_mm:z,coverage_mm2:v.raw_union_overlap_mm2,coplanar_overlap_mm2:v.multiple_wall_coverage_mm2};
   });
   const result={id:q.entity_id,working_strip_area_mm2:u.floor_area_mm2,covered_mm2:u.raw_union_overlap_mm2,uncovered_mm2:u.floor_area_mm2-u.raw_union_overlap_mm2,by_level,field_verified:false};
-  if(q.entity_id!=='bathroom-door-63')assert.ok(Math.abs(result.uncovered_mm2)<1e-6,'Uncovered working door floor '+q.entity_id);
+  assert.ok(Math.abs(result.uncovered_mm2)<1e-6,'Uncovered working door floor '+q.entity_id);
   if(q.entity_id==='kitchen-entry')assert.ok(by_level.every(q=>q.coplanar_overlap_mm2<1e-6),'Kitchen entrance coplanar finish overlap');
+  if(q.entity_id==='bathroom-door-63')assert.ok(by_level.every(q=>q.coplanar_overlap_mm2<1e-6),'Bathroom entrance coplanar finish overlap');
   if(q.entity_id==='bathroom-door-63'){
    const step=view.working.surfaces.filter(s=>s.entity_id==='doorway-floor-bathroom-step').flatMap(s=>s.pts);
    assert.ok(step.length&&Math.abs(Math.max(...step.map(p=>p[2]))-Math.min(...step.map(p=>p[2]))-r.doorway_floor_policy.bathroom_drop_mm)<EPS,'Bathroom physical step height');
@@ -1572,7 +1573,7 @@ for(const [i,row] of report.doorway_floor_coverage.entries()){
  const next=reopenedFloorCoverage[i];assert.equal(row.id,next.id);
  assert.ok(Math.abs(row.uncovered_mm2-next.uncovered_mm2)<1e-6,'Doorway coverage changes on reopen');
 }
-const missingLivingFinish={working:{...view.working,surfaces:view.working.surfaces.filter(s=>!s.entity_id.startsWith('shared-wood-floor-3-'))}};
+const missingLivingFinish={working:{...view.working,surfaces:view.working.surfaces.filter(s=>!s.entity_id.startsWith('shared-wood-floor-3-')||s.pts.every(p=>p[0]<4000))}};
 assert.throws(()=>auditDoorwayFloorCoverage(db,missingLivingFinish),/Uncovered working door floor living-entry/);
 
 report.corridor_entry_floor_level=verifyEntryFloorLevel(db,view);

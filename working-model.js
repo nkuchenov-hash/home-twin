@@ -3501,7 +3501,7 @@ function completeDoorwayFloorTransitions(db){
  for(const a of r.architecture)if(obsolete.includes(a.id))a.render_suppressed_by='owner-doorway-floor-policy';
  const living=room(5)?.geometry?.openings?.find(q=>q.kind==='door');
  if(living){living.level_difference_mm=0;living.floor_transition_status=policy.source_status;setZ(r.architecture.find(a=>a.id==='living-entry-floor-level-junction'),z);}
- const put=(id,roomId,p,h,wood,color,material)=>{const key=(wood?'shared-wood-floor-doorway-':'doorway-floor-')+id,q=p.map(v=>[...v,h]);r.architecture.push({id:key,room_id:roomId,kind:'finish',material_id:material,source_status:policy.source_status,field_verified:false,render_only:true,color,triangles:[[q[0],q[1],q[2]],[q[0],q[2],q[3]]]});return key;};
+ const put=(id,roomId,p,h,wood,color,material)=>{const key=(wood?'shared-wood-floor-doorway-':'doorway-floor-')+id,q=p.map(v=>[...v,h]);r.architecture.push({id:key,room_id:roomId,kind:'finish',material_id:material,source_status:policy.source_status,field_verified:false,render_only:true,color,triangles:q.length===4?[[q[0],q[1],q[2]],[q[0],q[2],q[3]]]:triangulateFace([q],[0,0,1])});return key;};
  const wood=(id,roomId,p)=>put(id,roomId,p,z,true,shared.colors[0],shared.id);
  const other=(id,roomId,p,h,color,material)=>put(id,roomId,p,h,false,color,material);
  const transitions=[],note=(id,room_id,kind,delta,ids)=>transitions.push({id,room_id,kind,level_difference_mm:delta,surface_ids:ids,source_status:policy.source_status});
@@ -3516,9 +3516,26 @@ function completeDoorwayFloorTransitions(db){
  if(living)note('living-entry',5,'continuous_wood',0,[]);
  const bo=room(2)?.geometry?.openings?.find(q=>q.kind==='door'&&q.side==='entrance');
  if(bo?.swing){
-  const [x,y1]=bo.swing.hinge_world_xy_mm,y0=bo.swing.free_edge_closed_world_xy_mm[1],ring=floor(3).rings[0],near0=ring.find(p=>Math.abs(p[1]-y0)<2&&p[0]>x&&p[0]-x<200)?.[0],near1=ring.find(p=>Math.abs(p[1]-y1)<2&&p[0]>x&&p[0]-x<200)?.[0];
+  const [x,y1]=bo.swing.hinge_world_xy_mm,y0=bo.swing.free_edge_closed_world_xy_mm[1],ring=floor(3).rings[0],near0Point=ring.find(p=>Math.abs(p[1]-y0)<2&&p[0]>x&&p[0]-x<200),near1Point=ring.find(p=>Math.abs(p[1]-y1)<2&&p[0]>x&&p[0]-x<200),near0=near0Point?.[0],near1=near1Point?.[0];
   if(Number.isFinite(near0)&&Number.isFinite(near1)){
-   const mid=x+(Math.min(near0,near1)-x)/2,ids=[wood('bathroom-hall',3,[[mid,y0],[near0,y0],[near1,y1],[mid,y1]]),other('bathroom-tile',2,[[x,y0],[mid,y0],[mid,y1],[x,y1]],bz,bath.colors[0],bath.id)];
+   // Clip the actual corridor edge chain, retaining its corner at the
+   // jamb. Joining only the two approximate end points leaves a sliver.
+   const i=ring.indexOf(near0Point),j=ring.indexOf(near1Point);
+   assert(i>0&&j>=i&&j+1<ring.length,'Bathroom corridor floor chain missing');
+   const chain=ring.slice(i-1,j+2),edge=[];
+   for(let k=0;k+1<chain.length;k++){
+    const [P,Q]=chain.slice(k,k+2),lo=Math.max(y0,P[1]),hi=Math.min(y1,Q[1]);
+    if(hi<=lo)continue;
+    const at=y=>[y===P[1]?P[0]:y===Q[1]?Q[0]:P[0]+(Q[0]-P[0])*(y-P[1])/(Q[1]-P[1]),y];
+    const A=at(lo),B=at(hi);
+    if(edge.length)assert(Math.hypot(edge.at(-1)[0]-A[0],edge.at(-1)[1]-A[1])<1e-8,'Bathroom floor chain discontinuity');
+    else edge.push(A);
+    edge.push(B);
+   }
+   assert(edge.length>=2&&edge[0][1]===y0&&edge.at(-1)[1]===y1,'Bathroom floor chain does not span doorway');
+   const mid=x+(Math.min(near0,near1)-x)/2;
+   assert(edge.every(p=>p[0]>mid),'Bathroom corridor floor edge crosses material joint');
+   const ids=[wood('bathroom-hall',3,[[mid,y0],...edge,[mid,y1]]),other('bathroom-tile',2,[[x,y0],[mid,y0],[mid,y1],[x,y1]],bz,bath.colors[0],bath.id)];
    const a=[mid,y0,bz],b=[mid,y1,bz],c=[mid,y1,z],d=[mid,y0,z],id='doorway-floor-bathroom-step';
    r.architecture.push({id,room_id:2,kind:'finish',material_id:bath.id,source_status:policy.source_status,field_verified:false,render_only:true,color:bath.colors[0],triangles:[[a,b,c],[a,c,d]]});ids.push(id);
    note('bathroom-door-63',2,'bathroom_step',policy.bathroom_drop_mm,ids);bo.floor_transition_status=policy.source_status;bo.level_difference_mm=policy.bathroom_drop_mm;
