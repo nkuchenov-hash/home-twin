@@ -1456,7 +1456,9 @@ function inventoryApartment(db){
      linkedSurfaces.add(id);return s;
     });
     const pts=surfaces.flatMap(q=>q.triangles.flat()),b=[0,1,2].map(j=>ext(pts,j));
-    const item={...record(group,[b.map(q=>q[0]),b.map(q=>q[1])],'archive_surface',showerSurvey.room_id,[]),room_status:'photo_observed_archive_candidate',source_feature_id:feature.id,source_photo_refs:group.source_refs.slice(),surface_ids:group.surface_ids.slice(),photo_match_status:group.source_status,physical_status:'current_working',photo_observed_front:group.photo_observed_front,archive_front_layout:group.archive_front_layout};
+    const replacement=r.photo_objects.find(q=>q.id===group.working_front_reconstruction?.replacement_id&&q.source_group_id===group.id);
+    if(replacement)assert(surfaces.every(q=>q.render_suppressed_by===replacement.id),'Shower cabinet source faces must be superseded');
+    const item={...record(group,[b.map(q=>q[0]),b.map(q=>q[1])],'archive_surface',showerSurvey.room_id,[]),room_status:'photo_observed_archive_candidate',source_feature_id:feature.id,source_photo_refs:group.source_refs.slice(),surface_ids:group.surface_ids.slice(),photo_match_status:group.source_status,physical_status:replacement?'superseded':'current_working',replacement_id:replacement?.id??null,photo_observed_front:group.photo_observed_front,archive_front_layout:group.archive_front_layout};
     items.push(item);
     return {inventory_id:item.id,canonical_id:group.id,surface_ids:item.surface_ids,source_refs:item.source_photo_refs,field_verified:false};
    });
@@ -7154,6 +7156,39 @@ function reconstructKitchenInsetAppliances(r,s,c,w,o){
  r.photo_objects=[...r.photo_objects.filter(p=>!applianceIds.has(p.id)),...made];
 }
 
+// SH-12: replace the old stacked-drawer representation by the two actual
+// handleless vertical fronts. The dimensions are explicitly archive-envelope
+// working values, not owner measurements or a photogrammetric survey.
+function reconstructShowerVanityCabinet(db){
+ const r=db.records,survey=db.survey.photo_surveys.find(q=>q.feature_id==='shower-photo-survey-2026-12-16');
+ const group=survey?.observed_features?.find(q=>q.id==='shower-vanity-observed')?.archive_surface_groups?.[0],s=group?.working_front_reconstruction;
+ if(!s)return;
+ const face=id=>{const q=r.architecture.find(q=>q.id===id);assert(q?.triangles.length,'SH-12 missing archive cabinet source '+id);return q;};
+ const surfaces=group.surface_ids.map(face),body=s.body_source_ids.flatMap(id=>face(id).triangles.flat());
+ const [x,X]=ext(body,0),[y,Y]=ext(body,1),[z,Z]=ext(body,2);
+ const panels=s.drawer_source_front_ids.flatMap(id=>face(id).triangles.flat());
+ const [a,A]=ext(panels,0),[h,H]=ext(panels,2);
+ const depthPts=s.working_panel_depth_source_ids.flatMap(id=>face(id).triangles.flat()),depth=ext(depthPts,1)[1]-ext(depthPts,1)[0];
+ const l=a-x,rr=X-A,bottom=h-z,top=Z-H,span=A-a;
+ const gap=span*s.working_seam_width_fraction,center=a+span*s.working_seam_center_fraction;
+ assert(x<a&&a<center-gap/2&&center+gap/2<A&&A<X&&z<h&&h<H&&H<Z&&Y>y&&depth>0&&s.working_panel_count===2,'SH-12 working archive envelope and photo proportions');
+ const parts=[],roles=[],put=(p,role)=>{parts.push(p);roles.push(role);};
+ const white='#e5e6e0';
+ // Retain the archive body's exact overall extent. Apparent side/top/bottom
+ // margins are derived from the old openings, not claimed board thicknesses.
+ put([x,y,z,l,Y-y,Z-z,white],'left_carcass');
+ put([A,y,z,rr,Y-y,Z-z,white],'right_carcass');
+ put([a,y,z,span,Y-y,bottom,white],'bottom_carcass');
+ put([a,y,H,span,Y-y,top,white],'top_carcass');
+ put([a,Y,h,center-gap/2-a,depth,H-h,white],'left_vertical_front');
+ put([center+gap/2,Y,h,A-center-gap/2,depth,H-h,white],'right_vertical_front');
+ const id=s.replacement_id,ring=[[x,y],[X,y],[X,Y+depth],[x,Y+depth],[x,y]];
+ assert(!r.photo_objects.some(q=>q.id===id&&q.source_group_id!==group.id),'SH-12 replacement ID conflict');
+ for(const q of surfaces)q.render_suppressed_by=id;
+ const item={id,room:6,name:'Подвесная тумба под раковинами — два вертикальных фасада',category:'furniture',feature_id:'shower-vanity-observed',source_group_id:group.id,source_refs:s.source_refs.slice(),persistent_photo_refs:s.source_refs.slice(),supersedes_archive_surface_ids:group.surface_ids.slice(),photos:[],status:'photo_reference_reconstruction',source_status:s.status,geometry_status:'photo_front_layout_existing_archive_envelope_unmeasured',dimension_status:'calculated_archive_envelope_not_owner_measured',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'furniture',parts,part_roles:roles,part_shapes:parts.map(()=> 'box'),plan_rings:[ring],plan_source_ids:[group.id,...group.surface_ids],plan_shape_status:'derived_from_same_preview_parts_archive_envelope_unmeasured',front_profile:{panel_count:2,orientation:'vertical_side_by_side',visible_applied_handles:false,working_seam_mm:gap,working_panel_depth_mm:depth,working_margin_mm:[l,rr,bottom,top],source_status:s.status,actual_seam_mm:null,actual_panel_thickness_mm:null,back_and_interior_status:'unmodelled_not_observed'}};
+ r.photo_objects=[...r.photo_objects.filter(q=>q.id!==id),item];
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreOwnerLivingCeiling(db);
@@ -7280,6 +7315,7 @@ function openDatabase(D,db){
  reconstructSmallCupboardPhoto(db);
  reconstructKitchenCabinetry(db);
  reconstructKitchenWorktop(db);
+ reconstructShowerVanityCabinet(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);
