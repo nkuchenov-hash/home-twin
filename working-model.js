@@ -4098,7 +4098,7 @@ function fitDoorCasingsAndLeafSections(r){
 // Report the installed living leaf / jamb conflict from the actual final plan
 // section. A nominal clearance or a successful draw does not prove a clear
 // swing. The hinge axis is not measured; never shift it to hide a collision.
-function auditDoorSwing(r,id){
+function auditDoorSwing(r,id,jambSourceIds=null){
  const f=r.plan_features.find(q=>q.entity_id===id&&q.kind==='door_opening_symbol');
  if(!f?.swing||f.closed_leaf?.length!==4||f.jambs?.length!==2)return;
  const [h,c,o]=f.swing.points,u=c.map((v,k)=>v-h[k]),v=o.map((x,k)=>x-h[k]);
@@ -4124,12 +4124,22 @@ function auditDoorSwing(r,id){
  };
  const n=Math.max(1,Math.ceil(Math.abs(angle)*180/Math.PI)),steps=Array.from({length:n+1},(_,i)=>sample(i/n));
  const max=Math.max(...steps.flatMap(q=>q.jamb_overlap_mm2)),blocked=max>.01;
- return {source:'final_installed_leaf_and_jamb_sections',entity_id:f.entity_id,hinge_world_xy_mm:h.slice(),jamb_source_ids:f.frame_section_source_ids.slice(),closed:steps[0],opened:steps.at(-1),samples:steps,max_sampled_overlap_mm2:max,collision_detected:blocked,status:blocked?'unresolved_working_hinge_jamb_collision':'sampled_leaf_jamb_clear_not_field_verified',field_verified:false,scope:'leaf_body_vs_jambs_only; sampled_angles_not_full_hardware_or_swept_volume_certificate'};
+ return {source:'final_installed_leaf_and_jamb_sections',entity_id:f.entity_id,hinge_world_xy_mm:h.slice(),jamb_source_ids:(jambSourceIds||f.frame_section_source_ids).slice(),closed:steps[0],opened:steps.at(-1),samples:steps,max_sampled_overlap_mm2:max,collision_detected:blocked,status:blocked?'unresolved_working_hinge_jamb_collision':'sampled_leaf_jamb_clear_not_field_verified',field_verified:false,scope:'leaf_body_vs_jambs_only; sampled_angles_not_full_hardware_or_swept_volume_certificate'};
 }
 
 
 function auditLivingDoorSwing(r){
  r.living_door_swing_audit=auditDoorSwing(r,'living-entry');
+ // The steel entrance block is an owner-measured photo-object, not an
+ // interior timber mesh. Its rear-side sections are fitted working returns.
+ const entry=r.rooms.find(q=>q.id===3)?.measurement?.upper_entrance_recess?.entry_door;
+ const obj=entry&&r.photo_objects.find(q=>q.id===entry.object_id);
+ if(obj){
+  const indices=obj.parts.map((q,i)=>q[7]?.door_section_role==='rear-side'?i:null).filter(i=>i!==null);
+  assert(indices.length===2,'Entrance door rear-side section sources');
+  const q=auditDoorSwing(r,'entrance-main-door',indices.map(i=>obj.id+':part:'+i));
+  if(q)r.entrance_door_swing_audit={...q,source_object_id:obj.id,source_part_indices:indices,actual_hinge_xy_mm:null,actual_angle_deg:entry.owner_survey.swing.actual_open_angle_deg};
+ }
  r.interior_door_swing_audit=['living-entry','bathroom-door-63','office-detail-door','bedroom-entry','shower-entry','kitchen-entry'].map(id=>auditDoorSwing(r,id));
 }
 

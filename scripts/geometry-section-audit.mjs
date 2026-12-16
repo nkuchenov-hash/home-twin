@@ -719,6 +719,34 @@ function verifyBedroomApertureObservation(d){
 }
 report.bedroom_aperture_observation=verifyBedroomApertureObservation(db);
 assert.deepEqual(verifyBedroomApertureObservation(reopened),report.bedroom_aperture_observation);
+function verifyEntranceSwingDiagnostic(db){
+ const r=db.records,id='entrance-main-door',f=r.plan_features.find(q=>q.entity_id===id&&q.kind==='door_opening_symbol'),d=r.rooms.find(q=>q.id===3).measurement.upper_entrance_recess.entry_door;
+ const q=r.entrance_door_swing_audit,obj=r.photo_objects.find(x=>x.id===d.object_id);
+ assert.equal(q.source_object_id,obj.id);assert.equal(q.actual_hinge_xy_mm,null);assert.equal(q.actual_angle_deg,null);assert.equal(q.field_verified,false);
+ const parts=q.source_part_indices.map(i=>obj.parts[i]),section=b=>[[b[0],b[1]],[b[0]+b[3],b[1]],[b[0]+b[3],b[1]+b[4]],[b[0],b[1]+b[4]]];
+ assert.ok(parts.every(b=>b[7].door_section_role==='rear-side'));
+ assert.deepEqual(parts.map(section),f.jambs);
+ assert.deepEqual(q.hinge_world_xy_mm,f.swing.points[0]);
+ assert.equal(f.swing.radius_mm,d.owner_survey.leaf.width_mm);
+ const [h]=f.swing.points,w=d.owner_survey.leaf.width_mm,t=d.owner_survey.leaf.thickness_mm;
+ const peak=q.samples.reduce((a,b)=>Math.max(...a.jamb_overlap_mm2)>Math.max(...b.jamb_overlap_mm2)?a:b);
+ const rad=peak.angle_deg*Math.PI/180;
+ const poly=f.closed_leaf.map(p=>{const x=p[0]-h[0],y=p[1]-h[1];return [h[0]+x*Math.cos(rad)+y*Math.sin(rad),h[1]-x*Math.sin(rad)+y*Math.cos(rad)];});
+ // Independent midpoint integration through both rear jambs.
+ const areas=f.jambs.map(j=>{
+  const [x0,y0]=j[0],[x1,y1]=j[2],N=8000;let area=0;
+  for(let i=0;i<N;i++){const y=y0+(y1-y0)*(i+.5)/N,x=[];
+   for(let k=0;k<poly.length;k++){const a=poly[k],b=poly[(k+1)%poly.length];if((a[1]>y)!==(b[1]>y))x.push(a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]));}
+   if(x.length===2)area+=Math.max(0,Math.min(x1,Math.max(...x))-Math.max(x0,Math.min(...x)))*(y1-y0)/N;
+  }return area;
+ });
+ assert.ok(areas.every((area,i)=>Math.abs(area-peak.jamb_overlap_mm2[i])<.1),'Independent entrance swing area differs');
+ assert.equal(q.collision_detected,q.max_sampled_overlap_mm2>.01);
+ return {max_sampled_overlap_mm2:q.max_sampled_overlap_mm2,peak_angle_deg:peak.angle_deg,independent_peak_area_mm2:Math.max(...areas),free_corner_excursion_mm:Math.hypot(w,t)-w,source_object_id:obj.id,source_part_indices:q.source_part_indices,field_verified:false};
+}
+report.entrance_swing_diagnostic=verifyEntranceSwingDiagnostic(db);
+assert.deepEqual(verifyEntranceSwingDiagnostic(reopened),report.entrance_swing_diagnostic);
+console.error('ENTRANCE_SWING_DIAGNOSTIC '+JSON.stringify(report.entrance_swing_diagnostic));
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
