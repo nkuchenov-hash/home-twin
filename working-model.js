@@ -2279,6 +2279,42 @@ function reconcileLivingRightWallSection(db){
 // overwritten by a derived length or silently resolved by moving another room.
 // Dimension endpoints follow the final physical geometry, not the archived
 // section offsets. Keep the original values separately for diagnostics.
+
+// Close the existing cupboard jamb skins to the confirmed common facade plane.
+// The archived inner skins stopped 6 mm behind their own front return after
+// alignment. Keep their existing height intervals, including any unknown gap.
+function syncCupboardFrontReturns(db){
+ const r=db.records,a=r.living_wardrobe_geometry_audit?.entry_cupboard;
+ if(!a)return;
+ const front=a.working_closed_frame_plane_y_mm,find=id=>r.architecture.find(q=>q.id===id);
+ const groups=[
+  {wall:'wall-section-3',cap:'entry-cupboard-left-front-return',side:['face-3439820','face-3438566'],inner:1},
+  {wall:'wall-section-13',cap:'face-3437240',side:['face-3439793','face-3438572','face-3438596'],inner:0}
+ ];
+ const audit=[];
+ for(const g of groups){
+  const cap=find(g.cap),section=r.walls.find(q=>q.id===g.wall),faces=g.side.map(find);
+  if(!cap||!section||faces.some(q=>!q?.triangles.length))continue;
+  const cp=cap.triangles.flat(),xp=ext(cp,0),x=faces[0].triangles[0][0][0],oldX=xp[g.inner],sx=ext(section.rings.flat(),0)[g.inner];
+  // Only reconcile coordinate transcription at an already existing edge.
+  if(!cp.every(p=>Math.abs(p[1]-front)<1e-8)||Math.abs(oldX-x)>.01||Math.abs(sx-x)>.01)continue;
+  const [z,Z]=ext(cp,2);
+  if(!faces.every(f=>f.triangles.flat().every(p=>Math.abs(p[0]-x)<1e-8&&p[2]>=z-1e-8&&p[2]<=Z+1e-8)))continue;
+  const intervals=[];
+  for(const f of faces){
+   const pts=f.triangles.flat(),[y,Y]=ext(pts,1),[lo,hi]=ext(pts,2);
+   if(y<front-1e-8||Y<=front||!pts.every(p=>Math.abs(p[1]-y)<1e-8||Math.abs(p[1]-Y)<1e-8))continue;
+   f.triangles=f.triangles.map(t=>t.map(p=>Math.abs(p[1]-y)<1e-8?[p[0],front,p[2]]:p));
+   intervals.push({face_id:f.id,previous_front_y_mm:y,z_range_mm:[lo,hi],restored_area_mm2:(y-front)*(hi-lo)});
+  }
+  cap.triangles=cap.triangles.map(t=>t.map(p=>p[0]===oldX?[x,p[1],p[2]]:p));
+  section.rings=section.rings.map(ring=>ring.map(p=>p[0]===sx?[x,p[1]]:p));
+  if(g.inner===1&&a.side_wall_completion)a.side_wall_completion.inner_x_mm=x;
+  audit.push({wall_id:g.wall,cap_id:g.cap,front_y_mm:front,inner_x_mm:x,previous_section_x_mm:sx,intervals,field_verified:false});
+ }
+ r.cupboard_front_return_audit=audit;
+}
+
 function syncFinalLivingDimensions(db){
  const r=db.records,l=r.rooms.find(q=>q.id===5),w=r.rooms.find(q=>q.id===9),f=r.floors.find(q=>q.id===l.geometry.floor_id);
  const [x0,,x1,north]=bounds(f.rings.flat()),z=w.working.anchor[2];
@@ -4251,6 +4287,7 @@ function openDatabase(D,db){
  reconcileWardrobeFarJunction(db);
  reconcileWardrobeRightContact(db);
  reconcileWardrobeNearPierContact(db);
+ syncCupboardFrontReturns(db);
  syncDoorConstructionSections(db.records);
  fitDoorCasingsAndLeafSections(db.records);
  auditLivingDoorSwing(db.records);

@@ -6,6 +6,34 @@ const db=JSON.parse(read('apartment-db.json')),view={};win.HomeTwinWorking.openD
 const p=view.working.architectural_plan,r=db.records;
 
 {
+ // The two physical side skins must meet the existing front cap at the plan cut.
+ const check=(records,working)=>{
+  const a=records.living_wardrobe_geometry_audit.entry_cupboard,front=a.working_closed_frame_plane_y_mm;
+  const close=(x,y)=>{if(Math.abs(x-y)>1e-7)throw Error('Cupboard front return gap: '+x+' / '+y);};
+  for(const [wall,cap,ids,side] of [['wall-section-3','entry-cupboard-left-front-return',['face-3439820','face-3438566'],1],['wall-section-13','face-3437240',['face-3439793','face-3438572','face-3438596'],0]]){
+   const c=records.architecture.find(q=>q.id===cap),s=working.architectural_plan.wall_sections.find(q=>q.id===wall);
+   const edge=arr=>Math[side?'max':'min'](...arr.map(p=>p[0]));
+   const x=edge(c.triangles.flat());
+   close(edge(s.rings.flat()),x);
+   for(const id of ids){
+    const pts=working.surfaces.filter(q=>q.entity_id===id).flatMap(q=>q.pts);
+    if(!pts.length)throw Error('Missing cupboard side '+id);
+    close(Math.min(...pts.map(p=>p[1])),front);close(Math.min(...pts.map(p=>p[0])),x);
+   }
+  }
+  close(a.working_rear_finished_plane_y_mm-a.working_inner_door_plane_y_mm,595);
+  close(records.living_measured_depth_audit.calculated_mm,records.living_measured_depth_audit.observed_mm);
+ };
+ check(r,view.working);
+ const fixture=JSON.parse(read('apartment-db.json')),changed={};
+ fixture.survey.living_main_zone_depth.value_mm+=20;
+ win.HomeTwinWorking.openDatabase(changed,fixture);
+ check(fixture.records,changed.working);
+}
+
+console.log('Cupboard front return skins meet their physical caps and plan sections');
+
+{
  // Independent integration of the final projected ceiling and recessed aperture.
  const projected=ts=>ts.reduce((n,[a,b,c])=>n+Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2e6,0);
  const close=(a,b)=>{if(!Number.isFinite(a)||!Number.isFinite(b)||Math.abs(a-b)>1e-8)throw Error('Final ceiling projection differs: '+a+' / '+b);};
