@@ -67,6 +67,19 @@ const r = db.records;
    assert.ok(wall.rings.some(ring=>ring.some(p=>p[0]===x&&p[1]>y)),'SH-Q03 exact shared corridor face replaces rounded polygon');
 
   }
+  const gap=ea.entrance_gap;
+  if(gap){
+   const entrance=r.rooms.find(q=>q.id===3).measurement.upper_entrance_recess.entry_door.owner_survey;
+   const front=r.photo_objects.find(q=>q.id===13125).parts[1];
+   const mesh=r.architecture.find(q=>q.id===gap.source_refs[1]).triangles.flat();
+   const actual=Math.min(...mesh.map(p=>p[1]))-(front[1]+front[4]);
+   assert.equal(gap.observed_mm,entrance.entry_trim_to_shower_trim_mm);
+   assert.ok(Math.abs(gap.actual_mm-actual)<1e-7);
+   assert.ok(Math.abs(gap.conditional_outer_casing_y_mm[0]-(front[1]+front[4]+gap.observed_mm))<1e-7);
+   assert.equal(gap.working_casing_span_status,'not_owner_measured');
+   const symbol=r.plan_features.find(q=>q.entity_id==='entrance-main-door'&&q.kind==='door_opening_symbol');
+   assert.ok(Math.abs(Math.max(...symbol.casings.flatMap(q=>q.points.map(p=>p[1])))-(front[1]+front[4]))<1e-7);
+  }
   assert.equal(ea.field_verified,false);
  }
  assert.equal(a.field_verified,false);

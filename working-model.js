@@ -5527,6 +5527,17 @@ function syncShowerMeasuredFinish(db){
    corridor_offset:row('shower-corridor-corner-to-casing',corners[0]-casing[0],entry.corridor_corner_to_outer_casing_mm,[entry.corridor_corner_reference,parts[0].id],[[planes[0],corners[0]],[planes[0],casing[0]]]),
    field_verified:false
   };
+  // SH-Q04: actual entrance-to-shower casing gap, using the existing owner measurement.
+  const entrance=r.rooms.find(q=>q.id===3)?.measurement?.upper_entrance_recess?.entry_door?.owner_survey;
+  if(entrance?.entry_trim_to_shower_trim_mm!=null){
+   const object=r.photo_objects.find(q=>q.id===13125),front=object?.parts?.[1];
+   assert(front?.length>=6&&object.door_profile_part_groups.fixed_indices.includes(1),'SH-Q04 entrance casing source');
+   const left=r.architecture.filter(q=>q.id.startsWith('shower-entry-shared-frame-trim-')&&q.id.endsWith('-left-edges')).map(q=>({id:q.id,pts:q.triangles.flat()})).sort((a,b)=>Math.max(...a.pts.map(p=>p[0]))-Math.max(...b.pts.map(p=>p[0])));
+   assert(left.length===2&&Math.max(...left[0].pts.map(p=>p[0]))<=planes[0]+.001,'SH-Q04 corridor casing source');
+   const from=front[1]+front[4],to=Math.min(...left[0].pts.map(p=>p[1])),span=casing[0]-to,target=entrance.entry_trim_to_shower_trim_mm;
+   const conditionalLow=from+target,conditionalHigh=conditionalLow+span;
+   room.geometry.shower_entry_observation_audit.entrance_gap={id:'shower-entrance-casing-gap',source_refs:['photo-object-13125:part:1',left[0].id],actual_mm:to-from,observed_mm:target,residual_mm:to-from-target,working_outer_casing_span_mm:span,working_casing_span_status:'not_owner_measured',conditional_outer_casing_y_mm:[conditionalLow,conditionalHigh],conditional_corridor_corner_y_mm:conditionalHigh+entry.corridor_corner_to_outer_casing_mm,conditional_room_corner_y_mm:conditionalHigh+entry.room_corner_to_outer_casing_mm,conditional_status:'relative_to_working_entrance_casing_and_unmeasured_shower_outer_span_assumes_aligned_casings',field_verified:Math.abs(to-from-target)<=db.meta.consistency_policy.linear_tolerance_mm};
+  }
   const cw=m.casing_observations;
   if(cw){
    const spans=parts.map(q=>[Math.min(...q.pts.map(p=>p[1])),Math.max(...q.pts.map(p=>p[1]))]);

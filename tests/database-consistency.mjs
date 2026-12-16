@@ -252,6 +252,14 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
    report('shower-entry-depth',wet-hall,m.depth_mm,p.linear_tolerance_mm,'mm');
    report('shower-room-corner-to-casing',plane(m.room_corner_reference,1)-Math.max(...parts[1].map(p=>p[1])),m.room_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
    report('shower-corridor-corner-to-casing',plane(m.corridor_corner_reference,1)-Math.max(...parts[0].map(p=>p[1])),m.corridor_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
+   const entrance=r.rooms.find(q=>q.id===3).measurement.upper_entrance_recess.entry_door.owner_survey;
+   if(entrance?.entry_trim_to_shower_trim_mm!=null){
+    const fixed=r.photo_objects.find(q=>q.id===13125).parts[1];
+    const left=r.architecture.filter(q=>q.id.startsWith('shower-entry-shared-frame-trim-')&&q.id.endsWith('-left-edges')).map(q=>q.triangles.flat()).sort((a,b)=>Math.max(...a.map(p=>p[0]))-Math.max(...b.map(p=>p[0])));
+    assert.equal(left.length,2);
+    assert.ok(Math.max(...left[0].map(p=>p[0]))<=hall+.001);
+    report('shower-entrance-casing-gap',Math.min(...left[0].map(p=>p[1]))-(fixed[1]+fixed[4]),entrance.entry_trim_to_shower_trim_mm,p.linear_tolerance_mm,'mm');
+   }
    const cw=r.rooms.find(q=>q.id===6).measurement.casing_observations;
    if(cw){
     const symbol=r.plan_features.find(q=>q.entity_id==='shower-entry'&&q.kind==='door_opening_symbol');
