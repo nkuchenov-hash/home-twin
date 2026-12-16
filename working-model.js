@@ -3901,8 +3901,20 @@ function syncLivingCeilingCornice(db){
  const depth=trim.length?z-Math.min(...trim.flatMap(f=>f.pts.map(p=>p[2]))):18;
  assert(Number.isFinite(depth)&&depth>0,'living ceiling cornice depth');
  const color=trim[0]?.color||[31,58,47,255],faces=plane.map(f=>({...f,role:'ceiling_plane'}));
- const add=(a,b,c,d)=>{const p=[[a,b],[c,b],[c,d],[a,d]],lo=z-depth;for(let i=0;i<4;i++){const q=p[i],r=p[(i+1)%4];faces.push({pts:[[...q,lo],[...r,lo],[...r,z],[...q,z]],color,role:'ceiling_cornice'})}faces.push({pts:p.map(q=>[...q,lo]),color,role:'ceiling_cornice'},{pts:p.map(q=>[...q,z]),color,role:'ceiling_cornice'})};
- add(x0,y0,x1,y0+w);add(x0,y1-w,x1,y1);add(x0,y0+w,x0+w,y1-w);add(x1-w,y0+w,x1,y1-w);
+ // The four original strips meet along four internal contact faces. Emit
+ // the actual perimeter and underside only, with no duplicated join caps.
+ const lo=z-depth,outer=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]],inner=[[x0+w,y0+w],[x1-w,y0+w],[x1-w,y1-w],[x0+w,y1-w]];
+ const face=pts=>faces.push({pts,color,role:'ceiling_cornice'});
+ for(let i=0;i<4;i++){
+  const j=(i+1)%4,a=outer[i],b=outer[j],c=inner[j],d=inner[i];
+  face([[...a,lo],[...b,lo],[...b,z],[...a,z]]);
+  face([[...d,z],[...c,z],[...c,lo],[...d,lo]]);
+  face([[...d,lo],[...c,lo],[...b,lo],[...a,lo]]);
+ }
+ // Upper surface contacts the existing ceiling and is not an exposed face.
+ // In the event of a different ceiling level, preserve an exposed top.
+ const ceiling=db.records.architecture.find(q=>q.id==='ceiling-room-5');
+ if(!ceiling?.triangles.length||!ceiling.triangles.every(t=>t.every(p=>Math.abs(p[2]-z)<1e-8)))for(let i=0;i<4;i++){const j=(i+1)%4;face([outer[i],outer[j],inner[j],inner[i]].map(p=>[...p,z]));}
  l.ceiling=faces;l.border_width_mm=w;l.border_width_status=s.border_width_status;
  // Existing finish is a canonical architectural body, never a lighting option.
  const id='living-ceiling-cornice';const triangles=faces.filter(f=>f.role==='ceiling_cornice').flatMap(f=>f.pts.slice(1,-1).map((_,i)=>[f.pts[0],f.pts[i+1],f.pts[i+2]]));
