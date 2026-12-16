@@ -5769,6 +5769,22 @@ function auditBedroomEndWindowDatum(db){
  const W=g.actual_clear_span_x_mm,targetWest=edge-o.distance_mm,targetEast=targetWest+W,offset=g.corner_observation.right_outer_casing_to_corner_mm;
  const trim=r.architecture.find(q=>q.id===g.corner_observation.reference_ids[0]),trimEdge=Math.max(...trim.triangles.flat().map(p=>p[0]));
  r.bedroom_window_datum_audit={id:o.id,source_refs:o.reference_ids.slice(),actual_mm:edge-x,observed_mm:o.distance_mm,residual_mm:edge-x-o.distance_mm,working_west_x_mm:x,working_reveal_x_mm:edge,conditional_west_if_window_fixed_mm:targetWest,conditional_east_if_window_fixed_mm:targetEast,conditional_trim_edge_if_window_fixed_mm:targetEast-offset,working_trim_edge_x_mm:trimEdge,conditional_reveal_if_west_fixed_mm:x+o.distance_mm,conditional_east_if_west_fixed_mm:x+W,conditional_trim_if_west_fixed_mm:x+W-offset,datum_status:'relative_owner_observation_absolute_world_anchors_unverified',field_verified:false};
+ // BR-Q01d: room-side end-window chain, not frame/sill width.
+ const eastWall=r.architecture.find(q=>q.id===g.corner_observation.reference_ids[1]);
+ const eastPts=eastWall.triangles.flat(),east=eastPts[0][0];
+ const far=Math.max(...reveal.triangles.flat().filter(p=>Math.abs(p[1]-y)<.001).map(p=>p[0]));
+ assert(eastPts.every(p=>Math.abs(p[0]-east)<.001)&&edge<far&&far<east,'BR-Q01d room-side reveal chain');
+ const chain=[edge-x,far-edge,east-far],span=east-x;
+ assert(Math.abs(chain.reduce((sum,n)=>sum+n,0)-span)<.001,'BR-Q01d chain closure');
+ r.bedroom_window_datum_audit.end_wall_chain={
+  request_id:'BR-Q01d',source_ids:[wall.id,reveal.id,eastWall.id],axis:'world_x',
+  working_endpoints_x_mm:[x,edge,far,east],working_segments_mm:chain,working_span_mm:span,
+  observed_segments_mm:[o.distance_mm,g.end_window_chain_observation?.opening_width_mm??null,g.end_window_chain_observation?.brick_corner_mm??null],
+  entrance_smooth_span_mm:W,entrance_span_is_not_end_wall_observation:true,
+  closure_residual_mm:chain.reduce((sum,n)=>sum+n,0)-span,
+  source_status:'physical_room_side_reveals_working_geometry_owner_chain_incomplete',field_verified:false
+ };
+
 }
 
 function syncBedroomMeasuredCeiling(db){

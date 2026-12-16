@@ -408,6 +408,17 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
    const edge=Math.min(...reveal.triangles.flat().filter(q=>Math.abs(q[1]-y)<.001).map(q=>q[0]));
    assert.ok(Number.isFinite(edge)&&edge>plane,'BR-Q01c nearest physical reveal');
    report('bedroom-end-window-smooth-corner',edge-plane,o.distance_mm,p.linear_tolerance_mm,'mm');
+   const far=Math.max(...reveal.triangles.flat().filter(q=>Math.abs(q[1]-y)<.001).map(q=>q[0]));
+   const eastWall=r.architecture.find(q=>q.id===g.corner_observation.reference_ids[1]),eastPts=eastWall.triangles.flat(),east=eastPts[0][0];
+   assert.ok(eastPts.every(q=>Math.abs(q[0]-east)<.001)&&edge<far&&far<east,'BR-Q01d ordered physical chain');
+   const chain=r.bedroom_window_datum_audit.end_wall_chain;
+   assert.deepEqual(chain.working_endpoints_x_mm,[plane,edge,far,east]);
+   assert.deepEqual(chain.working_segments_mm,[edge-plane,far-edge,east-far]);
+   assert.ok(Math.abs(chain.working_span_mm-(east-plane))<.001&&Math.abs(chain.closure_residual_mm)<.001,'BR-Q01d chain closure');
+   assert.deepEqual(chain.observed_segments_mm,[o.distance_mm,g.end_window_chain_observation?.opening_width_mm??null,g.end_window_chain_observation?.brick_corner_mm??null]);
+   assert.equal(chain.entrance_span_is_not_end_wall_observation,true);
+   if(g.end_window_chain_observation?.opening_width_mm!=null)report('bedroom-end-window-reveal-width',far-edge,g.end_window_chain_observation.opening_width_mm,p.linear_tolerance_mm,'mm');
+   if(g.end_window_chain_observation?.brick_corner_mm!=null)report('bedroom-end-window-brick-corner',east-far,g.end_window_chain_observation.brick_corner_mm,p.linear_tolerance_mm,'mm');
   }
   report('bedroom-shelf-depth',b[1]-a[1],seg[1],p.linear_tolerance_mm,'mm');
   report('bedroom-entry-wall-to-shelf',Y-b[1],seg[0],p.linear_tolerance_mm,'mm');
