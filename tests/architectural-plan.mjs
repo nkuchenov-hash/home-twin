@@ -21,6 +21,17 @@ const win={};new Function('window',read('working-model.js'))(win);
 const db=JSON.parse(read('apartment-db.json')),view={};win.HomeTwinWorking.openDatabase(view,db);
 const p=view.working.architectural_plan,r=db.records;
 if(shard==='structure'){
+{
+ const s=db.survey.large_cupboard_foam_block_topology,a=r.large_cupboard_foam_block_topology_audit;
+ if(s){
+  assert.equal(s.plan_shape,'L');assert.equal(s.material,'foam_concrete_block');
+  assert.ok(a.perpendicular_candidates&&a.corner_connected,'HT-Z5 L-wall candidate plan continuity');
+  assert.equal(a.vertical_continuity_behind_separator,s.vertical_continuity_behind_separator);
+  assert.equal(a.material_boundary_verified,false);assert.equal(a.full_height_verified,false);assert.equal(a.field_verified,false);
+  console.log('HT-Z5-C05-PHOTO-01: owner L topology and archive candidate plan continuity PASS; vertical continuity and exact material boundary unresolved');
+ }
+}
+
 
 {
  // Zone 1: the facade, balcony return and far right wall are a single

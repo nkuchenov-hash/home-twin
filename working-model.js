@@ -1523,6 +1523,18 @@ function wardrobeContactRemainder(x,y,Y,z,Z,c,reverse=false){
   if(reverse)[a,b]=[b,a];return [[x,a,h],[x,b,h],[x,b,H],[x,a,H]];
  });
 }
+// Owner-confirmed L topology; archive candidates do not prove material height or thickness.
+function auditLargeCupboardFoamBlockTopology(db){
+ const s=db.survey.large_cupboard_foam_block_topology,r=db.records;if(!s)return;
+ const [back,ret]=s.candidate_wall_ids.map(id=>r.walls.find(q=>q.id===id));
+ const door=r.rooms.find(q=>q.id===5).geometry.openings.find(q=>q.id===s.door_opening_candidate_id);
+ assert(back&&ret&&door,'HT-Z5 L-wall candidates missing');
+ const [x,y,X,Y]=bounds(back.rings[0]),[u,v,U,V]=bounds(ret.rings[0]);
+ const overlap=[Math.min(X,U)-Math.max(x,u),Math.min(Y,V)-Math.max(y,v)];
+ const main=r.uncertain_walls.find(q=>q.id==='wall-living-right-near'),[a,b,A,B]=bounds(main.rings[0]);
+ const horizontal=X-x>Y-y,vertical=V-v>U-u,mainVertical=B-b>A-a;
+ r.large_cupboard_foam_block_topology_audit={observation_id:s.id,source_refs:[back.id,ret.id,main.id,door.id],plan_shape:s.plan_shape,perpendicular_candidates:horizontal&&vertical&&mainVertical,corner_overlap_xy_mm:overlap,corner_connected:overlap.every(n=>n>=-0.001),door_return_edge_x_mm:u,door_archive_opening_edge_x_mm:door.working_detail.working_opening_bounds_mm[3],door_edge_residual_mm:u-door.working_detail.working_opening_bounds_mm[3],candidate_mapping_status:s.candidate_mapping_status,vertical_continuity_behind_separator:s.vertical_continuity_behind_separator,material_boundary_verified:false,full_height_verified:false,field_verified:false};
+}
 function reconcileWardrobeRightContact(db){
  const r=db.records,wall=id=>r.uncertain_walls.find(q=>q.id===id),face=id=>r.architecture.find(q=>q.id===id);
  const ply=wall('wardrobe-cupboard-adjacent-plywood'),near=wall('wall-living-right-near'),far=wall('unverified-section-3');
@@ -6609,6 +6621,7 @@ function openDatabase(D,db){
  completeKitchenCheckerboard(db);
  completeKitchenBaseboard(db);
  // Elevation schedules consume the final room geometry, not intermediate areas.
+ auditLargeCupboardFoamBlockTopology(db);
  syncFinalElevationSchedules(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
