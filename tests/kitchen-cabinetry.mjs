@@ -24,7 +24,12 @@ check(eq(a.v.working.surfaces,b.v.working.surfaces),'architectural surfaces unch
 check(eq(a.v.working.architectural_plan,b.v.working.architectural_plan),'architectural wall plan unchanged');
 for(const arm of ['sink','cooking'])check(a.d.records.elevations.some(e=>e.geometry?.faces?.includes(Number(q.wall_face_ids[arm].slice(5)))&&e.geometry.object_details?.some(x=>ids.includes(x.id))),'elevations '+arm);
 const chain=q.working_cooking_front_photo,ordered=chain.left_to_right_archive_ids.map(id=>o.modules.find(v=>v.archive_id===id)),sum=ordered.reduce((v,u)=>v+u.width_mm,0);
-for(let i=0;i<ordered.length;i++){check(Math.abs(ordered[i].width_mm/sum-(chain.normalized_breakpoints[i+1]-chain.normalized_breakpoints[i]))<1e-8,'photo width ratio '+ordered[i].id);if(i)check(Math.abs(ordered[i-1].visible_span_mm[0]-ordered[i].visible_span_mm[1])<1e-8,'cooking chain contact');}
+const effectiveBreaks=chain.normalized_breakpoints.slice();
+if(q.owner_request.actual_cooking_narrow_front_width_mm!=null){
+ const first=(q.owner_request.actual_cooking_narrow_front_width_mm+q.working_profile.reveal_mm)/sum,originalFirst=effectiveBreaks[1];
+ for(let i=1;i<effectiveBreaks.length;i++)effectiveBreaks[i]=first+(1-first)*(chain.normalized_breakpoints[i]-originalFirst)/(1-originalFirst);
+}
+for(let i=0;i<ordered.length;i++){check(Math.abs(ordered[i].width_mm/sum-(effectiveBreaks[i+1]-effectiveBreaks[i]))<1e-8,'photo width ratio '+ordered[i].id);if(i)check(Math.abs(ordered[i-1].visible_span_mm[0]-ordered[i].visible_span_mm[1])<1e-8,'cooking chain contact');}
 check(eq(by(17090).facade_panels.map(v=>v.kind),['knob','knob']),'both oven-adjacent knobs from photo');
 check(by(17091).part_roles.includes('oven_glass')&&by(17091).part_roles.includes('pull_0'),'oven and lower drawer');
 const corner=ordered.at(-1),sink=o.modules.find(u=>u.archive_id===89);
@@ -32,8 +37,14 @@ check(Math.abs(corner.body_bounds_xy_mm[0]-sink.body_bounds_xy_mm[2])<1e-8&&Math
 check(Math.abs(corner.hidden_corner_span_mm[0]-sink.body_bounds_xy_mm[1])<1e-8,'hidden corner to shared wall');
 const observed=q.owner_request,w=o.worktop_datums;
 check(observed.actual_worktop_height_mm===905&&observed.actual_depths_mm.every(v=>v===600)&&observed.actual_plinth_height_mm===150,'owner measurements recorded');
-check(observed.actual_worktop_thickness_mm===null&&observed.actual_arm_lengths_mm.every(v=>v===null)&&observed.actual_cooking_narrow_front_width_mm===null,'ambiguous observations not converted to measurements');
-check(Math.abs(w.top_world_z_mm-o.floor_z_mm-905)<1e-8&&w.working_thickness_mm===40&&Math.abs(o.top_z_mm-o.floor_z_mm-865)<1e-8,'worktop datum and provisional underside');
+check(observed.actual_worktop_thickness_mm===40&&observed.actual_cooking_narrow_front_width_mm===145&&observed.actual_arm_lengths_mm.every(v=>v===null),'confirmed thickness and facade; ambiguous arm endpoints not converted');
+check(eq(observed.actual_appliance_outer_dimensions_mm,{cooking_hob:[580,510],sink:[580,480]}),'appliance external sizes not cutouts');
+check(eq(observed.additional_owner_responses.map(v=>v.raw_mm),[{A:582,B:1005,E:40,G:145},{A1:2066,B1:1732}]),'raw owner dimensions retained');
+const narrow=by(17093),narrowFace=narrow.parts.find((p,i)=>narrow.part_roles[i]==='front_0');
+check(Math.abs(narrowFace[4]-145)<1e-8,'physical narrow facade width');
+const thick=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.actual_worktop_thickness_mm=45;});
+check(Math.abs(thick.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.top_z_mm-o.top_z_mm+5)<1e-8,'thickness mutation moves underside not worktop top');
+check(Math.abs(w.top_world_z_mm-o.floor_z_mm-905)<1e-8&&w.working_thickness_mm===40&&Math.abs(o.top_z_mm-o.floor_z_mm-865)<1e-8,'worktop datum and measured underside');
 for(const u of o.modules){check(Math.abs(u.plinth_height_mm-150)<1e-8,'measured plinth '+u.id);check(Math.abs(w.front_planes_mm[u.arm]-u.wall_plane_mm)===600,'measured worktop depth '+u.id);check(Math.abs(u.depth_mm-580)<1e-8,'provisional body inset '+u.id);}
 const c=open(d=>{const x=d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request;x.actual_plinth_height_mm=160;x.actual_worktop_height_mm=915;x.actual_depths_mm=[610,610];});
 const ca=c.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit;
