@@ -856,6 +856,13 @@ console.log('Wardrobe far junction exterior shell agrees with both plan sections
   near(north-far,expected);near(far-w.working.anchor[1],w.measurement.length_mm);
   near(north-max(v.working.surfaces.filter(q=>q.entity_id==='wardrobe-working-face-57').flatMap(q=>q.pts)),expected);
   near(rr.living_measured_depth_audit.residual_mm,0);
+  const dim=v.working.architectural_plan.room_dimensions.find(q=>q.id==='room-clear-section-5-1');
+  near(dim.length_mm,expected);near(dim.observed_mm,expected);near(dim.residual_mm,0);
+  assert.equal(dim.source_measurement_id,-9609);
+  assert.equal(dim.reference_planes_match,true);
+  assert.equal(dim.source_status,'measured','Confirmed owner measurement must not be shown as approximate');
+  assert.equal(dim.measurement_agreement,'confirmed');
+  assert.equal(v.working.architectural_plan.room_dimensions.find(q=>q.id==='room-clear-section-5-0').source_status,'calculated_working','Unmeasured perpendicular span must not inherit measured status');
   assert.ok(lf.rings.flat().some(q=>Math.abs(q[1]-far)<.00001),'Living floor missing relocated partition');
   near(a.working_rear_finished_plane_y_mm-a.working_inner_door_plane_y_mm,595);
   near(rr.rooms.find(q=>q.id===3).measurement.entrance_zone.working_actual_wall_width_mm,1345);

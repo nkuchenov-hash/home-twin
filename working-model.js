@@ -4598,7 +4598,21 @@ function architecturalPlan(r){
    if(!ab){at=(lo+hi)/2;ab=span(axis,at);}
    if(!ab)return [];
    const A=axis===0?[ab[0],at]:[at,ab[0]],B=axis===0?[ab[1],at]:[at,ab[1]];
-   return [{id:'room-clear-section-'+room.id+'-'+axis,room_id:room.id,a:A,b:B,length_mm:ab[1]-ab[0],source_status:'calculated_working',axis,overview_eligible:true,dimension_kind:'actual_floor_cross_section',display_offset_mm:0}];
+   const dimension={id:'room-clear-section-'+room.id+'-'+axis,room_id:room.id,a:A,b:B,length_mm:ab[1]-ab[0],source_status:'calculated_working',axis,overview_eligible:true,dimension_kind:'actual_floor_cross_section',display_offset_mm:0};
+   // Explicit semantic linkage: these two sections span the same finished
+   // reference planes. Never infer measured provenance from equal lengths.
+   const observationId=({'room-clear-section-5-1':-9609})[dimension.id];
+   if(observationId!=null){
+    const measured=r.measurements.find(d=>d.id===observationId&&d.room_id===room.id);
+    if(measured?.a&&measured?.b&&Number.isFinite(measured.observed_mm)){
+     const endpoints=[measured.a[axis],measured.b[axis]].sort((a,b)=>a-b);
+     const residual=dimension.length_mm-measured.observed_mm;
+     const samePlanes=Math.abs(ab[0]-endpoints[0])<.02&&Math.abs(ab[1]-endpoints[1])<.02;
+     const confirmed=samePlanes&&measured.source_status==='measured'&&Math.abs(residual)<.5;
+     Object.assign(dimension,{source_measurement_id:measured.id,observed_mm:measured.observed_mm,calculated_mm:dimension.length_mm,residual_mm:residual,reference_planes_match:samePlanes,source_status:confirmed?'measured':'calculated_working',measurement_agreement:confirmed?'confirmed':'unresolved_constraint_conflict'});
+    }
+   }
+   return [dimension];
   });
  });
  return {cut_height_mm:PLAN_CUT_WORLD_Z_MM,overhead_edges:overheadEdges,balcony_doors:balconyDoors,wall_sections:records.map(q=>({id:q.id,rings:q.rings,source_status:q.source_status})),openings,wall_boundary:result,room_dimensions:dims,source:'canonical_runtime_geometry'};
