@@ -6209,7 +6209,9 @@ function auditBedroomEndWindowDatum(db){
 
 function syncBedroomMeasuredCeiling(db){
  const r=db.records,g=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16')?.geometry_verification;
- const h=g?.actual_finished_ceiling_mm;if(h==null)return;
+ const measured=g?.actual_finished_ceiling_mm,rule=g?.ceiling_resolution,uniform=db.survey.uniform_finished_ceiling;
+ const h=rule&&uniform?.id===rule.source_ref?uniform.height_mm:measured;
+ if(h==null)return;
  const room=r.rooms.find(q=>q.id===1),floor=r.floors.find(q=>q.id===room.geometry.floor_id),mesh=r.architecture.find(q=>q.id==='face-'+floor.id);
  assert(Number.isFinite(h)&&h>0&&mesh?.triangles.length,'BR-03 measured ceiling and physical floor');
  const z=mesh.triangles[0][0][2],Z=z+h;
@@ -6217,16 +6219,49 @@ function syncBedroomMeasuredCeiling(db){
  const id='ceiling-room-1',triangles=mesh.triangles.map(t=>t.map(p=>[p[0],p[1],Z]));
  const A=triangles.reduce((n,t)=>n+area(t.map(p=>p.slice(0,2))),0)/1e6;
  assert(Math.abs(A-floor.area)<1e-6,'BR-03 ceiling/floor shared contour');
+ const status=rule?'owner_directed_uniform_working_height_prior_measurement_preserved':'owner_measured_height_working_floor_extent';
  r.architecture=r.architecture.filter(q=>q.id!==id);
- r.architecture.push({id,room_id:1,kind:'ceiling',source_status:'owner_measured_height_working_floor_extent',field_verified:false,source_refs:[mesh.id,'BR-Q01','BR-photo-07','BR-photo-11'],color:[241,240,236,255],triangles});
- room.ceiling_actual_mm=h;
- room.geometry.ceiling={height_mm:h,actual_height_mm:h,world_z_mm:Z,area_m2:A,source_status:'owner_measured_height_working_floor_extent',layout_verified:false,construction_type:null};
- // Keep actual archived upper wall faces and explicitly expose the unfinished contact.
- const wallIds=['face-3434520','face-3434537','face-3434445','face-3436021','face-3436091','face-3434609'];
- r.bedroom_ceiling_contact_audit={ceiling_id:id,source_floor_id:mesh.id,field_verified:false,wall_contacts:wallIds.map(id=>{
-  const q=r.architecture.find(q=>q.id===id);assert(q?.triangles.length,'BR-03 ceiling contact '+id);
-  const top=Math.max(...q.triangles.flat().map(p=>p[2]));return {wall_id:id,wall_top_world_z_mm:top,ceiling_world_z_mm:Z,residual_mm:Z-top};
- })};
+ r.architecture.push({id,room_id:1,kind:'ceiling',source_status:status,field_verified:false,source_refs:[mesh.id,'BR-Q01','BR-photo-07','BR-photo-11',...(rule?[rule.source_ref]:[])],color:[241,240,236,255],triangles});
+ room.ceiling_actual_mm=measured;
+ room.geometry.ceiling={height_mm:h,actual_height_mm:measured,world_z_mm:Z,area_m2:A,source_status:status,layout_verified:false,construction_type:null};
+ const wallIds=rule?.visible_perimeter_source_ids??['face-3434520','face-3434537','face-3434445','face-3436021','face-3436091','face-3434609'];
+ const [x,y,X,Y]=room.geometry.bounds,edges=[[0,x,y,Y],[0,X,y,Y],[1,y,x,X],[1,Y,x,X]];
+ const onEdge=(t,[axis,v,lo,hi])=>t.every(p=>Math.abs(p[axis]-v)<.001&&p[1-axis]>=lo-.001&&p[1-axis]<=hi+.001);
+ const contacts=[];
+ for(const id of wallIds){
+  const q=r.architecture.find(q=>q.id===id);assert(q?.triangles.length&&!q.render_suppressed_by,'BR-03 active ceiling contact '+id);
+  const selected=q.triangles.filter(t=>edges.some(e=>onEdge(t,e)));
+  assert(selected.length,'BR-03 bedroom-side wall triangles '+id);
+  const high=Math.max(...selected.flat().map(p=>p[2])),low=Math.min(...selected.map(t=>Math.max(...t.map(p=>p[2]))));
+  assert(high-low<5&&low>z+2400,'BR-03 source upper vertices '+id);
+  if(rule){
+   // Move existing room-facing top vertices; opening heads and triangles outside the room stay untouched.
+   q.triangles=q.triangles.map(t=>selected.includes(t)?t.map(p=>p[2]>=high-5&&p[2]<=high+.001?[p[0],p[1],Z]:p):t);
+   q.bedroom_finished_height={source_ref:rule.source_ref,previous_top_z_mm:high,working_top_z_mm:Z,hidden_construction_verified:false};
+  }
+  const active=q.triangles.filter(t=>edges.some(e=>onEdge(t,e))),top=Math.max(...active.flat().map(p=>p[2]));
+  contacts.push({wall_id:id,archive_top_world_z_mm:high,wall_top_world_z_mm:top,ceiling_world_z_mm:Z,residual_mm:Z-top});
+ }
+ const perimeter=edges.map(e=>{
+  const [axis,v,lo,hi]=e,spans=[];
+  for(const id of wallIds){
+   const q=r.architecture.find(q=>q.id===id);
+   for(const t of q.triangles.filter(t=>onEdge(t,e))){
+    const top=t.filter(p=>Math.abs(p[2]-Z)<.001);
+    if(top.length>=2){const a=Math.min(...top.map(p=>p[1-axis])),b=Math.max(...top.map(p=>p[1-axis]));if(b-a>.001)spans.push([a,b]);}
+   }
+  }
+  spans.sort((a,b)=>a[0]-b[0]);let end=lo,gap=0,overlap=0;
+  for(const [a,b] of spans){gap+=Math.max(0,a-end);overlap+=Math.max(0,Math.min(end,b)-a);end=Math.max(end,b);}
+  gap+=Math.max(0,hi-end);
+  if(rule)assert(gap<.001&&overlap<.001,'BR-03 finished perimeter coverage '+axis+' '+v);
+  return {axis,plane_mm:v,span_mm:[lo,hi],gap_mm:gap,overlap_mm:overlap};
+ });
+ if(rule)for(const e of r.elevations.filter(e=>e.geometry?.faces?.some(f=>wallIds.includes('face-'+f)))){
+  let row=e.measurements.find(q=>q[0]==='Высота потолка спальни');if(!row){row=['Высота потолка спальни',h,'рабочая высота по указанию владельца'];e.measurements.push(row);}
+  row[1]=h;row[2]='рабочая высота по указанию владельца';
+ }
+ r.bedroom_ceiling_contact_audit={ceiling_id:id,source_floor_id:mesh.id,field_verified:false,measured_height_mm:measured,working_height_mm:h,wall_contacts:contacts,perimeter,hidden_construction_verified:false};
 }
 
 function syncBedroomShelfChain(db){
