@@ -6,19 +6,21 @@ const db=JSON.parse(read('apartment-db.json')),view={};win.HomeTwinWorking.openD
 const p=view.working.architectural_plan,r=db.records;
 
 {
- // Zone 7: verify the room-facing return at multiple heights, not merely its 2D cut.
+ // Zone 7: verify the source geometry AND its exact single-owner 3D union.
  const check=(records,working)=>{
   const surfaces=working.surfaces,face=id=>surfaces.filter(s=>s.entity_id===id),pts=id=>face(id).flatMap(s=>s.pts);
-  const x=Math.min(...pts('face-3438717').map(p=>p[0]));
+  const ids=['face-3438770','face-3438678','face-3438686','face-3438717'],owner='living-left-wall-continuous-skin';
+  const src=id=>records.architecture.find(q=>q.id===id),long=src(ids[3]).triangles.flat();
+  const x=Math.min(...long.map(p=>p[0]));
   const ret=pts('face-3437215').filter(p=>Math.abs(p[0]-x)<1e-6);
-  const start=Math.min(...ret.map(p=>p[1])),end=Math.min(...pts('face-3438717').map(p=>p[1]));
-  const z=Math.min(...pts('face-3438717').map(p=>p[2])),top=Math.max(...ret.map(p=>p[2]));
-  const floor=records.floors.find(q=>q.id===records.rooms.find(q=>q.id===5).geometry.floor_id);
+  const start=Math.min(...ret.map(p=>p[1])),end=Math.min(...long.map(p=>p[1]));
+  const z=Math.min(...long.map(p=>p[2])),top=Math.max(...ret.map(p=>p[2]));
+  const room=records.rooms.find(q=>q.id===5),floor=records.floors.find(q=>q.id===room.geometry.floor_id);
   const contains=(p,t)=>{const [a,b,c]=t.map(q=>[q[1],q[2]]);
    const cross=(u,v,w)=>(v[0]-u[0])*(w[1]-u[1])-(v[1]-u[1])*(w[0]-u[0]);
    const d=[cross(a,b,p),cross(b,c,p),cross(c,a,p)];return d.every(k=>k>=-1e-6)||d.every(k=>k<=1e-6);};
-  const planar=['face-3438770','face-3438678','face-3438686','face-3438717'].flatMap(face).filter(s=>s.pts.every(p=>Math.abs(p[0]-x)<1e-6));
-  const intruding=surfaces.filter(s=>s.entity_id.startsWith('face-')&&s.pts.length===3&&s.pts.every(p=>p[0]>x+1e-5&&p[0]<=x+60+1e-5)&&Math.max(...s.pts.map(p=>p[0]))-Math.min(...s.pts.map(p=>p[0]))<1e-6&&Math.max(...s.pts.map(p=>p[2]))-Math.min(...s.pts.map(p=>p[2]))>1);
+  const planar=face(owner).filter(s=>s.pts.every(p=>Math.abs(p[0]-x)<1e-6));
+  const intruding=surfaces.filter(s=>(s.entity_id.startsWith('face-')||s.entity_id===owner)&&s.pts.length===3&&s.pts.every(p=>p[0]>x+1e-5&&p[0]<=x+60+1e-5)&&Math.max(...s.pts.map(p=>p[0]))-Math.min(...s.pts.map(p=>p[0]))<1e-6&&Math.max(...s.pts.map(p=>p[2]))-Math.min(...s.pts.map(p=>p[2]))>1);
   const inside=(p,ring)=>{let hit=false;for(let i=0,k=ring.length-1;i<ring.length;k=i++){const a=ring[i],b=ring[k];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
   assert.ok(Number.isFinite(start)&&end>start&&top>z,'Zone 7 physical reference is missing');
   let samples=0;
@@ -32,51 +34,59 @@ const p=view.working.architectural_plan,r=db.records;
     samples++;
    }
   }
-  const recess=face('face-3438770').filter(s=>s.pts.every(p=>Math.abs(p[0]-(x+60))<1e-6&&p[1]<start-1e-6));
+  const recess=face(ids[0]).filter(s=>s.pts.every(p=>Math.abs(p[0]-(x+60))<1e-6&&p[1]<start-1e-6));
   assert.ok(recess.length>0&&recess.some(s=>Math.max(...s.pts.map(p=>p[2]))<2000)&&recess.some(s=>Math.min(...s.pts.map(p=>p[2]))>2000),'Zone 7 correction removed the existing split-height return');
-  // Same physical face intervals must have equal finish and consistent
-  // room-facing normals, with identical seam vertices at shared heights.
-  const ids=['face-3438770','face-3438678','face-3438686','face-3438717'];
-  const ref=records.architecture.find(q=>q.id===ids[3]).color;
-  const spans=ids.map(id=>{
-   const ss=planar.filter(s=>s.entity_id===id);
-   assert.ok(ss.length,'Missing living corner skin '+id);
-   for(const s of ss){
-    const [a,b,c]=s.pts;
-    assert.ok((b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1])>0,'Reversed living corner normal '+id);
-    assert.deepEqual(s.color,ref,'Wrong room-side finish '+id);
-   }
-   const ps=ss.flatMap(s=>s.pts),lo=Math.min(...ps.map(p=>p[1])),hi=Math.max(...ps.map(p=>p[1])),z0=Math.min(...ps.map(p=>p[2])),z1=Math.max(...ps.map(p=>p[2]));
-   const A=ss.reduce((sum,s)=>{const [a,b,c]=s.pts;return sum+((b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1]))/2;},0);
-   assert.ok(Math.abs(A-(hi-lo)*(z1-z0))<1e-6,'Living corner skin missing or double area '+id);
-   return {lo,hi,z0,z1,ps};
+  const normal=t=>{const [a,b,c]=t;return (b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1]);};
+  const area=ts=>ts.reduce((n,t)=>n+Math.abs(normal(t))/2,0),ref=src(ids[3]).color;
+  const sourceRects=ids.map(id=>{
+   const ts=src(id).triangles.filter(t=>t.every(p=>Math.abs(p[0]-x)<1e-8&&p[1]>=start-1e-8));
+   assert.ok(ts.length&&ts.every(t=>normal(t)>0),'Canonical source skin orientation '+id);
+   const p=ts.flat(),lo=Math.min(...p.map(v=>v[1])),hi=Math.max(...p.map(v=>v[1])),z0=Math.min(...p.map(v=>v[2])),z1=Math.max(...p.map(v=>v[2]));
+   assert.ok(Math.abs(area(ts)-(hi-lo)*(z1-z0))<1e-6,'Canonical source rectangle area '+id);
+   return {lo,hi,z0,z1,A:area(ts),ps:p};
   });
-  for(let i=1;i<spans.length;i++){
-   const a=spans[i-1],b=spans[i],low=Math.max(a.z0,b.z0),high=Math.min(a.z1,b.z1);
+  for(let i=1;i<sourceRects.length;i++){
+   const a=sourceRects[i-1],b=sourceRects[i],low=Math.max(a.z0,b.z0),high=Math.min(a.z1,b.z1);
    assert.ok(Math.abs(a.hi-b.lo)<1e-8,'Living corner gap');
    const levels=(v,y)=>[...new Set(v.ps.filter(p=>Math.abs(p[1]-y)<1e-8&&p[2]>=low&&p[2]<=high).map(p=>p[2]))].sort((a,b)=>a-b);
    assert.deepEqual(levels(a,a.hi),levels(b,b.lo),'Mismatched shared wall edge vertices');
   }
-  const oldFace=records.architecture.find(q=>q.id===ids[0]);
-  assert.ok(surfaces.filter(s=>s.entity_id===ids[0]&&s.pts.some(p=>p[1]<start-1e-6)).every(s=>s.color.every((v,i)=>v===oldFace.color[i])),'Unrelated corridor/recess finish changed');
-  const e=records.elevations.find(q=>q.id==='living-left-wall').geometry,width=Math.max(...floor.rings.flat().map(p=>p[1]))-start;
-  assert.ok(Math.abs(e.width-width)<1e-8&&Math.abs(e.rings[0][0][1][0]-width)<1e-8,'Living left elevation omits physical return');
+  for(const s of planar){
+   assert.ok(normal(s.pts)>0,'Reversed living corner normal');
+   assert.deepEqual(s.color,ref,'Wrong room-side finish');
+   assert.deepEqual(s.source_refs,ids,'Union provenance');
+  }
+  assert.ok(Math.abs(area(planar.map(s=>s.pts))-sourceRects.reduce((n,r)=>n+r.A,0))<1e-6,'Living corner union area differs from source geometry');
+  const lo=Math.max(...sourceRects.map(q=>q.z0)),hi=Math.min(...sourceRects.map(q=>q.z1)),north=sourceRects.at(-1).hi,width=north-start;
+  // Exactly one uninterrupted visible rectangle; no internal vertical mesh edge.
+  const visible=planar.filter(s=>s.pts.some(p=>p[2]>lo&&p[2]<=hi)&&s.pts.some(p=>p[2]>=lo&&p[2]<hi));
+  assert.equal(visible.length,2,'Living corner visible skin must be one quad');
+  assert.ok(visible.every(s=>s.pts.every(p=>(p[1]===start||p[1]===north)&&(p[2]===lo||p[2]===hi))),'Living corner internal visible mesh edge');
+  assert.ok(!surfaces.some(s=>ids.includes(s.entity_id)&&s.pts.every(p=>Math.abs(p[0]-x)<1e-8&&p[1]>=start-1e-8)),'Duplicate active source skin');
+  assert.ok(surfaces.filter(s=>s.entity_id===ids[0]&&s.pts.some(p=>p[1]<start-1e-6)).every(s=>s.color.every((v,i)=>v===src(ids[0]).color[i])),'Unrelated corridor/recess finish changed');
+  const e=records.elevations.find(q=>q.id==='living-left-wall').geometry;
+  assert.ok(Math.abs(e.width-width)<1e-8&&Math.abs(e.rings[0][0][1][0]-width)<1e-8&&Math.abs(Math.max(...floor.rings.flat().map(p=>p[1]))-north)<1e-8,'Living left elevation omits physical return');
   assert.deepEqual(e.faces,[3438770,3438678,3438686,3438717]);
-  return {x,start,end,z,top,samples,width};
+  assert.equal(e.physical_surface_id,owner);
+  return {x,start,end,z,top,samples,width,lo,hi,north};
  };
  const before=check(r,view.working),fixture=JSON.parse(read('apartment-db.json')),changed={};
  fixture.survey.living_main_zone_depth.value_mm+=20;
  win.HomeTwinWorking.openDatabase(changed,fixture);
  assert.deepEqual(check(fixture.records,changed.working),before,'Zone 7 unexpectedly depends on provisional wardrobe length datum');
- assert.throws(()=>check(r,{...view.working,surfaces:view.working.surfaces.filter(s=>s.entity_id!=='face-3438678')}),/Zone 7 missing room-facing wall/);
- const displaced=view.working.surfaces.filter(s=>s.entity_id==='face-3438678').map(s=>({...s,pts:s.pts.map(p=>[p[0]+60,p[1],p[2]])}));
- assert.throws(()=>check(r,{...view.working,surfaces:[...view.working.surfaces,...displaced]}),/Zone 7 residual protruding vertical surface/);
- const recolor=view.working.surfaces.map(s=>s.entity_id==='face-3438770'&&s.pts.every(p=>Math.abs(p[0]-before.x)<1e-8)?{...s,color:[229,230,224,255]}:s);
+ const owner='living-left-wall-continuous-skin',ss=view.working.surfaces;
+ assert.throws(()=>check(r,{...view.working,surfaces:ss.filter(s=>s.entity_id!==owner)}),/Zone 7 missing room-facing wall/);
+ const displaced=ss.filter(s=>s.entity_id===owner).map(s=>({...s,pts:s.pts.map(p=>[p[0]+60,p[1],p[2]])}));
+ assert.throws(()=>check(r,{...view.working,surfaces:[...ss,...displaced]}),/Zone 7 residual protruding vertical surface/);
+ const recolor=ss.map(s=>s.entity_id===owner?{...s,color:[229,230,224,255]}:s);
  assert.throws(()=>check(r,{...view.working,surfaces:recolor}),/Wrong room-side finish/);
- const reverse=view.working.surfaces.map(s=>s.entity_id==='face-3438678'?{...s,pts:[s.pts[0],s.pts[2],s.pts[1]]}:s);
+ const reverse=ss.map(s=>s.entity_id===owner?{...s,pts:[s.pts[0],s.pts[2],s.pts[1]]}:s);
  assert.throws(()=>check(r,{...view.working,surfaces:reverse}),/Reversed living corner normal/);
- console.log('Zone 7: continuous finish, consistent normals, shared edge vertices and full left elevation verified');
- console.log('Zone 7: 319 height/length samples, no protruding vertical surface, clear floor and separate recess preserved; independent depth mutation and two negative fixtures passed');
+ const visible=s=>s.entity_id===owner&&s.pts.every(p=>p[2]>=before.lo&&p[2]<=before.hi);
+ const sample=ss.find(visible),mid=(before.start+before.north)/2,{x,start,north,lo,hi}=before;
+ const quad=(y,Y)=>[[[x,y,lo],[x,Y,lo],[x,Y,hi]],[[x,y,lo],[x,Y,hi],[x,y,hi]]].map(pts=>({...sample,pts}));
+ assert.throws(()=>check(r,{...view.working,surfaces:[...ss.filter(s=>!visible(s)),...quad(start,mid),...quad(mid,north)]}),/one quad/);
+ console.log('Zone 7: exact continuous skin union, 319 samples, retained recess, complete elevation, mutation and five negative fixtures passed');
 }
 
 {
