@@ -4327,6 +4327,26 @@ function resolveDoorApertureEvidence(r){
  r.door_aperture_evidence=evidence;
 }
 
+// Independent corridor-side observation; never resize the measured office leaf.
+function auditOfficeCorridorCasingSpan(r,ownerJunction){
+ const o=ownerJunction?.office;
+ if(o?.corridor_side_inner_casing_span_mm==null)return;
+ const f=r.plan_features.find(q=>q.kind==='door_opening_symbol'&&q.entity_id==='office-detail-door');
+ const ids=['office-entry-shared-frame-trim-room-left-edges','office-entry-shared-frame-trim-room-right-edges'];
+ const xs=ids.map(id=>ext(r.architecture.find(q=>q.id===id).triangles.flat(),0));
+ const ys=ext(f.jambs.flat(),1),center=(xs[0][1]+xs[1][0])/2;
+ const hall=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3).geometry.floor_id);
+ const spans=hall.rings.flatMap(ring=>ring.slice(0,-1).flatMap((a,i)=>{const b=ring[i+1];return Math.abs(a[1]-ys[0])<=.05&&Math.abs(b[1]-ys[0])<=.05&&Math.abs(a[0]-b[0])>1e-7?[[Math.min(a[0],b[0]),Math.max(a[0],b[0])]]:[];})).sort((a,b)=>a[0]-b[0]);
+ const runs=[];
+ for(const a of spans){const b=runs.at(-1);if(b&&a[0]<=b[1]+1e-7)b[1]=Math.max(b[1],a[1]);else runs.push(a.slice());}
+ const matches=runs.filter(a=>a[0]<=center&&a[1]>=center);assert(matches.length===1,'Office corridor connected boundary');
+ const corners=matches[0],A=o.corridor_side_left_corner_to_outer_casing_mm,L=o.corridor_side_left_casing_width_mm,S=o.corridor_side_inner_casing_span_mm,R=o.corridor_side_right_casing_width_mm,B=o.corridor_side_right_corner_to_outer_casing_mm;
+ assert([A,L,S,R,B].every(v=>Number.isFinite(v)&&v>=0)&&L>0&&S>0&&R>0,'Owner casing chain');
+ const local=[0,A,A+L,A+L+S,A+L+S+R,A+L+S+R+B];
+ const actualSpan=xs[1][0]-xs[0][1],actualWidth=corners[1]-corners[0];
+ r.office_corridor_casing_audit={observation_id:o.corridor_inner_casing_span_observation?.id??null,source_ids:ids,observed_span_mm:S,actual_span_mm:actualSpan,span_residual_mm:actualSpan-S,observed_corner_chain_mm:local.at(-1),actual_corner_chain_mm:actualWidth,chain_residual_mm:actualWidth-local.at(-1),target_local_profile_mm:local,actual_corner_world_x_mm:corners,actual_casing_world_x_mm:xs,world_anchor_mm:null,world_anchor_status:'unresolved_independent_lateral_datum',field_verified:false};
+}
+
 function fitDoorCasingsAndLeafSections(r,ownerJunction=null){
  const plan=architecturalPlan(r),edges=plan.wall_boundary;
  const range=(p,j)=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))];
@@ -5551,6 +5571,7 @@ function openDatabase(D,db){
   }
  }
  fitDoorCasingsAndLeafSections(db.records,db.survey.p0_junction_owner_measurements);
+ auditOfficeCorridorCasingSpan(db.records,db.survey.p0_junction_owner_measurements);
  auditLivingDoorSwing(db.records);
  completeCommonBaseboards(db);
  syncFinalLivingDimensions(db);

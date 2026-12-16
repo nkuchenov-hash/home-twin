@@ -298,7 +298,15 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
   report('office-room-left-corner-to-casing',room[1]-rc.span[1],office.room_side_left_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
   report('office-corridor-left-corner-to-casing',cl.span[0]-hall[0],office.corridor_side_left_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
   report('office-corridor-right-corner-to-casing',hall[1]-cr.span[1],office.corridor_side_right_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
-  if(office.corridor_side_inner_casing_span_mm!=null)report('office-corridor-inner-casing-span',cr.span[0]-cl.span[1],office.corridor_side_inner_casing_span_mm,p.linear_tolerance_mm,'mm');
+  if(office.corridor_side_inner_casing_span_mm!=null){
+   const observed=office.corridor_side_inner_casing_span_mm,chain=observed+office.corridor_side_left_casing_width_mm+office.corridor_side_right_casing_width_mm+office.corridor_side_left_corner_to_outer_casing_mm+office.corridor_side_right_corner_to_outer_casing_mm;
+   report('office-corridor-inner-casing-span',cr.span[0]-cl.span[1],observed,p.linear_tolerance_mm,'mm');
+   report('office-corridor-corner-chain',hall[1]-hall[0],chain,p.linear_tolerance_mm,'mm');
+   const a=r.office_corridor_casing_audit;
+   assert.equal(a.observed_span_mm,observed);assert.equal(a.observed_corner_chain_mm,chain);
+   assert.ok(Math.abs(a.actual_span_mm-(cr.span[0]-cl.span[1]))<1e-6);
+   assert.ok(Math.abs(a.actual_corner_chain_mm-(hall[1]-hall[0]))<1e-6);assert.equal(a.world_anchor_mm,null);
+  }
  }
 }
 // Enumerate every measured conflict before rejecting a release. A new
