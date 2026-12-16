@@ -4948,7 +4948,7 @@ function balconyApertureSlice(r,z){
  return {z_mm:z,common_face_world_z_range_mm:range,supported,active_ids,wall_sections,piers,field_verified:false,hidden_solid_verified:false};
 }
 
-function architecturalPlan(r){
+function architecturalPlan(r,survey=null){
  const bodies=[...(r.resolved_geometry?.solids||[]),...(r.resolved_geometry?.partial_solids||[])],bodyIds=new Set(bodies.map(b=>b.id));
  const sectionById=new Map(bodies.map(b=>[b.id,prismWallRecord(b,PLAN_CUT_WORLD_Z_MM)]));
  // The plan slices migrated bodies directly; legacy records are projections.
@@ -5051,6 +5051,15 @@ function architecturalPlan(r){
     const samePlanes=planes.every(Number.isFinite)&&Math.abs(ab[0]-Math.min(...planes))<.02&&Math.abs(ab[1]-Math.max(...planes))<.02;
     const residual=dimension.length_mm-target,confirmed=samePlanes&&Math.abs(residual)<.5;
     Object.assign(dimension,{source_measurement_id:o.id,source_refs:refs.slice(),observed_mm:target,calculated_mm:dimension.length_mm,residual_mm:residual,reference_planes_match:samePlanes,source_status:confirmed?'measured':'calculated_working',measurement_agreement:confirmed?'confirmed':'unresolved_constraint_conflict'});
+   }
+   // BR-Q01a: owner observations are targets, not replacement geometry.
+   if(room.id===1){
+    const g=survey?.photo_surveys?.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16')?.geometry_verification;
+    const target=axis===0?g?.actual_clear_span_x_mm:g?.actual_clear_span_y_mm;
+    if(g?.followup_status==='answered'&&Number.isFinite(target)){
+     const residual=dimension.length_mm-target,agreement=Math.abs(residual)<.5;
+     Object.assign(dimension,{source_measurement_id:g.request_id,source_refs:[g.followup_id],observed_mm:target,calculated_mm:dimension.length_mm,residual_mm:residual,reference_planes_match:null,measurement_agreement:agreement?'numerical_agreement_reference_planes_unverified':'unresolved_constraint_conflict',source_status:'calculated_working',observation_source_status:axis===0?g.width_source_status:g.length_source_status});
+    }
    }
    const observationId=({'room-clear-section-5-1':-9609})[dimension.id];
    if(observationId!=null){
@@ -5773,7 +5782,7 @@ function openDatabase(D,db){
   });
  }
  D.working.surfaces=uniqueRenderTriangles(visiblePvcSillContacts(D.working.surfaces,r));
- D.working.architectural_plan=architecturalPlan(r);
+ D.working.architectural_plan=architecturalPlan(r,db.survey);
  D.working.bathroom_seated_adult_diagnostic=seatedDiagnostic?.diagnostic??null;
  r.wall_floor_intersection_audit=auditWallFloorIntersections(r);
  D.source_records=m.source_records;D.canonical=db;D.root_faces_2018=[];

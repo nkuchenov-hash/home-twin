@@ -368,7 +368,8 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
   assert.equal(g.actual_clear_span_x_mm,g.actual_clear_span_between_skirting_mm+g.skirting_projection_left_mm+g.skirting_projection_right_mm);
   const seg=g.longitudinal_chain.segments.map(q=>q.length_mm);
   assert.equal(g.actual_clear_span_y_mm,seg.reduce((a,b)=>a+b,0));
-  const [a,b]=shelf.preview_bounds;
+  const a=[0,Math.min(...shelf.parts.map(q=>q[1]))],b=[0,Math.max(...shelf.parts.map(q=>q[1]+q[4]))];
+  assert.ok(Math.abs(a[1]-shelf.preview_bounds[0][1])<.001&&Math.abs(b[1]-shelf.preview_bounds[1][1])<.001,'Bedroom shelf physical parts and preview bounds disagree');
   report('bedroom-clear-span-skirting',planes[1]-planes[0],g.actual_clear_span_between_skirting_mm,p.linear_tolerance_mm,'mm');
   report('bedroom-clear-length',Y-y,g.actual_clear_span_y_mm,p.linear_tolerance_mm,'mm');
   report('bedroom-shelf-depth',b[1]-a[1],seg[1],p.linear_tolerance_mm,'mm');

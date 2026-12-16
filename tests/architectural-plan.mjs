@@ -1557,6 +1557,19 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
  for(const q of r.photo_objects.filter(q=>q.room===1&&q.id!==1002))for(const [a,c,k,w,d] of q.parts){
   assert.ok(Math.min(X,a+w)<=Math.max(x,a)||Math.min(Y,c+d)<=Math.max(y,c),'Shelf overlaps individual part of '+q.id);
  }
+ const g=s.geometry_verification;
+ if(g.followup_status==='answered'){
+  const dims=view.working.architectural_plan.room_dimensions.filter(q=>q.room_id===1);
+  assert.equal(dims.length,2);
+  for(const d of dims){
+   const target=d.axis===0?g.actual_clear_span_x_mm:g.actual_clear_span_y_mm;
+   assert.equal(d.observed_mm,target);
+   assert.equal(d.calculated_mm,d.length_mm);
+   assert.ok(Math.abs(d.residual_mm-(d.length_mm-target))<1e-8);
+   assert.equal(d.source_status,'calculated_working');
+   assert.equal(d.reference_planes_match,null);
+  }
+ }
  console.log('BR-03: transverse shelf, shared live parts and clear provisional layout PASS');
 }
 
