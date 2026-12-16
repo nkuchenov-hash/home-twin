@@ -665,3 +665,37 @@ console.log('Office return overlap, source preservation, mutation, reopening and
  win.HomeTwinWorking.openDatabase(cv,cupboard);verify(cupboard,cv);
 }
 console.log('Foam-block/right-wall contact intervals, unknown band, dimensions and reopening verified');
+
+
+// Cabinet depth is owner data: only the derived mesh and footprint change.
+// The hypothetical values below exist exclusively in disposable test copies.
+{
+ const verify=(d,v,depth,throat,status)=>{
+  const w=d.records.rooms.find(q=>q.id===9),c=w.geometry.cabinet_reconstruction;
+  assert.equal(w.measurement.cabinet_depth_mm,depth);
+  const span=o=>[Math.min(...o.plan_rings.flat().map(p=>p[1])),Math.max(...o.plan_rings.flat().map(p=>p[1]))];
+  const near=d.records.photo_objects.find(q=>q.id===15003),far=d.records.photo_objects.find(q=>q.id===15002);
+  for(const o of [near,far]){
+   const [lo,hi]=span(o);
+   assert.ok(Math.abs(hi-lo-depth)<1e-6);
+   assert.ok(Math.abs(o.parts[0][4]-depth)<1e-6);
+   assert.ok(Math.abs(o.parts[2][4]-18)<1e-6,'Preserve modeled back panel thickness');
+  }
+  assert.ok(Math.abs(c.clearance_between_units_mm-(span(far)[0]-span(near)[1]))<1e-6);
+  assert.ok(Math.abs(c.structural_throat_clear_mm-throat)<1e-6);
+  assert.equal(c.geometry_constraint_status,status);
+  assert.equal(w.measurement.opening_width_mm,780);
+  assert.equal(w.measurement.length_mm,2635);
+  assert.equal(w.measurement.width_mm,1610);
+  assert.equal(w.measurement.entry_cupboard_wall.cupboard_internal_depth_mm,595);
+  assert.equal(d.survey.living_main_zone_depth.value_mm,3657);
+ };
+ verify(db,view,585,780,'agrees');
+ for(const [depth,throat,status] of [[580,780,'agrees'],[595,777.5,'unresolved_constraint_conflict']]){
+  const fixture=JSON.parse(read('apartment-db.json')),v={};
+  fixture.records.rooms.find(q=>q.id===9).measurement.cabinet_depth_mm=depth;
+  win.HomeTwinWorking.openDatabase(v,fixture);verify(fixture,v,depth,throat,status);
+  const again={};win.HomeTwinWorking.openDatabase(again,fixture);verify(fixture,again,depth,throat,status);
+ }
+}
+console.log('Wardrobe cabinet depth, fixed owner measurements, passage and conflict detection verified');
