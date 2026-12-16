@@ -883,6 +883,29 @@ function verifyBalconyPartitionContacts(db,view,engine){
 report.balcony_partition_contacts=verifyBalconyPartitionContacts(db,view,win.HomeTwinWorking);
 assert.deepEqual(verifyBalconyPartitionContacts(reopened,reopenedView,win.HomeTwinWorking),report.balcony_partition_contacts);
 
+
+// Frame coverage is a separate diagnostic: it cannot certify structural
+// masonry or reduce the existing architecture-only mismatch metric.
+function auditDoorFrameGapEvidence(db,view,report){
+ const z=view.working.architectural_plan.cut_height_mm,rows=[];
+ for(const aperture of db.records.door_aperture_evidence){
+  const ids=aperture.installed_frame.source_ids;
+  const frameEdges=meshSection(view.working.surfaces.filter(q=>ids.includes(q.entity_id)).map(q=>({...q,kind:'architecture'})),z).edges;
+  const relevant=report.plan_edges.filter(q=>q.plan_candidate_ids.includes(aperture.entity_id));
+  let raw=0,frame=0;const segments=[];
+  for(const q of relevant)for(const e of q.unmatched){
+   const c=coverage(e,frameEdges,1e-6);
+   assert.ok(c.matched_mm>=0&&c.matched_mm<=e.length_mm+1e-6);
+   raw+=e.length_mm;frame+=c.matched_mm;
+   segments.push({a:e.a,b:e.b,length_mm:e.length_mm,frame_matched_mm:c.matched_mm,frame_ids:c.source_ids});
+  }
+  rows.push({entity_id:aperture.entity_id,raw_architecture_gap_mm:raw,frame_matched_mm:frame,not_explained_by_frame_mm:raw-frame,source_ids:ids,segments,concealed_structural_aperture_verified:false});
+ }
+ return rows;
+}
+report.door_frame_gap_evidence=auditDoorFrameGapEvidence(db,view,report);
+assert.ok(report.door_frame_gap_evidence.every(q=>q.concealed_structural_aperture_verified===false));
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
