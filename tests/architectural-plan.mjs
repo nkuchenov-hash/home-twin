@@ -619,3 +619,38 @@ console.log('Both corridor cupboard clear depths, physical meshes, floor, dimens
  assert.ok(sv.working.surfaces.some(q=>q.entity_id==='face-3439142'),'Uncovered source must remain visible');
 }
 console.log('Office return overlap, source preservation, mutation, reopening and negative control verified');
+
+
+// Right wall and foam-block overlap: exclude only the internal side intervals
+// evidenced by existing cupboard rear faces, not an assumed full-height wall.
+{
+ const verify=(d,v)=>{
+  const r=d.records,c=r.wardrobe_right_contact_audit,a=c.block_contact_audit;
+  const block=r.walls.find(q=>q.id==='wall-section-14'),right=r.uncertain_walls.find(q=>q.id==='wall-living-right-near');
+  const span=(pts,j)=>[Math.min(...pts.map(p=>p[j])),Math.max(...pts.map(p=>p[j]))];
+  const [x,X]=span(block.rings.flat(),0),[y,Y]=span(block.rings.flat(),1),[rx,rX]=span(right.rings.flat(),0);
+  assert.ok(x<rx&&rx<X&&X<rX);
+  assert.ok(Math.abs(a.overlap_plan_area_mm2-(X-rx)*(Y-y))<1e-5);
+  const ranges=['face-3439827','face-3437045'].map(id=>span(r.architecture.find(q=>q.id===id).triangles.flat(),2));
+  assert.deepEqual(a.supported_z_ranges_mm,ranges);
+  const surfaces=v.working.surfaces.filter(q=>q.entity_id===right.id&&q.pts.every(p=>Math.abs(p[0]-rx)<1e-5));
+  const has=(yy,z)=>surfaces.some(q=>{const [l,h]=span(q.pts,1),[b,t]=span(q.pts,2);return yy>l+1e-6&&yy<h-1e-6&&z>b+1e-6&&z<t-1e-6;});
+  for(const [lo,hi] of ranges)for(const t of [.1,.5,.9]){
+   const z=lo+(hi-lo)*t;
+   assert.ok(!has((y+Y)/2,z),'Internal right wall/block surface survives at '+z);
+   assert.ok(has(c.y_mm[1]+1,z),'Uncovered exterior side lost at '+z);
+  }
+  assert.ok(has((y+Y)/2,(ranges[0][1]+ranges[1][0])/2),'Do not remove the unsupported height band');
+  assert.equal(a.material_boundary_verified,false);
+  assert.equal(a.full_height_verified,false);
+ };
+ verify(db,view);
+ const fixture=JSON.parse(read('apartment-db.json')),v={};
+ fixture.survey.living_main_zone_depth.value_mm+=20;
+ win.HomeTwinWorking.openDatabase(v,fixture);verify(fixture,v);
+ const again={};win.HomeTwinWorking.openDatabase(again,fixture);verify(fixture,again);
+ const cupboard=JSON.parse(read('apartment-db.json')),cv={};
+ cupboard.records.rooms.find(q=>q.id===9).measurement.entry_cupboard_wall.cupboard_internal_depth_mm=605;
+ win.HomeTwinWorking.openDatabase(cv,cupboard);verify(cupboard,cv);
+}
+console.log('Foam-block/right-wall contact intervals, unknown band, dimensions and reopening verified');
