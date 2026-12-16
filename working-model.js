@@ -4374,9 +4374,26 @@ function auditOfficeCorridorCasingSpan(r,ownerJunction){
  const local=[0,A,A+L,A+L+S,A+L+S+R,A+L+S+R+B];
  const actualSpan=xs[1][0]-xs[0][1],actualWidth=corners[1]-corners[0];
  r.office_corridor_casing_audit={observation_id:o.corridor_inner_casing_span_observation?.id??null,source_ids:ids,observed_span_mm:S,actual_span_mm:actualSpan,span_residual_mm:actualSpan-S,observed_corner_chain_mm:local.at(-1),actual_corner_chain_mm:actualWidth,chain_residual_mm:actualWidth-local.at(-1),target_local_profile_mm:local,actual_corner_world_x_mm:corners,actual_casing_world_x_mm:xs,world_anchor_mm:null,world_anchor_status:'unresolved_independent_lateral_datum',field_verified:false};
+ if(o.corridor_side_left_leaf_to_casing_mm!=null){
+  const leaf=ext(f.closed_leaf,0),left=leaf[0]-xs[0][1],right=xs[1][0]-leaf[1],L=o.corridor_side_left_leaf_to_casing_mm,R=S-(leaf[1]-leaf[0])-L,target=[xs[0][0]-A,xs[1][1]+B];
+  Object.assign(r.office_corridor_casing_audit,{offset_observation_id:o.corridor_left_leaf_to_casing_observation?.id??null,leaf_width_mm:leaf[1]-leaf[0],left_offset_observed_mm:L,left_offset_actual_mm:left,left_offset_residual_mm:left-L,right_offset_calculated_mm:R,right_offset_actual_mm:right,right_offset_residual_mm:right-R,conditional_target_corner_world_x_mm:target,conditional_corner_displacement_mm:target.map((v,k)=>v-corners[k]),conditional_world_anchor_status:'relative_to_existing_working_leaf_not_verified_absolute'});
+ }
 }
 
 function fitDoorCasingsAndLeafSections(r,ownerJunction=null){
+ // Measured corridor casing placement relative to the unchanged closed leaf.
+ const office=ownerJunction?.office;
+ if(office?.corridor_side_left_leaf_to_casing_mm!=null){
+  const f=r.plan_features.find(q=>q.entity_id==='office-detail-door'&&q.kind==='door_opening_symbol'),leaf=ext(f.closed_leaf,0);
+  const L=office.corridor_side_left_leaf_to_casing_mm,R=office.corridor_side_inner_casing_span_mm-(leaf[1]-leaf[0])-L;
+  assert(Number.isFinite(L)&&Number.isFinite(R)&&L>=0&&R>=0,'Office corridor casing chain incompatible with measured leaf');
+  const ids=['office-entry-shared-frame-trim-room-left-edges','office-entry-shared-frame-trim-room-right-edges'],targets=[leaf[0]-L,leaf[1]+R];
+  for(let k=0;k<2;k++){
+   const id=ids[k],mesh=r.architecture.find(q=>q.id===id),dx=targets[k]-ext(mesh.triangles.flat(),0)[1-k];
+   for(const a of r.architecture.filter(q=>q.id.startsWith(id.replace(/-edges$/,'-'))))a.triangles=a.triangles.map(tr=>tr.map(p=>[p[0]+dx,p[1],p[2]]));
+   const part=f.casings.find(q=>q.entity_id===id);part.points=part.points.map(p=>[p[0]+dx,p[1]]);
+  }
+ }
  const plan=architecturalPlan(r),edges=plan.wall_boundary;
  const range=(p,j)=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))];
  const rect=(axis,u,U,v,V)=>axis===0?[[u,v],[U,v],[U,V],[u,V]]:[[v,u],[V,u],[V,U],[v,U]];

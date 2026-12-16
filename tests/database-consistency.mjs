@@ -317,6 +317,13 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
    assert.equal(a.observed_span_mm,observed);assert.equal(a.observed_corner_chain_mm,chain);
    assert.ok(Math.abs(a.actual_span_mm-(cr.span[0]-cl.span[1]))<1e-6);
    assert.ok(Math.abs(a.actual_corner_chain_mm-(hall[1]-hall[0]))<1e-6);assert.equal(a.world_anchor_mm,null);
+   if(office.corridor_side_left_leaf_to_casing_mm!=null){
+    const leaf=range(f.closed_leaf,0),left=leaf[0]-cl.span[1],right=cr.span[0]-leaf[1],target=office.corridor_side_left_leaf_to_casing_mm,inferredRight=observed-(leaf[1]-leaf[0])-target;
+    assert.ok(inferredRight>=0,'Incompatible owner door profile');
+    report('office-corridor-left-leaf-to-casing',left,target,p.linear_tolerance_mm,'mm');
+    report('office-corridor-right-leaf-to-casing-derived',right,inferredRight,p.linear_tolerance_mm,'mm');
+    assert.ok(Math.abs(a.left_offset_actual_mm-left)<1e-6&&Math.abs(a.right_offset_actual_mm-right)<1e-6);
+   }
   }
  }
 }

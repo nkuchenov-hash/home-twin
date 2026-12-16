@@ -1026,6 +1026,12 @@ function verifyOwnerJunctionMeasurements(db,view){
   chain.conditional_working_casing_target_corner_x_mm=chain.target_corner_x_mm;chain.target_corner_x_mm=null;chain.corner_displacement_mm=null;
   const a=r.office_corridor_casing_audit;
   assert.ok(near(a.actual_span_mm,workingInnerSpan)&&near(a.observed_corner_chain_mm,observedChain)&&near(a.actual_corner_chain_mm,chain.current_width_mm));assert.equal(a.world_anchor_mm,null);
+  if(o.office.corridor_side_left_leaf_to_casing_mm!=null){
+   const leaf=[x(office.closed_leaf,'min'),x(office.closed_leaf,'max')],L=leaf[0]-x(cl.points,'max'),R=x(cr.points,'min')-leaf[1],target=o.office.corridor_side_left_leaf_to_casing_mm,derived=observedInnerSpan-(leaf[1]-leaf[0])-target;
+   assert.ok(near(L,target)&&near(R,derived)&&near(a.left_offset_actual_mm,L)&&near(a.right_offset_actual_mm,R));
+   chain.leaf_width_mm=leaf[1]-leaf[0];chain.left_offset_observed_mm=target;chain.left_offset_actual_mm=L;chain.right_offset_calculated_mm=derived;chain.right_offset_actual_mm=R;
+   chain.conditional_target_corner_x_mm=targetCorners;chain.conditional_corner_displacement_mm=targetCorners.map((v,i)=>v-hallRun[i]);
+  }
  }
  const jambs=e.installed_frame.source_ids.map(id=>r.architecture.find(q=>q.id===id).triangles.flat()).sort((a,b)=>Math.min(...a.map(p=>p[1]))-Math.min(...b.map(p=>p[1])));
  const inner=[Math.max(...jambs[0].map(p=>p[1])),Math.min(...jambs[1].map(p=>p[1]))];
