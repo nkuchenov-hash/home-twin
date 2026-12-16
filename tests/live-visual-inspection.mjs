@@ -167,14 +167,16 @@ try{
     a.selectRoom(7);
     const views=[['cooking',{pos:[x+1150,y+1780,z+1500],yaw:0,pitch:-.27,fov:78}],['sink',{pos:[x+2770,y+2450,z+1500],yaw:-Math.PI/2,pitch:-.25,fov:75}]].map(([name,pose])=>{const state=a.camera(pose);return {name,state,capture:a.capture({reuseRenderedFrame:true})};});
     const units=s.modules.map(m=>({id:17000+m.archive_id,archive_id:m.archive_id,meshes:a.meshes(17000+m.archive_id),archive:a.meshes(m.archive_id)}));
-    return {views,units,keep:s.retained_archive_ids.map(id=>({id,meshes:a.meshes(id)}))};
+    const worktop=s.worktop_reconstruction?{id:s.worktop_reconstruction.id,meshes:a.meshes(s.worktop_reconstruction.id),bounds:r.photo_objects.find(o=>o.id===s.worktop_reconstruction.id)?.preview_bounds}:null;
+    return {views,units,keep:s.retained_archive_ids.map(id=>({id,meshes:a.meshes(id)})),worktop};
    });
    const p=db.records.kitchen_geometry_audit.cabinet_reconstruction.working_profile;
    for(const u of k.units){const visible=u.meshes.filter(m=>m.visible&&m.vertices>0);assert.ok(visible.length,'Missing cabinet GPU mesh '+u.id);assert.ok(!u.archive.some(m=>m.visible&&m.vertices>0),'Duplicate archive '+u.archive_id);const actual=new Set(visible.flatMap(m=>m.sampleVertexColors));for(const field of ['front_rgba','body_rgba','plinth_rgba','handle_rgba'])assert.ok(actual.has(p[field].slice(0,3).join(',')),'Wrong cabinet GPU palette '+u.id+'/'+field+': '+[...actual]);}
    for(const u of k.keep)assert.ok(u.meshes.some(m=>m.visible&&m.vertices>0),'Missing retained cabinet/oven '+u.id);
    assert.equal(k.units.length,8,'K06 eight physical cabinet/oven meshes');const oven=k.units.find(u=>u.archive_id===91);const ovenColors=new Set(oven.meshes.filter(m=>m.visible).flatMap(m=>m.sampleVertexColors));assert.ok(ovenColors.has(p.oven_glass_rgba.slice(0,3).join(',')),'Missing oven glass GPU palette');
+   if(db.records.kitchen_geometry_audit.cabinet_reconstruction.worktop_reconstruction){const wt=k.worktop,visible=wt?.meshes.filter(m=>m.visible&&m.vertices>0)||[];assert.equal(visible.length,1,'K07 one actual visible GPU mesh');const mesh=visible[0];assert.ok(mesh.vertices>1000,'K07 sampled top geometry');assert.ok(new Set(mesh.sampleVertexColors).size>10,'K07 photo-derived colors in GPU');for(let i=0;i<3;i++){assert.ok(Math.abs(mesh.min[i]-wt.bounds[0][i])<.01,'K07 GPU lower bound '+i);assert.ok(Math.abs(mesh.max[i]-wt.bounds[1][i])<.01,'K07 GPU upper bound '+i);}}
    for(const v of k.views){assert.equal(v.state.glError,0);fs.writeFileSync(path.join(out,'kitchen-cabinets-'+v.name+'.png'),png(v.capture));}
-   record('kitchen-cabinetry-focused',{units:k.units,keep:k.keep,views:k.views.map(v=>({name:v.name,state:v.state}))});
+   record('kitchen-cabinetry-focused',{units:k.units,keep:k.keep,worktop:k.worktop,views:k.views.map(v=>({name:v.name,state:v.state}))});
   }
   report.liveChecked=true;report.geometryGate='not-evaluated-kitchen-material-only';report.photoMatch='not-verified';
  }else{
