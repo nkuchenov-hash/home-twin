@@ -465,6 +465,14 @@ const first=db.records.resolved_geometry.solids.find(q=>q.id==='office-envelope-
 assert.ok(Math.abs(Math.min(...first.footprint.map(p=>p[0]))-Math.min(...second.footprint.map(p=>p[0]))-10)<.01,'Source reveal did not update common solid');
 assert.equal(report.rooms.length,db.records.rooms.length);
 assert.ok(report.plan.plan_length_mm>0&&report.plan.matched_mm>0&&report.mesh.source_count>0);
+// Reopening a runtime database must not duplicate a common contact or
+// choose a different endpoint merely because the previous build is closed.
+const contactSnapshot=d=>JSON.stringify(d.records.walls.filter(q=>['wall-section-5','wall-section-6','wall-section-11','derived-wall-cut-bedroom-entry-pier'].includes(q.id)).map(q=>({id:q.id,rings:q.rings,west:q.west_internal_contact,junction:q.junction_contacts})));
+const reopened=JSON.parse(JSON.stringify(db)),reopenedView={},contactBefore=contactSnapshot(reopened);
+win.HomeTwinWorking.openDatabase(reopenedView,reopened);
+assert.equal(contactSnapshot(reopened),contactBefore,'Bathroom/bedroom common contacts must survive reopening unchanged');
+report.bathroom_west_contact_reopen=verifyBathroomWestContact(reopened,reopenedView);
+report.bedroom_bathroom_contacts_reopen=verifyBedroomBathroomContacts(reopened,reopenedView);
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
