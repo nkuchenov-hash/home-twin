@@ -6580,7 +6580,6 @@ function openDatabase(D,db){
  syncLivingCeilingCornice(db);
  syncLivingCeilingPowerOpening(db);
  syncShowerMeasuredFinish(db);
- syncFinalElevationSchedules(db);
  applyArchiveExclusions(db);
  syncMeasuredEntryCoatRack(db);
  syncBedroomShelfChain(db);
@@ -6605,6 +6604,8 @@ function openDatabase(D,db){
  deriveBalconyPartitionEvidence(db.records);
  completeKitchenCheckerboard(db);
  completeKitchenBaseboard(db);
+ // Elevation schedules consume the final room geometry, not intermediate areas.
+ syncFinalElevationSchedules(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
  const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));
