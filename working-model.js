@@ -1888,7 +1888,7 @@ function completeOfficeDetails(db){
   const hinge=knownInward?[hx,near]:null,hardware=swing?.working_handle_estimate;
   let angle=90,contact=null;
   if(knownInward&&hingeRight&&swing.opening_limit==='handle_contacts_wall'&&hardware&&Number.isFinite(hardware.projection_from_leaf_face_mm)&&Number.isFinite(hardware.contact_inset_from_free_edge_mm)){
-   const reach=radius-hardware.contact_inset_from_free_edge_mm,projection=leaf/2+hardware.projection_from_leaf_face_mm;
+   const reach=radius-hardware.contact_inset_from_free_edge_mm,projection=hardware.projection_from_leaf_face_mm;
    const wallX=y=>x0+w.near_width_mm+(w.far_width_mm-w.near_width_mm)*(y-near)/w.length_mm;
    const point=d=>[hx+reach*Math.sin(d)+projection*Math.cos(d),near+reach*Math.cos(d)-projection*Math.sin(d)];
    const gap=d=>{const p=point(d);return wallX(p[1])-p[0];};
@@ -1900,7 +1900,11 @@ function completeOfficeDetails(db){
   }
   const theta=angle*Math.PI/180,sign=hingeRight?-1:1,dx=sign*Math.cos(theta),dy=Math.sin(theta),nx=-dy,ny=dx;
   const endPoint=[hx+radius*dx,near+radius*dy];
-  const openLeaf=knownInward?[[hx+nx*leaf/2,near+ny*leaf/2],[hx-nx*leaf/2,near-ny*leaf/2],[endPoint[0]-nx*leaf/2,endPoint[1]-ny*leaf/2],[endPoint[0]+nx*leaf/2,endPoint[1]+ny*leaf/2]]:null;
+  // Rotate the same one-sided closed leaf about its recorded hinge. The
+  // wall-facing face of the right-hinged leaf lies on the hinge line,
+  // so handle projection is measured from that face, not half thickness.
+  const shift=hingeRight?leaf:-leaf;
+  const openLeaf=knownInward?[[hx+nx*shift,near+ny*shift],[hx,near],endPoint,[endPoint[0]+nx*shift,endPoint[1]+ny*shift]]:null;
   const showOpen=!!contact;
   door.leaf={thickness_mm:leaf,thickness_status:ep.leaf_thickness_mm!=null?'owner_measured':'calculated_unverified',height_mm:dh,height_status:ep.leaf_height_mm!=null?'owner_measured':'calculated_unverified',bottom_z_mm:leafBottom,bottom_clearance_mm:bottomClearance,bottom_clearance_status:ep.leaf_bottom_clearance_mm!=null?'measured':ep.leaf_bottom_clearance_working_mm!=null?'owner_authorized_estimate':'unmeasured_floor_aligned_reference',plan_ring:ring,status,position:showOpen?'open_calculated_reference':'closed_visual_reference',swing,hinge_side:knownInward?(hingeRight?'right_from_corridor':'left_from_corridor'):null,hinge_plan_xy:hinge,schematic_open_plan_ring:openLeaf,schematic_open_angle_deg:knownInward?angle:null,open_angle_status:contact?'calculated_unverified':swing?.open_angle_deg==null?'not_measured':'owner_confirmed',handle_contact:contact,mesh_plan_ring:showOpen?openLeaf:ring};
   prism('door','door',door.leaf.mesh_plan_ring,leafBottom,leafBottom+dh);
@@ -3956,7 +3960,7 @@ function auditDoorSwing(r,id){
 
 function auditLivingDoorSwing(r){
  r.living_door_swing_audit=auditDoorSwing(r,'living-entry');
- r.interior_door_swing_audit=['living-entry','bathroom-door-63','office-detail-door'].map(id=>auditDoorSwing(r,id));
+ r.interior_door_swing_audit=['living-entry','bathroom-door-63','office-detail-door','bedroom-entry','shower-entry','kitchen-entry'].map(id=>auditDoorSwing(r,id));
 }
 
 // The bounded common interval of the two existing partition skins is a

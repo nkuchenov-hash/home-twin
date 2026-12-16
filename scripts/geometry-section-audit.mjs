@@ -561,7 +561,7 @@ function verifyDoorApertureEvidence(db,view){
  const office=rows.find(q=>q.entity_id==='office-detail-door');
  assert.equal(office.clear_passage.width_mm,800,'Preserve owner-confirmed office width');
  const swing=r.interior_door_swing_audit;
- assert.equal(swing.length,3);
+ assert.equal(swing.length,6);
  for(const q of swing){
   assert.equal(q.field_verified,false);
   assert.ok(q.samples.length>1&&q.samples.every(s=>s.jamb_overlap_mm2.every(x=>Number.isFinite(x)&&x>=0)));
@@ -574,6 +574,25 @@ function verifyDoorApertureEvidence(db,view){
 report.door_aperture_evidence=verifyDoorApertureEvidence(db,view);
 assert.deepEqual(verifyDoorApertureEvidence(reopened,reopenedView),report.door_aperture_evidence);
 console.error('DOOR_APERTURE_EVIDENCE '+JSON.stringify(report.door_aperture_evidence));
+function verifyOfficeDoorPose(db,view){
+ const r=db.records,id='office-detail-door',f=r.plan_features.find(q=>q.entity_id===id&&q.kind==='door_opening_symbol'),leaf=r.rooms.find(q=>q.id===4).working.door.leaf;
+ const pts=view.working.surfaces.filter(q=>q.entity_id.startsWith('office-detail-door-shared-')&&/(hinge|handle)-stile-edges$/.test(q.entity_id)).flatMap(q=>q.pts);
+ assert.ok(pts.length>0,'Missing independently rendered office stiles');
+ const ring=f.open_leaf,u=sub(ring[1],ring[0]).map(x=>x/length({a:ring[0],b:ring[1]})),n=[-u[1],u[0]];
+ const range=(p,t)=>[Math.min(...p.map(q=>dot(q,t))),Math.max(...p.map(q=>dot(q,t)))];
+ const mismatch=(a,b)=>Math.max(...[u,n].flatMap(t=>range(a,t).map((x,i)=>Math.abs(x-range(b,t)[i]))));
+ assert.ok(mismatch(ring,pts)<1e-6,'Actual 3D leaf and plan open leaf diverge');
+ assert.ok(mismatch(leaf.mesh_plan_ring,pts)<1e-6,'Runtime leaf mesh ring is not the rendered leaf');
+ assert.ok(mismatch(ring,pts.map(p=>[p[0]+n[0]*17,p[1]+n[1]*17]))>16.99,'Office leaf pose test must detect the former 17 mm error');
+ assert.equal(f.width_mm,800);assert.equal(leaf.thickness_mm,34);
+ assert.ok(leaf.handle_contact.angle_deg>90&&leaf.handle_contact.angle_deg<100);
+ assert.ok(Math.abs(leaf.handle_contact.wall_gap_mm)<1e-6);
+ assert.equal(leaf.swing.open_angle_deg,null,'Do not certify an unmeasured swing angle');
+ return {max_mismatch_mm:mismatch(ring,pts),angle_deg:leaf.handle_contact.angle_deg,handle_contact_gap_mm:leaf.handle_contact.wall_gap_mm,field_verified:false};
+}
+report.office_door_pose=verifyOfficeDoorPose(db,view);
+assert.deepEqual(verifyOfficeDoorPose(reopened,reopenedView),report.office_door_pose);
+console.error('OFFICE_DOOR_POSE '+JSON.stringify(report.office_door_pose));
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
