@@ -53,6 +53,17 @@ const kitchen=r.kitchen_east_wall_audit;assert.ok(kitchen&&kitchen.section_thick
   assert.ok(!r.wall_floor_intersection_audit.find(q=>q.room_id===7).section_overlaps.some(q=>q.wall_id===id),'Kitchen south wall penetrates floor '+id);
  }
 }
+// The east end of the balcony partition shares exact existing source nodes.
+{
+ const pts=id=>r.architecture.find(q=>q.id===id).triangles.flat();
+ const near=pts('face-3440219'),south=pts('face-3439348');
+ const x=Math.max(...south.map(v=>v[0])),y=near[0][1],Y=south[0][1];
+ const section=p.wall_sections.find(q=>q.id==='wall-section-18');
+ assert.equal(Math.max(...section.rings.flat().map(v=>v[0])),x);
+ assert.equal(Math.min(...section.rings.flat().map(v=>v[1])),y);
+ assert.ok(!p.wall_boundary.some(e=>[e.a,e.b].every(v=>Math.abs(v[0]-x)<.01)&&Math.min(e.a[1],e.b[1])>=y-.001&&Math.max(e.a[1],e.b[1])<=Y+.001&&Math.abs(e.a[1]-e.b[1])>.001),'False slit at balcony east partition junction');
+ assert.equal(r.walls.find(q=>q.id===section.id).field_verified,false);
+}
 const east=r.walls.find(w=>w.id==='wall-section-2').rings.flat();assert.ok(east.some(v=>Math.abs(v[1]-kitchen.junction_y_mm)<.01&&Math.abs(v[0]-kitchen.inside_plane_mm)<.01));
 for(const d of p.room_dimensions)assert.ok(Math.abs(Math.hypot(d.a[0]-d.b[0],d.a[1]-d.b[1])-d.length_mm)<.02);
 assert.ok(p.wall_boundary.length>0&&p.wall_boundary.every(e=>[...e.a,...e.b].every(Number.isFinite)));
