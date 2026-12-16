@@ -37,9 +37,15 @@ check(Math.abs(corner.body_bounds_xy_mm[0]-sink.body_bounds_xy_mm[2])<1e-8&&Math
 check(Math.abs(corner.hidden_corner_span_mm[0]-sink.body_bounds_xy_mm[1])<1e-8,'hidden corner to shared wall');
 const observed=q.owner_request,w=o.worktop_datums;
 check(observed.actual_worktop_height_mm===905&&observed.actual_depths_mm.every(v=>v===600)&&observed.actual_plinth_height_mm===150,'owner measurements recorded');
-check(observed.actual_worktop_thickness_mm===40&&observed.actual_cooking_narrow_front_width_mm===145&&observed.actual_arm_lengths_mm.every(v=>v===null),'confirmed thickness and facade; ambiguous arm endpoints not converted');
+check(observed.actual_worktop_thickness_mm===40&&observed.actual_cooking_narrow_front_width_mm===145&&observed.actual_arm_lengths_mm.every(v=>v===null),'confirmed thickness and facade; no direct rear arm measurement');
 check(eq(observed.actual_appliance_outer_dimensions_mm,{cooking_hob:[580,510],sink:[580,480]}),'appliance external sizes not cutouts');
 check(eq(observed.additional_owner_responses.map(v=>v.raw_mm),[{A:582,B:1005,E:40,G:145},{A1:2066,B1:1732}]),'raw owner dimensions retained');
+check(eq(observed.actual_front_arm_lengths_mm,[1732,2066])&&eq(observed.front_arm_source.labels,{A1:'sink',B1:'cooking'}),'owner annotated variant 1');
+check(eq(w.derived_arm_lengths_mm,[2332,2666])&&w.working_arm_lengths_mm.every((v,i)=>Math.abs(v-w.derived_arm_lengths_mm[i])<1e-8),'front lengths plus perpendicular depth derive full arms');
+check(Math.abs(w.wall_span_audit.sink.span_outside_source_face_mm-497.667763)<1e-6&&w.wall_span_audit.cooking.span_outside_source_face_mm<1e-6,'unresolved archive wall contact remains visible');
+const frontMut=open(d=>{const x=d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request;x.actual_front_arm_lengths_mm=[1742,2086];x.actual_depths_mm=[610,620];});
+const frontMutAudit=frontMut.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.worktop_datums;
+check(eq(frontMutAudit.derived_arm_lengths_mm,[2362,2696])&&frontMutAudit.working_arm_lengths_mm.every((v,i)=>Math.abs(v-frontMutAudit.derived_arm_lengths_mm[i])<1e-8),'front measurement and opposite depth mutation');
 const narrow=by(17093),narrowFace=narrow.parts.find((p,i)=>narrow.part_roles[i]==='front_0');
 check(Math.abs(narrowFace[4]-145)<1e-8,'physical narrow facade width');
 const thick=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.actual_worktop_thickness_mm=45;});

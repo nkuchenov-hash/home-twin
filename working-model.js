@@ -6493,7 +6493,11 @@ function reconstructKitchenCabinetry(db){
  const worktopDepth=arm=>obs.actual_depths_mm?.[arm==='cooking'?0:1]??null;
  const armDepth=arm=>{const a=arms[arm],ds=s.modules.filter(v=>v.arm===arm&&!v.special).map(v=>{const o=old(v.archive_id);return o.max[a.d]-o.min[a.d];}).sort((u,v)=>u-v);const measured=worktopDepth(arm);return measured==null?ds[Math.floor(ds.length/2)]:measured-(p.worktop_front_overhang_mm??0);};
  const sinkFront=wallPlane('sink')+armDepth('sink'),cookingFront=wallPlane('cooking')-armDepth('cooking');
- const armLength=arm=>obs.actual_arm_lengths_mm?.[arm==='cooking'?0:1]??null;
+ const armIndex=arm=>arm==='cooking'?0:1;
+ const frontLength=arm=>obs.actual_front_arm_lengths_mm?.[armIndex(arm)]??null;
+ const opposite=arm=>arm==='cooking'?'sink':'cooking';
+ const derivedArmLength=arm=>frontLength(arm)==null||worktopDepth(opposite(arm))==null?null:frontLength(arm)+worktopDepth(opposite(arm));
+ const armLength=arm=>obs.actual_arm_lengths_mm?.[armIndex(arm)]??derivedArmLength(arm);
  const cookingEnd=armLength('cooking')==null?old(93).max[1]:wallPlane('sink')+armLength('cooking'),sinkEnd=armLength('sink')==null?Math.min(...s.modules.filter(m=>m.arm==='sink').map(m=>old(m.archive_id).min[0])):wallPlane('cooking')-armLength('sink');
  assert(cookingEnd>sinkFront&&sinkEnd<cookingFront,'K06 valid arm length');
  const cookingBreakpoints=layout?.normalized_breakpoints.slice();
@@ -6572,12 +6576,17 @@ function reconstructKitchenCabinetry(db){
    audit.push({id,archive_id:o.id,arm,width_mm:W,depth_mm:depth,front_plane_mm:front,wall_plane_mm:plane,height_mm:height,plinth_height_mm:base-floor,body_bounds_xy_mm:bounds(corners),panels_top_to_bottom:m.panels.slice(),visible_span_mm:[lo,hi],hidden_corner_span_mm:hidden<0?[lo+hidden,lo]:null,fixed_corner_strip_mm:corner_strip_mm,working_source:(layout&&arm==='cooking'||sinkLayout&&arm==='sink')?'photo_ratio_on_archive_working_span':'archive_width_chain',field_verified:false});
   }
  }
+ const wallSpanAudit=Object.fromEntries(Object.entries(arms).map(([arm,a])=>{
+  const w=face(s.wall_face_ids[arm]).triangles.flat().map(v=>v[a.axis]),min=Math.min(...w),max=Math.max(...w),end=arm==='cooking'?cookingEnd:sinkEnd,corner=wallPlane(opposite(arm));
+  const lo=Math.min(corner,end),hi=Math.max(corner,end),contact=Math.max(0,Math.min(hi,max)-Math.max(lo,min));
+  return [arm,{source_face_id:s.wall_face_ids[arm],span_mm:max-min,working_arm_length_mm:hi-lo,span_outside_source_face_mm:Math.max(0,hi-lo-contact),field_verified:false}];
+ }));
  const ids=new Set(made.map(o=>o.id)),oldIds=s.modules.map(m=>m.archive_id);
  assert(ids.size===made.length&&r.photo_objects.every(o=>!ids.has(o.id)||o.feature_id===s.id),'K06 identity');
  r.photo_objects=[...r.photo_objects.filter(o=>!ids.has(o.id)),...made];
  db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,...oldIds])];
  db.meta.photo.archive_hidden_in_preview=[...new Set([...db.meta.photo.archive_hidden_in_preview,...oldIds])];
- s.runtime_audit={floor_z_mm:floor,top_z_mm:top,modules:audit,retained_archive_ids:s.retained_archive_ids.slice(),field_verified:false,photo_match_verified:false,worktop_datums:{top_world_z_mm:worktopTop,underside_world_z_mm:worktopTop==null?null:top,actual_height_mm:obs.actual_worktop_height_mm??null,actual_arm_lengths_mm:obs.actual_arm_lengths_mm??[null,null],actual_narrow_front_width_mm:obs.actual_cooking_narrow_front_width_mm??null,working_arm_lengths_mm:[cookingEnd-wallPlane('sink'),wallPlane('cooking')-sinkEnd],working_arm_end_world_mm:{cooking:cookingEnd,sink:sinkEnd},actual_depths_mm:obs.actual_depths_mm??[null,null],actual_plinth_height_mm:obs.actual_plinth_height_mm??null,actual_thickness_mm:obs.actual_worktop_thickness_mm??null,working_thickness_mm:thickness,working_front_overhang_mm:p.worktop_front_overhang_mm??null,front_planes_mm:Object.fromEntries(Object.entries(arms).map(([k,a])=>[k,worktopDepth(k)==null?null:wallPlane(k)-a.sign*worktopDepth(k)])),geometry_status:'datums_only_worktop_solid_and_cutouts_pending'}};
+ s.runtime_audit={floor_z_mm:floor,top_z_mm:top,modules:audit,retained_archive_ids:s.retained_archive_ids.slice(),field_verified:false,photo_match_verified:false,worktop_datums:{top_world_z_mm:worktopTop,underside_world_z_mm:worktopTop==null?null:top,actual_height_mm:obs.actual_worktop_height_mm??null,actual_arm_lengths_mm:obs.actual_arm_lengths_mm??[null,null],actual_front_arm_lengths_mm:obs.actual_front_arm_lengths_mm??[null,null],derived_arm_lengths_mm:['cooking','sink'].map(derivedArmLength),wall_span_audit:wallSpanAudit,actual_narrow_front_width_mm:obs.actual_cooking_narrow_front_width_mm??null,working_arm_lengths_mm:[cookingEnd-wallPlane('sink'),wallPlane('cooking')-sinkEnd],working_arm_end_world_mm:{cooking:cookingEnd,sink:sinkEnd},actual_depths_mm:obs.actual_depths_mm??[null,null],actual_plinth_height_mm:obs.actual_plinth_height_mm??null,actual_thickness_mm:obs.actual_worktop_thickness_mm??null,working_thickness_mm:thickness,working_front_overhang_mm:p.worktop_front_overhang_mm??null,front_planes_mm:Object.fromEntries(Object.entries(arms).map(([k,a])=>[k,worktopDepth(k)==null?null:wallPlane(k)-a.sign*worktopDepth(k)])),geometry_status:'datums_only_worktop_solid_and_cutouts_pending'}};
  for(const e of r.elevations){
   const arm=Object.keys(arms).find(k=>e.geometry?.faces?.includes(Number(s.wall_face_ids[k].slice(5))));if(!arm)continue;
   const a=arms[arm],pts=(e.geometry.faces||[]).flatMap(id=>face('face-'+id)?.triangles.flat()||[]);if(!pts.length)continue;
