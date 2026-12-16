@@ -139,19 +139,11 @@ const r = db.records;
     if(o.status==='owner_confirmed_dimension_roles'){assert.ok(!Object.hasOwn(o.depth_from_casing_plane_mm,'B'));assert.ok(Number.isFinite(o.rebate_width_including_seal_mm)&&o.rebate_width_including_seal_mm>0);assert.equal(o.rebate_contact_side,'corridor');}
    }
    const target=g.corridor_main_target,qp=ea.casing_to_passage?.target_profile;
-   if(qp&&f.clearance_observations&&[f.opposite_corridor_rebate_projection_mm,f.high_y_corridor_rebate_projection_mm,f.corridor_main_jamb_clear_span_mm].every(Number.isFinite)){
-    assert.ok(target,'SH-Q06b conditional corridor main-jamb edge range');
-    const [lo,hi]=qp.clear_mm,L=f.opposite_corridor_rebate_projection_mm,R=f.high_y_corridor_rebate_projection_mm;
-    const total=f.corridor_main_jamb_clear_span_mm-L-R-(hi-lo);
-    assert.equal(target.total_seal_projection_mm,total);assert.equal(target.field_verified,false);
-    if(total>=0){
-     assert.deepEqual(target.low_y_main_edge_range_mm,[lo-L-total,lo-L]);
-     assert.deepEqual(target.high_y_main_edge_range_mm,[hi+R,hi+R+total]);
-     for(const i of [0,1])assert.ok(Math.abs(target.high_y_main_edge_range_mm[i]-target.low_y_main_edge_range_mm[i]-f.corridor_main_jamb_clear_span_mm)<1e-7);
-     const meshes=r.plan_features.find(q=>q.entity_id==='shower-entry'&&q.kind==='door_opening_symbol').frame_section_source_ids.map(id=>r.architecture.find(q=>q.id===id).triangles.flat().map(p=>p[1])).map(ys=>[Math.min(...ys),Math.max(...ys)]).sort((a,b)=>a[0]-b[0]);
-     assert.deepEqual(target.working_jamb_y_ranges_mm,meshes);
-     assert.equal(target.minimum_extension_beyond_working_high_jamb_mm,Math.max(0,hi+R-meshes[1][1]));
-    }else{assert.equal(target.low_y_main_edge_range_mm,null);assert.equal(target.high_y_main_edge_range_mm,null);assert.equal(target.status,'incompatible_nonnegative_seal_projections');}
+   if(qp&&f.clearance_observations){
+    assert.ok(target,'SH-Q06c preserve conditional measured passage');
+    assert.deepEqual(target.clear_edges_y_mm,qp.clear_mm);
+    for(const k of ['total_seal_projection_mm','low_y_main_edge_range_mm','high_y_main_edge_range_mm','minimum_extension_beyond_working_high_jamb_mm'])assert.equal(target[k],null,'Do not infer '+k+' from unrelated depth profile');
+    assert.equal(target.status,'blocked_contact_face_corrected_lateral_endpoint_mapping_unknown');assert.equal(target.field_verified,false);
    }
    const audit=g.owner_section_clearance_audit;
    const clear=(main,right,left)=>[main,right,left].every(Number.isFinite)?main-right-left:null;
@@ -163,7 +155,7 @@ const r = db.records;
    assert.equal(audit.residual_mm,minimum===null?null:minimum-audit.owner_minimum_passage_mm);
    assert.equal(audit.field_verified,false);
    assert.equal(g.minimum_passage_depth_section,f.clearance_observations?.limiting_section??null);assert.equal(g.field_verified,false);
-   if(f.clearance_observations){const o=f.clearance_observations,s=g.owner_seal_clearance_audit;assert.equal(s.source_id,o.id);assert.equal(s.limiting_section,o.limiting_section);assert.equal(s.limiting_edges,o.limiting_edges);assert.equal(s.seal_contact_side,'corridor');assert.equal(s.seal_on_wet_side,false);assert.equal(s.corridor_calculated_clear_mm,expected[1]);assert.equal(s.owner_seal_clear_mm,m.contour_observations.clear_door_mm);assert.equal(s.additional_total_intrusion_mm,expected[1]-s.owner_seal_clear_mm);assert.equal(s.conditional_symmetric_projection_mm,s.additional_total_intrusion_mm/2);assert.equal(s.individual_seal_projection_mm,null);assert.equal(s.swing_toward_room_id,7);assert.equal(s.field_verified,false);}
+   if(f.clearance_observations){const o=f.clearance_observations,s=g.owner_seal_clearance_audit;assert.equal(s.source_id,o.id);assert.equal(s.limiting_section,o.limiting_section);assert.equal(s.limiting_edges,o.limiting_edges);assert.equal(s.seal_contact_side,'corridor');assert.equal(s.seal_on_wet_side,false);assert.equal(s.corridor_calculated_clear_mm,expected[1]);assert.equal(s.owner_seal_clear_mm,m.contour_observations.clear_door_mm);assert.equal(s.unexplained_clearance_residual_mm,expected[1]-s.owner_seal_clear_mm);assert.equal(s.additional_total_intrusion_mm,null);assert.equal(s.conditional_symmetric_projection_mm,null);assert.equal(s.seal_mount_face,o.owner_profile_correction?.seal_mount_face??null);assert.equal(s.seal_primary_compression_axis,o.owner_profile_correction?.seal_primary_compression_axis??null);assert.equal(s.individual_seal_projection_mm,null);assert.equal(s.swing_toward_room_id,7);assert.equal(s.field_verified,false);}
   }
   for(const [key,target] of [['depth',entry.depth_mm],['room_offset',entry.room_corner_to_outer_casing_mm],['corridor_offset',entry.corridor_corner_to_outer_casing_mm]]){
    const row=ea[key], [u,v]=row.points_xy_mm;

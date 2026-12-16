@@ -6530,23 +6530,14 @@ function syncShowerMeasuredFinish(db){
       const sections=[['wet',fp.wet_main_jamb_clear_span_mm,fp.high_y_wet_rebate_projection_mm,fp.opposite_wet_rebate_projection_mm],['corridor',fp.corridor_main_jamb_clear_span_mm,fp.high_y_corridor_rebate_projection_mm,fp.opposite_corridor_rebate_projection_mm]].map(([side,main,right,left])=>({side,main_span_mm:main,right_projection_mm:right,left_projection_mm:left,calculated_clear_mm:[main,right,left].every(Number.isFinite)?main-right-left:null}));
       const known=sections.every(q=>Number.isFinite(q.calculated_clear_mm)),minimum=known?Math.min(...sections.map(q=>q.calculated_clear_mm)):null,target=m.contour_observations.clear_door_mm;
       return {sections,calculated_two_section_minimum_mm:minimum,owner_minimum_passage_mm:target,residual_mm:minimum===null?null:minimum-target,source_status:'calculated_from_owner_observations_not_physical_mesh',field_verified:false};
-     })(),owner_seal_clearance_audit:fp.clearance_observations?(()=>{const o=fp.clearance_observations,base=fp.corridor_main_jamb_clear_span_mm-fp.high_y_corridor_rebate_projection_mm-fp.opposite_corridor_rebate_projection_mm,target=m.contour_observations.clear_door_mm;return {source_id:o.id,limiting_section:o.limiting_section,limiting_edges:o.limiting_edges,seal_contact_side:o.seal_contact_side,seal_on_wet_side:o.seal_on_wet_side,corridor_calculated_clear_mm:base,owner_seal_clear_mm:target,additional_total_intrusion_mm:base-target,individual_seal_projection_mm:o.individual_seal_projection_mm,conditional_symmetric_projection_mm:(base-target)/2,swing_toward_room_id:o.swing_toward_room_id,field_verified:false};})():null,minimum_passage_depth_section:fp.clearance_observations?.limiting_section??null,source_refs:[...f.frame_section_source_ids,stopId],status:'distinct_depth_sections_not_yet_reconstructed',field_verified:false};
+     })(),owner_seal_clearance_audit:fp.clearance_observations?(()=>{const o=fp.clearance_observations,base=fp.corridor_main_jamb_clear_span_mm-fp.high_y_corridor_rebate_projection_mm-fp.opposite_corridor_rebate_projection_mm,target=m.contour_observations.clear_door_mm;return {source_id:o.id,limiting_section:o.limiting_section,limiting_edges:o.limiting_edges,seal_contact_side:o.seal_contact_side,seal_on_wet_side:o.seal_on_wet_side,corridor_calculated_clear_mm:base,owner_seal_clear_mm:target,unexplained_clearance_residual_mm:base-target,seal_mount_face:o.owner_profile_correction?.seal_mount_face??null,seal_primary_compression_axis:o.owner_profile_correction?.seal_primary_compression_axis??null,individual_seal_projection_mm:o.individual_seal_projection_mm,conditional_symmetric_projection_mm:null,additional_total_intrusion_mm:null,swing_toward_room_id:o.swing_toward_room_id,field_verified:false};})():null,minimum_passage_depth_section:fp.clearance_observations?.limiting_section??null,source_refs:[...f.frame_section_source_ids,stopId],status:'distinct_depth_sections_not_yet_reconstructed',field_verified:false};
     }
-    // SH-Q05/Q06b: locate the admissible corridor main-jamb edges from the
-    // two seal edges. Individual rubber protrusions are not measured; never
-    // assume a symmetric split or move an existing solid to hide a residual.
+    // The owner corrected the sketch: the gasket contacts the leaf on the
+    // rebate face. Its compression depth is not a measured lateral intrusion.
+    // Keep the 580 mm observation and the section residual independent.
     const fpAudit=room.geometry.shower_entry_observation_audit.frame_depth_profile;
     if(targetProfile&&fp?.clearance_observations&&fpAudit){
-     const left=fp.opposite_corridor_rebate_projection_mm,right=fp.high_y_corridor_rebate_projection_mm;
-     const main=fp.corridor_main_jamb_clear_span_mm,[clearLow,clearHigh]=targetProfile.clear_mm;
-     if([left,right,main,clearLow,clearHigh].every(Number.isFinite)){
-      const total=main-left-right-(clearHigh-clearLow);
-      const f=r.plan_features.find(q=>q.entity_id==='shower-entry'&&q.kind==='door_opening_symbol');
-      const jambs=f.frame_section_source_ids.map(id=>r.architecture.find(q=>q.id===id)).sort((a,b)=>ext(a.triangles.flat(),1)[0]-ext(b.triangles.flat(),1)[0]);
-      const working=jambs.map(q=>ext(q.triangles.flat(),1));
-      const low=total>=0?[clearLow-left-total,clearLow-left]:null,high=total>=0?[clearHigh+right,clearHigh+right+total]:null;
-      fpAudit.corridor_main_target={source_ids:['SH-Q05',fp.id,fp.clearance_observations.id],reference:targetProfile.reference,clear_edges_y_mm:[clearLow,clearHigh],total_seal_projection_mm:total,low_y_main_edge_range_mm:low,high_y_main_edge_range_mm:high,working_jamb_y_ranges_mm:working,minimum_extension_beyond_working_high_jamb_mm:high?Math.max(0,high[0]-working[1][1]):null,status:total>=0?'conditional_range_not_measured':'incompatible_nonnegative_seal_projections',field_verified:false};
-     }
+     fpAudit.corridor_main_target={source_ids:['SH-Q05',fp.id,fp.clearance_observations.id,'SH-Q06c'],reference:targetProfile.reference,clear_edges_y_mm:targetProfile.clear_mm.slice(),total_seal_projection_mm:null,low_y_main_edge_range_mm:null,high_y_main_edge_range_mm:null,minimum_extension_beyond_working_high_jamb_mm:null,status:'blocked_contact_face_corrected_lateral_endpoint_mapping_unknown',field_verified:false};
     }
     room.geometry.shower_entry_observation_audit.casing_to_passage={source_id:'SH-Q05',status:[K,L,M].every(q=>q.observed_mm!=null)?'owner_measurements_present':'awaiting_owner',K,L,M,actual_wet_minus_corridor_outer_edge_mm:L.actual_mm-K.actual_mm,target_wet_minus_corridor_outer_edge_mm:targetShift,target_profile:targetProfile,field_verified:[K,L,M].every(q=>q.field_verified)};
    }
