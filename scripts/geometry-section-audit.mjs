@@ -571,9 +571,20 @@ function verifyDoorApertureEvidence(db,view){
    assert.equal(q.differences_mm.working_clear_minus_archive_span,null);
   }
   if(q.entity_id==='bathroom-door-63'&&db.survey.p0_junction_owner_measurements){
-   assert.equal(q.clear_passage.span_mm,null);
-   assert.equal(q.clear_passage.width_mm,null);
-   assert.equal(q.differences_mm.working_clear_minus_archive_span,null);
+   const observed=db.survey.p0_junction_owner_measurements.bathroom.minimum_clear_passage_mm;
+   if(observed==null){assert.equal(q.clear_passage.span_mm,null);assert.equal(q.clear_passage.width_mm,null);assert.equal(q.differences_mm.working_clear_minus_archive_span,null);}
+   else {
+    assert.ok(Math.abs(q.clear_passage.width_mm-observed)<1e-8);
+    assert.ok(Math.abs(q.clear_passage.residual_mm)<1e-8);
+    assert.equal(q.clear_passage.actual_minimum_width_mm,observed);
+    const stops=q.clear_passage.source_ids.map(id=>view.working.surfaces.filter(s=>s.entity_id===id).flatMap(s=>s.pts));
+    assert.ok(stops.every(s=>s.length));
+    const min=[range(stops[0])[1],range(stops[1])[0]];
+    assert.deepEqual(q.clear_passage.span_mm,min);
+    assert.ok(Math.abs(min[1]-min[0]-observed)<1e-8);
+    assert.equal(f.minimum_clear_passage_mm,observed);
+    assert.equal(f.stop_section.length,2);
+   }
    assert.deepEqual(q.frame_body_span.span_mm,range(f.points));
    assert.equal(f.width_measurement_role,'maximum_inner_frame_body_span_not_minimum_clear_passage');
   }else assert.deepEqual(q.clear_passage.span_mm,range(f.points));
@@ -976,7 +987,7 @@ function verifyOwnerJunctionMeasurements(db,view){
  assert.ok(near(bathTrim,o.bathroom.room_side_left_casing_width_mm));
  assert.ok(near(officeTrim,o.office.corridor_side_left_casing_width_mm));
  const e=r.door_aperture_evidence.find(q=>q.entity_id==='bathroom-door-63');
- assert.equal(e.clear_passage.actual_minimum_width_mm,null);
+ assert.equal(e.clear_passage.actual_minimum_width_mm,o.bathroom.minimum_clear_passage_mm??null);
  assert.equal(e.concealed_structural_aperture.field_verified,false);
  const ofloor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===4).geometry.floor_id),hall=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3).geometry.floor_id);
  const rc=office.casings.find(q=>q.entity_id==='office-entry-shared-frame-trim-hall-right-edges'),cl=office.casings.find(q=>q.entity_id==='office-entry-shared-frame-trim-room-left-edges'),cr=office.casings.find(q=>q.entity_id==='office-entry-shared-frame-trim-room-right-edges');
@@ -994,19 +1005,23 @@ function verifyOwnerJunctionMeasurements(db,view){
  const center=(x(office.points,'min')+x(office.points,'max'))/2,ys=office.jambs.flat().map(p=>p[1]);
  const roomRun=faceRun(ofloor,Math.max(...ys),center),hallRun=faceRun(hall,Math.min(...ys),center);
  const actual={A:roomRun[1]-x(rc.points,'max'),B:x(cl.points,'min')-hallRun[0],C:hallRun[1]-x(cr.points,'max')};
+ const rightTrim=trim(office,cr.entity_id,0);
+ if(o.office.corridor_side_right_casing_width_mm!=null)assert.ok(near(rightTrim,o.office.corridor_side_right_casing_width_mm));
+ const targetCorners=[x(cl.points,'min')-o.office.corridor_side_left_corner_to_outer_casing_mm,x(cr.points,'max')+o.office.corridor_side_right_corner_to_outer_casing_mm];
+ const chain={current_width_mm:hallRun[1]-hallRun[0],target_width_mm:targetCorners[1]-targetCorners[0],working_corner_x_mm:hallRun,target_corner_x_mm:targetCorners,corner_displacement_mm:targetCorners.map((v,i)=>v-hallRun[i]),field_verified:false};
  const jambs=e.installed_frame.source_ids.map(id=>r.architecture.find(q=>q.id===id).triangles.flat()).sort((a,b)=>Math.min(...a.map(p=>p[1]))-Math.min(...b.map(p=>p[1])));
  const inner=[Math.max(...jambs[0].map(p=>p[1])),Math.min(...jambs[1].map(p=>p[1]))];
  assert.deepEqual(e.frame_body_span.span_mm,inner);
  assert.ok(near(inner[1]-inner[0],o.bathroom.maximum_inner_frame_body_span_mm));
  assert.ok(near(e.frame_body_span.residual_mm,0));
- assert.equal(e.clear_passage.width_mm,null);
+ assert.equal(e.clear_passage.width_mm,o.bathroom.minimum_clear_passage_mm??null);
  assert.equal(e.clear_passage.central_stop_present,true);
  const shift=(floor)=>({...floor,rings:floor.rings.map(ring=>ring.map(p=>[p[0]+400,p[1]-700]))});
  for(const [floor,y,run] of [[ofloor,Math.max(...ys),roomRun],[hall,Math.min(...ys),hallRun]]){
   const moved=faceRun(shift(floor),y-700,center+400);
   assert.ok(moved.every((v,i)=>near(v,run[i]+400)));
  }
- return {bathroom:{maximum_body_span_mm:width,frame_depth_mm:depth,left_casing_width_mm:bathTrim,minimum_clear_passage_mm:null},office:{left_corridor_casing_width_mm:officeTrim,working_corner_clearance_mm:actual,observed_corner_clearance_mm:{A:o.office.room_side_left_corner_to_outer_casing_mm,B:o.office.corridor_side_left_corner_to_outer_casing_mm,C:o.office.corridor_side_right_corner_to_outer_casing_mm},residual_mm:{A:actual.A-o.office.room_side_left_corner_to_outer_casing_mm,B:actual.B-o.office.corridor_side_left_corner_to_outer_casing_mm,C:actual.C-o.office.corridor_side_right_corner_to_outer_casing_mm}},field_verified:false};
+ return {bathroom:{maximum_body_span_mm:width,frame_depth_mm:depth,left_casing_width_mm:bathTrim,minimum_clear_passage_mm:e.clear_passage.width_mm},office:{left_corridor_casing_width_mm:officeTrim,right_corridor_casing_width_mm:rightTrim,dimension_chain:chain,working_corner_clearance_mm:actual,observed_corner_clearance_mm:{A:o.office.room_side_left_corner_to_outer_casing_mm,B:o.office.corridor_side_left_corner_to_outer_casing_mm,C:o.office.corridor_side_right_corner_to_outer_casing_mm},residual_mm:{A:actual.A-o.office.room_side_left_corner_to_outer_casing_mm,B:actual.B-o.office.corridor_side_left_corner_to_outer_casing_mm,C:actual.C-o.office.corridor_side_right_corner_to_outer_casing_mm}},field_verified:false};
 }
 report.owner_junction_measurements=verifyOwnerJunctionMeasurements(db,view);
 assert.deepEqual(verifyOwnerJunctionMeasurements(reopened,reopenedView),report.owner_junction_measurements);
