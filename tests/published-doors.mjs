@@ -273,7 +273,8 @@ try {
   const inspection=window.homeTwinInspection,a=window.twinGeometry.database.records.large_cupboard_outer_height_audit,h=a.hall_header;
   if(!h)throw Error('C05 hall header audit missing');
   inspection.selectRoom(3);
-  const pose=view.state.pose,state=inspection.camera(pose),capture=inspection.capture({reuseRenderedFrame:true});
+  // Diagnostic state includes orthoHeight:0 for perspective; omit it when replaying.
+  const {pos,yaw,pitch,fov}=view.state.pose,pose={pos,yaw,pitch,fov},state=inspection.camera(pose),capture=inspection.capture({reuseRenderedFrame:true});
   const im=new Image();im.src=capture.png;await im.decode();
   const canvas=document.createElement('canvas');canvas.width=im.width;canvas.height=im.height;
   const ctx=canvas.getContext('2d');ctx.drawImage(im,0,0);
