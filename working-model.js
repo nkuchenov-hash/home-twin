@@ -5916,7 +5916,9 @@ function reconstructKitchenCabinetry(db){
    function add(t0,t1,d0,d1,z0,z1,color,role,meta){
     const A=world(t0,d0,z0),B=world(t1,d1,z1),q=A.map((v,i)=>Math.min(v,B[i])),extents=A.map((v,i)=>Math.abs(v-B[i]));
     assert(extents.every(v=>v>0),'K06 positive '+role);
-    const part=[...q,...extents,color];if(meta)part.push(meta);parts.push(part);roles.push(role);return part;
+    assert(Array.isArray(color)&&color.length===4&&color.every(v=>Number.isInteger(v)&&v>=0&&v<=255)&&color[3]===255,'K06 opaque RGBA '+role);
+    const hex='#'+color.slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join('');
+    const part=[...q,...extents,hex];if(meta)part.push(meta);parts.push(part);roles.push(role);return part;
    }
    const g=p.reveal_mm,t=p.front_thickness_mm;
    add(0,W,t,depth,base,top,p.body_rgba,'carcass');
