@@ -4225,10 +4225,10 @@ function openDatabase(D,db){
  completeCommonBaseboards(db);
  syncFinalLivingDimensions(db);
  syncWardrobeCabinetDepth(db);
- syncFinalElevationSchedules(db);
  syncLivingCeilingCornice(db);
  syncLivingCeilingPowerOpening(db);
  reconcileFinalRoomAreas(db);
+ syncFinalElevationSchedules(db);
  applyArchiveExclusions(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
