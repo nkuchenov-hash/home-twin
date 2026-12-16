@@ -5733,6 +5733,19 @@ function syncShowerMeasuredFinish(db){
 
 // BR-03: measured longitudinal depth; absolute anchor remains provisional.
 // BR-03: measured clear height; the horizontal extent follows the shared physical floor.
+// BR-Q01c: smooth side is -X when viewed from entrance toward end window.
+function auditBedroomEndWindowDatum(db){
+ const r=db.records,g=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16')?.geometry_verification,o=g?.window_corner_observation;
+ if(!o)return;
+ const [west,y]=r.rooms.find(q=>q.id===1).geometry.bounds;
+ const wall=r.architecture.find(q=>q.id===o.reference_ids[0]),reveal=r.architecture.find(q=>q.id===o.reference_ids[1]);
+ const wp=wall.triangles.flat(),x=wp[0][0],edge=Math.min(...reveal.triangles.flat().filter(p=>Math.abs(p[1]-y)<.001).map(p=>p[0]));
+ assert(wp.every(p=>Math.abs(p[0]-x)<.001)&&Math.abs(x-west)<.001&&Number.isFinite(edge)&&edge>x,'BR-Q01c physical corner and reveal');
+ const W=g.actual_clear_span_x_mm,targetWest=edge-o.distance_mm,targetEast=targetWest+W,offset=g.corner_observation.right_outer_casing_to_corner_mm;
+ const trim=r.architecture.find(q=>q.id===g.corner_observation.reference_ids[0]),trimEdge=Math.max(...trim.triangles.flat().map(p=>p[0]));
+ r.bedroom_window_datum_audit={id:o.id,source_refs:o.reference_ids.slice(),actual_mm:edge-x,observed_mm:o.distance_mm,residual_mm:edge-x-o.distance_mm,working_west_x_mm:x,working_reveal_x_mm:edge,conditional_west_if_window_fixed_mm:targetWest,conditional_east_if_window_fixed_mm:targetEast,conditional_trim_edge_if_window_fixed_mm:targetEast-offset,working_trim_edge_x_mm:trimEdge,conditional_reveal_if_west_fixed_mm:x+o.distance_mm,conditional_east_if_west_fixed_mm:x+W,conditional_trim_if_west_fixed_mm:x+W-offset,datum_status:'relative_owner_observation_absolute_world_anchors_unverified',field_verified:false};
+}
+
 function syncBedroomMeasuredCeiling(db){
  const r=db.records,g=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16')?.geometry_verification;
  const h=g?.actual_finished_ceiling_mm;if(h==null)return;
@@ -5950,6 +5963,7 @@ function openDatabase(D,db){
  syncMeasuredEntryCoatRack(db);
  syncBedroomShelfChain(db);
  syncBedroomMeasuredCeiling(db);
+ auditBedroomEndWindowDatum(db);
  reconstructSmallCupboardPhoto(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);

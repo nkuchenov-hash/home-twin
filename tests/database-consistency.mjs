@@ -402,6 +402,13 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
   assert.ok(Math.abs(a[1]-shelf.preview_bounds[0][1])<.001&&Math.abs(b[1]-shelf.preview_bounds[1][1])<.001,'Bedroom shelf physical parts and preview bounds disagree');
   report('bedroom-clear-span-skirting',planes[1]-planes[0],g.actual_clear_span_between_skirting_mm,p.linear_tolerance_mm,'mm');
   report('bedroom-clear-length',Y-y,g.actual_clear_span_y_mm,p.linear_tolerance_mm,'mm');
+  if(g.window_corner_observation){
+   const o=g.window_corner_observation,side=r.architecture.find(q=>q.id===o.reference_ids[0]),reveal=r.architecture.find(q=>q.id===o.reference_ids[1]),pts=side.triangles.flat(),plane=pts[0][0];
+   assert.ok(pts.every(q=>Math.abs(q[0]-plane)<.001)&&Math.abs(plane-x)<.001,'BR-Q01c west face and floor contact');
+   const edge=Math.min(...reveal.triangles.flat().filter(q=>Math.abs(q[1]-y)<.001).map(q=>q[0]));
+   assert.ok(Number.isFinite(edge)&&edge>plane,'BR-Q01c nearest physical reveal');
+   report('bedroom-end-window-smooth-corner',edge-plane,o.distance_mm,p.linear_tolerance_mm,'mm');
+  }
   report('bedroom-shelf-depth',b[1]-a[1],seg[1],p.linear_tolerance_mm,'mm');
   report('bedroom-entry-wall-to-shelf',Y-b[1],seg[0],p.linear_tolerance_mm,'mm');
   report('bedroom-shelf-to-window-wall',a[1]-y,seg[2],p.linear_tolerance_mm,'mm');
