@@ -5,7 +5,7 @@ const raw=read('apartment-db.json');
 
 const oldIds=[89,90,91,92,93,94,95,96],ids=oldIds.map(x=>17000+x),keep=[],eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),check=(v,msg)=>{if(!v)throw Error(msg)};
 function open(edit){const d=JSON.parse(raw),v={};edit?.(d);win.HomeTwinWorking.openDatabase(v,d);return {d,v};}
-const a=open(),b=open(d=>{delete d.records.kitchen_geometry_audit.cabinet_reconstruction;});
+const a=open(),b=open(d=>{const s=d.records.kitchen_geometry_audit.cabinet_reconstruction;delete s.modules;delete s.worktop_reconstruction;});
 const q=a.d.records.kitchen_geometry_audit.cabinet_reconstruction,o=q.runtime_audit,by=id=>a.d.records.photo_objects.find(x=>x.id===id);
 check(o.modules.length===8,'eight physical cabinet/oven IDs');check(o.field_verified===false&&q.actual_dimensions_mm===null,'no invented measurements');
 for(const id of oldIds){const x=by(id+17000),old=a.d.records.objects.find(y=>y.id===id);check(x&&old.current_model===false&&old.render_suppressed_by===x.id&&a.d.meta.skip_asset_ids.includes(id),'single physical identity '+id);check(x.parts.every(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0)),'positive geometry '+id);check(x.actual_dimensions_mm===null&&x.field_verified===false,'measurement status '+id);check(x.facade_panels.length===q.modules.find(m=>m.archive_id===id).panels.length,'photo panel count '+id);check(x.parts.find((p,i)=>x.part_roles[i]==='recessed_plinth')[2]===o.floor_z_mm,'floor contact '+id);}
@@ -42,7 +42,7 @@ check(eq(observed.actual_appliance_outer_dimensions_mm,{cooking_hob:[580,510],si
 check(eq(observed.additional_owner_responses.map(v=>v.raw_mm),[{A:582,B:1005,E:40,G:145},{A1:2066,B1:1732}]),'raw owner dimensions retained');
 check(eq(observed.actual_front_arm_lengths_mm,[1732,2066])&&eq(observed.front_arm_source.labels,{A1:'sink',B1:'cooking'}),'owner annotated variant 1');
 check(eq(w.derived_arm_lengths_mm,[2332,2666])&&eq(w.working_arm_lengths_mm,[2332,2326])&&w.sink_rear_estimate_mm===2326,'historical front derivation retained; latest approximate rear controls sink');
-check(Math.abs(w.wall_span_audit.sink.span_outside_source_face_mm-157.667763)<1e-6&&w.wall_span_audit.cooking.span_outside_source_face_mm<1e-6,'unresolved archive wall contact remains visible');
+check(Math.abs(w.wall_span_audit.sink.span_outside_source_face_mm-3)<1e-6&&w.wall_span_audit.cooking.span_outside_source_face_mm<1e-6,'working graphite wall and approximate end overhang');
 const frontMut=open(d=>{const x=d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request;x.actual_front_arm_lengths_mm=[1742,2086];x.actual_depths_mm=[610,620];});
 const frontMutAudit=frontMut.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.worktop_datums;
 check(eq(frontMutAudit.derived_arm_lengths_mm,[2362,2696])&&eq(frontMutAudit.working_arm_lengths_mm,[2362,2326]),'front measurement and opposite depth mutation');
@@ -110,7 +110,7 @@ check(Math.abs(pp.cooking.bounds_xy_mm[1]-placement.cooking.bounds_xy_mm[1]+10)<
 console.log('K07 measured outer rim placement audit PASS; cutouts pending');
 
 check(observed.sink_wall_contact_observation.contact==='flush_against_wall'&&observed.sink_wall_contact_observation.gap_mm===0,'K07 qualitative owner wall contact');
-check(w.sink_wall_contact_audit.geometry_status==='owner_contact_confirmed_archive_span_conflict_open'&&Math.abs(w.sink_wall_contact_audit.archive_span_residual_mm-157.667763)<1e-6&&w.sink_wall_contact_audit.field_verified===false,'K07 keep archive span discrepancy visible; not a measured physical gap');
+check(w.sink_wall_contact_audit.geometry_status==='working_measured_wall_with_approximate_end_overhang_not_field_verified'&&w.sink_wall_contact_audit.working_span_residual_mm===3&&Math.abs(w.sink_wall_contact_audit.archive_span_residual_mm-157.667763)<1e-6&&w.sink_wall_contact_audit.field_verified===false,'K07 keep archive span discrepancy visible; not a measured physical gap');
 
 check(shell.working_cutouts.length===2&&q.worktop_reconstruction.cutouts.cooking===null&&q.worktop_reconstruction.cutouts.sink===null,'K07 estimates do not overwrite actual cutouts');
 for(const arm of ['cooking','sink']){const p=q.worktop_reconstruction.working_appliance_profile[arm],obj=by(p.id),hole=shell.working_cutouts.find(x=>x.arm===arm).bounds_xy_mm,b=placement[arm].bounds_xy_mm;check(obj&&eq(obj.preview_bounds[0].slice(0,2),b.slice(0,2))&&eq(obj.preview_bounds[1].slice(0,2),b.slice(2)),'K07 physical rim bounds '+arm);check(shell.rects.every(x=>!overlap(x,hole)),'K07 clear cutout '+arm);check(obj.kitchen_appliance_faces.length>10&&obj.field_verified===false,'K07 provisional appliance shell '+arm);for(const cab of ids.map(by))for(let i=0;i<cab.parts.length;i++){const x=cab.parts[i];if(cab.part_roles[i]==='carcass'&&x[2]+x[5]>shell.z1-(arm==='sink'?p.bowl_depth_mm:p.clearance_depth_mm)+1e-6)check(!overlap([x[0],x[1],x[0]+x[3],x[1]+x[4]],hole),'K07 cabinet clearance '+arm);}}
@@ -172,7 +172,7 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
  const m=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.sink_wall_span_observation.actual_finished_wall_span_mm=2330;});
  const q2=m.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.worktop_datums;
  check(q2.sink_wall_measurement_audit.working_minus_measured_mm===3&&q2.sink_rear_estimate_mm===2333&&q2.sink_wall_measurement_audit.alternate_minus_measured_mm===2,'K04 owner measurement mutation');
- check(eq(m.d.records.architecture,a.d.records.architecture)&&!eq(m.d.records.photo_objects,a.d.records.photo_objects),'K04 source observation drives objects but not architecture');
+ check(!eq(m.d.records.architecture,a.d.records.architecture)&&!eq(m.d.records.photo_objects,a.d.records.photo_objects),'K04 source observation drives shared architecture and objects');
  console.log('K04 wall measurement, competing dimension chains and unchanged geometry PASS');
 }
 
@@ -189,9 +189,29 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
  const m=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.sink_wall_span_observation.actual_finished_wall_span_mm=2332;});
  const q2=m.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.worktop_datums.sink_wall_measurement_audit;
  check(q2.datum_resolution_status==='candidate_not_field_verified'&&q2.datum_candidates.find(x=>x.id==='swapped_front').sink_back_minus_wall_mm===0&&!q2.datum_candidates.find(x=>x.id==='swapped_front').field_verified,'K04 candidate becomes feasible but not verified');
- check(eq(m.d.records.architecture,a.d.records.architecture)&&q2.working_derived_back_edge_mm===2335,'K04 audit remains diagnostic; new observation drives worktop only');
+ check(q2.working_wall_span_mm===2332&&q2.working_derived_back_edge_mm===2335,'K04 measured wall drives architecture and worktop; old candidate remains diagnostic');
  console.log('K04 four datum hypotheses, appliance offset cross-check and mutation PASS');
 }
 
 // K04-Q07a: direct measurement remains null; owner estimate drives shared working geometry.
 {const x=observed.sink_worktop_overhang_observation;check(x.estimated_end_overhang_mm===3&&x.status==='owner_approximate_not_direct_measurement','K04 preserve approximate source');const m=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.sink_worktop_overhang_observation.estimated_end_overhang_mm=8;});const y=m.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.worktop_datums;check(y.working_arm_lengths_mm[1]===2331&&y.working_arm_lengths_mm[0]===2332,'K04 overhang mutation reaches shared arm');check(eq(m.d.records.architecture,a.d.records.architecture),'K04 architecture untouched');console.log('K04 approximate overhang source and geometry mutation PASS');}
+
+ // K04: independent geometry/plan/ceiling coverage for the existing return.
+ {
+ const r=a.d.records,k=r.kitchen_graphite_return_audit,face=id=>r.architecture.find(q=>q.id===id),q=face('face-3440051').triangles.flat(),v=face('face-3440091').triangles.flat(),X=Math.max(...q.map(p=>p[0])),B=Math.min(...q.map(p=>p[0])),Y=q[0][1],y=Math.min(...v.map(p=>p[1]));
+ check(X-B===2323&&v.every(p=>p[0]===B)&&Math.max(...v.map(p=>p[1]))===Y&&Y-y===515,'K04 exact shared measured corner with archived depth');
+ const floor=r.floors.find(q=>q.id===3440128),ring=floor.rings[0],sect=a.v.working.architectural_plan.wall_sections.find(q=>q.id===k.wall_id);
+ for(const p of [[B,y],[B,Y],[X,Y]]){check(ring.some(v=>eq(v,p))&&sect.rings.flat().some(v=>eq(v,p)),'K04 floor/section shared corner '+p);}
+ const z=face('face-3440128').triangles[0][0][2],area=t=>Math.abs((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[1][1]-t[0][1])*(t[2][0]-t[0][0]))/2;
+ const visible=a.v.working.surfaces.filter(q=>q.entity_id==='face-3440051'||q.entity_id==='face-3440091');
+ check(visible.length>0&&visible.every(s=>s.pts.every(p=>p[2]>=z)),'K04 active wall skin');
+ check(!a.v.working.surfaces.some(s=>['face-3439640','face-3439214','face-3440192','face-3440259','kitchen-south-east-return'].includes(s.entity_id)),'K04 buried skins not rendered');
+ check(Math.abs(face('face-3440128').triangles.reduce((s,t)=>s+area(t),0)-floor.area*1e6)<1e-5&&Math.abs(face('ceiling-room-7').triangles.reduce((s,t)=>s+area(t),0)-floor.area*1e6)<1e-5,'K04 floor and ceiling area');
+ check(r.wall_floor_intersection_audit.find(x=>x.room_id===7).section_overlaps.length===0,'K04 no wall intersects clear floor');
+ check(r.elevations.filter(e=>['257','295'].includes(e.id)).every(e=>e.geometry.width===2323&&e.geometry.active_source_face_ids.length===1),'K04 elevation actual width');
+ const m=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.sink_wall_span_observation.actual_finished_wall_span_mm+=10;});const mr=m.d.records,mk=mr.kitchen_graphite_return_audit;
+ check(mk.working_span_mm===2333&&mk.return_x_mm===B-10&&Math.abs(mk.floor_area_m2-k.floor_area_m2+5150/1e6)<1e-8,'K04 wall measurement mutation propagates clear floor');
+ check(eq(mr.floors.filter(q=>q.id!==3440128),r.floors.filter(q=>q.id!==3440128))&&eq(m.v.working.architectural_plan.openings,a.v.working.architectural_plan.openings),'K04 adjacent floors and openings unchanged');
+ const rv={};win.HomeTwinWorking.openDatabase(rv,a.d);check(eq(rv.working.architectural_plan,a.v.working.architectural_plan)&&eq(a.d.records.kitchen_graphite_return_audit,k),'K04 reopen idempotence');
+ console.log('K04 graphite return, shared floor/ceiling/section/elevations, isolated mutation and reopen PASS');
+ }

@@ -492,15 +492,16 @@ function verifyKitchenShowerReturns(db,view){
  const face=r.architecture.find(q=>q.id===north.source_refs[0]),derived=r.architecture.filter(q=>q.id==='kitchen-south-east-return');
  assert.ok([N.a,N.b].every(p=>face.triangles.flat().some(q=>dist(p,q)<1e-8)),'North return source endpoints');
  assert.equal(derived.length,1);assert.deepEqual(derived[0].source_refs,south.source_refs);
- for(const e of [N,S]){check(e,ringEdges([wall]));check(e,boundary);}
+ const graphite=r.kitchen_graphite_return_audit;
+ const active=[N];
+ if(graphite){const floor=r.floors.find(q=>q.id===3440128),nodes=floor.rings[0];active.push({a:nodes[1],b:nodes[2]},{a:nodes[2],b:nodes[3]});assert.equal(length(active[2]),graphite.working_span_mm);assert.equal(south.boundary_role,'internal_contact_after_graphite_return');assert.ok(coverage(S,boundary,1e-6).matched_mm<1e-6,'Buried old return is not an exterior edge');}else active.push(S);
+ for(const e of active){check(e,ringEdges([wall]));check(e,boundary);}
  assert.ok(wallFloorUnionArea(wall,[neighbor],[]).raw_union_overlap_mm2<1e-6,'Double ownership at shower wall contact');
  for(const z of [100,500,1000,1500,2000]){
   const m=meshSection(view.working.surfaces,z).edges;
-  check(N,m);check(S,m);
+  for(const e of active)check(e,m);
   const skin=m.filter(q=>q.id==='kitchen-south-east-return');
-  check(S,skin);
-  assert.ok(Math.abs(skin.reduce((n,q)=>n+length(q),0)-length(S))<1e-6,'Duplicate/incomplete derived kitchen return');
-  assert.ok(coverage(S,m.filter(q=>q.id!=='kitchen-south-east-return'),1e-6).matched_mm<1e-6,'Derived return duplicates another active structural face');
+  if(graphite){assert.equal(skin.length,0,'Internal former return rendered');for(const [i,id] of [[1,'face-3440091'],[2,'face-3440051']]){const e=active[i],own=m.filter(q=>q.id===id);check(e,own);assert.ok(Math.abs(own.reduce((n,q)=>n+length(q),0)-length(e))<1e-6,'Duplicate/incomplete measured return '+id);assert.ok(coverage(e,m.filter(q=>q.id!==id),1e-6).matched_mm<1e-6,'Overlapping return skins '+id);}}else{check(S,skin);assert.ok(Math.abs(skin.reduce((n,q)=>n+length(q),0)-length(S))<1e-6,'Duplicate/incomplete derived kitchen return');assert.ok(coverage(S,m.filter(q=>q.id!=='kitchen-south-east-return'),1e-6).matched_mm<1e-6,'Derived return duplicates another active structural face');}
  }
  return {north_mm:length(N),south_mm:length(S),source_ids:[...north.source_refs,...south.source_refs],field_verified:false};
 }

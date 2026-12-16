@@ -1931,10 +1931,11 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
   const at=p=>surfaces.filter(s=>{const [a,b,c]=s.pts,k=[cross(a,b,p),cross(b,c,p),cross(c,a,p)];return k.every(v=>v>1e-7)||k.every(v=>v< -1e-7)});
   for(let i=Math.floor((x-ox)/pitch);ox+i*pitch<X;i++)for(let j=Math.floor((y-oy)/pitch);oy+j*pitch<Y;j++){
    const p=[ox+(i+.39)*pitch,oy+(j+.53)*pitch];if(p[0]<=x||p[0]>=X||p[1]<=y||p[1]>=Y)continue;
-   const s=at(p);
+   const s=at(p),ret=r.kitchen_graphite_return_audit;
+   if(ret&&p[0]>ret.return_x_mm&&p[1]<y+ret.return_depth_mm){assert.equal(s.length,0,'Kitchen tiles behind return');continue;}
    assert.equal(s.length,1,'Kitchen tile gap or overlap');assert.deepEqual(s[0].color,f.colors[((i+j+f.working_phase)%2+2)%2]);
   }
-  for(let i=0;i<19;i++)for(let j=0;j<17;j++)assert.equal(at([x+(X-x)*(i+.37)/19,y+(Y-y)*(j+.61)/17]).length,1,'Kitchen floor coverage');
+  for(let i=0;i<19;i++)for(let j=0;j<17;j++){const p=[x+(X-x)*(i+.37)/19,y+(Y-y)*(j+.61)/17],ret=r.kitchen_graphite_return_audit;assert.equal(at(p).length,ret&&p[0]>ret.return_x_mm&&p[1]<y+ret.return_depth_mm?0:1,'Kitchen floor coverage');}
   return {area,count:surfaces.length};
  };
  assert.deepEqual(r.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor').actual_dimensions_mm,[315,315]);

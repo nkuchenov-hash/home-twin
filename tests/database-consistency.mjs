@@ -19,6 +19,11 @@ assert.ok(r.photo_objects.some(o=>Number(o.room)===4&&o.id===1010),'Office synth
 assert.ok((officeSurvey.superseded_archive_ids||[]).every(id=>db.meta.skip_asset_ids.includes(id)),'Office archival assets must remain suppressed');
 
 const report=(id,actual,expected,tol,unit)=>{assert.ok(Number.isFinite(actual)&&Number.isFinite(expected),'Non-finite constraint: '+id);const residual=Math.abs(actual-expected);if(residual>tol)issues.push({id,actual,expected,residual,unit});};
+// K04-Q07: compare the measured finished wall to actual emitted geometry.
+{
+ const o=r.kitchen_geometry_audit?.cabinet_reconstruction?.owner_request?.sink_wall_span_observation;
+ if(o){const p=measuredView.working.surfaces.filter(q=>q.entity_id===o.source_face_id).flatMap(q=>q.pts);assert.ok(p.length,'K04 measured wall has no active faces');const span=Math.max(...p.map(q=>q[0]))-Math.min(...p.map(q=>q[0]));report('kitchen-graphite-wall-finished-span',span,o.actual_finished_wall_span_mm,1e-6,'mm');}
+}
 // CORE-P61-Q01: test actual emitted finish vertices against the owner observation.
 {
  const obs=db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone').floor.transition.level_observation;
