@@ -955,6 +955,59 @@ function auditDoorAdjacentCasing(db,view,report){
  }
  return rows;
 }
+
+// Independent coverage of fitted jamb ends, including owner-confirmed
+// reveal steps that legitimately provide the same exposed boundary.
+// Do not treat a non-contacting casing plane as a verified opening.
+function auditInstalledJambEndCoverage(db,view){
+ const r=db.records,rows=[],bounds=(p,j)=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))],mesh=id=>r.architecture.find(q=>q.id===id);
+ for(const f of r.plan_features.filter(q=>q.kind==='door_opening_symbol'&&q.frame_section_source_ids?.length===2)){
+  const axis=Math.abs(f.points[1][0]-f.points[0][0])>Math.abs(f.points[1][1]-f.points[0][1])?0:1,depth=1-axis;
+  const jambs=f.frame_section_source_ids.map(mesh).sort((a,b)=>bounds(a.triangles.flat(),axis)[0]-bounds(b.triangles.flat(),axis)[0]);
+  const stops=r.architecture.filter(q=>q.parent_opening_id===f.entity_id&&q.kind==='door_stop').map(q=>q.id);
+  for(const [side,pair] of [f.casings.slice(0,2),f.casings.slice(2,4)].entries()){
+   assert.equal(pair.length,2,'Installed casing pair '+f.entity_id);
+   const head=mesh(pair[0].entity_id.replace(/left-edges$/,'head-edges'));
+   assert.ok(head?.triangles.length,'Missing casing head '+f.entity_id);
+   for(const [k,jamb] of jambs.entries()){
+    const points=jamb.triangles.flat(),J=bounds(points,axis),D=bounds(points,depth),Z=bounds(points,2),C=mesh(pair[k].entity_id),c=bounds(C.triangles.flat(),axis),cd=bounds(C.triangles.flat(),depth),hd=bounds(head.triangles.flat(),depth);
+    const y=D[side],offset=cd[1-side]-y,headOffset=hd[1-side]-y;
+    const row={entity_id:f.entity_id,jamb_id:jamb.id,casing_id:C.id,head_id:head.id,side:side===0?'low_depth':'high_depth',jamb_end_plane_mm:y,casing_contact_plane_offset_mm:offset,head_contact_plane_offset_mm:headOffset,field_verified:false};
+    if(Math.abs(offset)>1e-6||Math.abs(headOffset)>1e-6){
+     rows.push({...row,status:'unresolved_casing_to_jamb_plane_relation',exposed_width_mm:null,samples:[]});continue;
+    }
+    const lo=k===0?Math.max(J[0],Math.min(J[1],c[1])):J[0],hi=k===0?J[1]:Math.max(J[0],Math.min(J[1],c[0])),width=hi-lo,top=bounds(head.triangles.flat(),2)[0];
+    assert.ok(top>Z[0]&&top<=Z[1]+1e-6,'Jamb end vertical range '+jamb.id);
+    if(width<=EPS){rows.push({...row,status:'covered_by_casing',exposed_width_mm:0,samples:[]});continue;}
+    const xy=u=>axis===0?[u,y]:[y,u],edge={a:xy(lo),b:xy(hi)};
+    const active=view.working.surfaces.filter(q=>q.entity_id===jamb.id||stops.includes(q.entity_id)).map(q=>({...q,kind:'architecture'}));
+    const samples=[.25,.5,.75].map(t=>{
+     const z=Z[0]+(top-Z[0])*t,edges=meshSection(active,z).edges;
+     const a=coverage(edge,edges.filter(q=>q.id===jamb.id),1e-6),b=coverage(edge,edges.filter(q=>stops.includes(q.id)),1e-6),total=coverage(edge,edges,1e-6);
+     return {z_mm:z,jamb_covered_mm:a.matched_mm,reveal_covered_mm:b.matched_mm,union_covered_mm:total.matched_mm,missing_mm:Math.max(0,width-total.matched_mm),duplicate_owner_coverage_mm:Math.max(0,a.matched_mm+b.matched_mm-total.matched_mm),source_ids:total.source_ids};
+    });
+    rows.push({...row,status:samples.every(q=>q.missing_mm<1e-6&&q.duplicate_owner_coverage_mm<1e-6)?'working_exposed_boundary_covered':'unresolved_exposed_boundary',exposed_width_mm:width,samples});
+   }
+  }
+ }
+ return rows;
+}
+report.installed_jamb_end_coverage=auditInstalledJambEndCoverage(db,view);
+assert.ok(report.installed_jamb_end_coverage.every(q=>q.status!=='unresolved_exposed_boundary'),'Exposed jamb end must be covered once by the active jamb or reveal boundary');
+assert.deepEqual(auditInstalledJambEndCoverage(reopened,reopenedView),report.installed_jamb_end_coverage);
+// Removing the actual owner surface must fail coverage even when all plan
+// rectangles and metadata remain unchanged. A duplicate owner also fails.
+const jambEvidence=report.installed_jamb_end_coverage.find(q=>q.entity_id==='office-detail-door'&&q.exposed_width_mm>0);
+const missingJamb={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!==jambEvidence.jamb_id)}};
+assert.ok(auditInstalledJambEndCoverage(db,missingJamb).some(q=>q.jamb_id===jambEvidence.jamb_id&&q.status==='unresolved_exposed_boundary'));
+const revealEvidence=report.installed_jamb_end_coverage.find(q=>q.entity_id==='bedroom-entry'&&q.samples.some(s=>s.reveal_covered_mm>0));
+assert.ok(revealEvidence,'Bedroom reveal-step coverage evidence');
+const revealIds=revealEvidence.samples.flatMap(s=>s.source_ids).filter(id=>id!==revealEvidence.jamb_id);
+const missingReveal={working:{...view.working,surfaces:view.working.surfaces.filter(q=>!revealIds.includes(q.entity_id))}};
+assert.ok(auditInstalledJambEndCoverage(db,missingReveal).some(q=>q.jamb_id===revealEvidence.jamb_id&&q.status==='unresolved_exposed_boundary'));
+const duplicatedReveal={working:{...view.working,surfaces:[...view.working.surfaces,...view.working.surfaces.filter(q=>revealIds.includes(q.entity_id)).map(q=>({...q,entity_id:revealEvidence.jamb_id}))]}};
+assert.ok(auditInstalledJambEndCoverage(db,duplicatedReveal).some(q=>q.jamb_id===revealEvidence.jamb_id&&q.samples.some(s=>s.duplicate_owner_coverage_mm>1e-6)));
+
 report.door_adjacent_casing_evidence=auditDoorAdjacentCasing(db,view,report);
 const officeCasing=report.door_adjacent_casing_evidence.find(q=>q.entity_id==='office-detail-door');
 assert.ok(officeCasing.raw_wall_gap_mm>officeCasing.casing_matched_mm&&officeCasing.casing_matched_mm>0,'Office casing coverage must not imply structural closure');
