@@ -7150,7 +7150,7 @@ function openDatabase(D,db){
  const skipObjects=new Set([0,...m.skip_asset_ids]);const point=(p,id)=>{const t=translations.get(id)||[0,0,0];return p.map((v,j)=>v+(t[j]||0));};
  const dropTriangle=(points,id)=> (m.archive_triangle_exclusions||[]).some(q=>Number(id)===q.asset_id&&points.some(p=>point(p,id)[q.axis]>=q.min_world_mm));
  const archiveColorRules=new Map(r.objects.filter(o=>o.archive_material_color_overrides?.length).map(o=>[o.id,o.archive_material_color_overrides]));
- const archiveTriangleColor=(id,rgba)=>{const rule=archiveColorRules.get(Number(id))?.find(q=>q.archive_rgb.every((v,k)=>rgba[k]===v));return rule?[...rule.working_rgb,rgba[3]]:rgba;};
+ const archiveTriangleColor=(id,rgba)=>{const rule=archiveColorRules.get(Number(id))?.find(q=>q.archive_rgb.every((v,k)=>rgba[k]===v)&&(q.alpha_max==null||rgba[3]<=q.alpha_max));return rule?[...rule.working_rgb,rgba[3]]:rgba;};
  return {data:D,database:db,revision:D.working,skipObjects,point,dropTriangle,archiveTriangleColor};
 }
 
