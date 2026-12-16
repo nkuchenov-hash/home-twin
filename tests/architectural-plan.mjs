@@ -1261,3 +1261,24 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
  assert.ok(Math.abs(after.area-before.area)<.01);assert.notEqual(after.count,before.count);
  console.log('Kitchen checkerboard: coverage, parity, no coplanar base, area and module mutation passed');
 }
+
+{
+ const f=r.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor'),sill=r.architecture.find(q=>q.id==='face-3439283'),a=f.runtime_balcony_sill;
+ assert.ok(a&&a.surface_ids.length>=2&&sill.render_suppressed_by===f.id);
+ assert.ok(!view.working.surfaces.some(q=>q.entity_id===sill.id));
+ const ts=view.working.surfaces.filter(q=>a.surface_ids.includes(q.entity_id)),area=t=>Math.abs((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[1][1]-t[0][1])*(t[2][0]-t[0][0]))/2;
+ assert.ok(Math.abs(ts.reduce((n,q)=>n+area(q.pts),0)-sill.triangles.reduce((n,q)=>n+area(q),0))<.01);
+ assert.ok(ts.every(q=>q.pts.every(p=>p[2]===a.level_mm)));
+ assert.equal(a.layout_verified,false);
+ const p=r.baseboard_standard.kitchen,board=r.architecture.find(q=>q.id==='kitchen-photo-baseboard');
+ assert.ok(board?.triangles.length&&board.runs.length>=2);
+ assert.equal(board.working_height_mm,55);assert.ok(board.runs.every(q=>q.projection_mm===10));
+ assert.ok(board.profile_field_verified&&!board.coverage_verified&&!board.field_verified);
+ assert.ok(!r.architecture.some(q=>q.id==='common-baseboard-7'));
+ const z=r.architecture.find(q=>q.id==='face-3440128').triangles[0][0][2],[x,y,X,Y]=r.rooms.find(q=>q.id===7).geometry.bounds;
+ assert.ok(board.triangles.flat().every(v=>v[0]>=x-1e-6&&v[0]<=X+1e-6&&v[1]>=y-1e-6&&v[1]<=Y+1e-6&&v[2]>=z-1e-6&&v[2]<=z+55+1e-6));
+ assert.ok(board.corner_union_audit.removed_overlap_mm2>=-1e-6);
+ const fixture=JSON.parse(read('apartment-db.json'));fixture.records.baseboard_standard.kitchen.actual_height_mm=65;fixture.records.baseboard_standard.kitchen.actual_projection_mm=12;win.HomeTwinWorking.openDatabase({},fixture);const changed=fixture.records.architecture.find(q=>q.id===board.id);
+ assert.equal(changed.working_height_mm,65);assert.ok(changed.runs.every(q=>q.projection_mm===12));
+ console.log('Kitchen raised balcony sill, independent measured skirting profile, corner union and profile mutation passed');
+}

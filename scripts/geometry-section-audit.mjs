@@ -956,6 +956,32 @@ delete withoutPhoto.survey.p0_junction_photo_observation;
 win.HomeTwinWorking.openDatabase(withoutPhotoView,withoutPhoto);
 assert.ok(!withoutPhotoView.working.surfaces.some(q=>q.entity_id==='balcony-east-outer-working-skin'),'Do not infer photo-supported working skin without observation');
 
+
+function verifyOwnerJunctionMeasurements(db,view){
+ const o=db.survey.p0_junction_owner_measurements,r=db.records;
+ const f=id=>r.plan_features.find(q=>q.kind==='door_opening_symbol'&&q.entity_id===id);
+ const span=(points,j)=>Math.max(...points.map(p=>p[j]))-Math.min(...points.map(p=>p[j]));
+ const bath=f('bathroom-door-63'),office=f('office-detail-door'),near=(a,b)=>Math.abs(a-b)<1e-6;
+ const width=span(bath.points,1),depth=span(bath.jambs.flat(),0);
+ assert.ok(near(width,o.bathroom.maximum_inner_frame_body_span_mm));
+ assert.ok(near(depth,o.bathroom.frame_depth_excluding_casings_mm));
+ const trim=(door,id,axis)=>span(door.casings.find(c=>c.entity_id===id).points,axis);
+ const bathTrim=trim(bath,'bath-door-shared-frame-trim-room-right-edges',1),officeTrim=trim(office,'office-entry-shared-frame-trim-room-left-edges',0);
+ assert.ok(near(bathTrim,o.bathroom.room_side_left_casing_width_mm));
+ assert.ok(near(officeTrim,o.office.corridor_side_left_casing_width_mm));
+ const e=r.door_aperture_evidence.find(q=>q.entity_id==='bathroom-door-63');
+ assert.equal(e.clear_passage.actual_minimum_width_mm,null);
+ assert.equal(e.concealed_structural_aperture.field_verified,false);
+ const ofloor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===4).geometry.floor_id),hall=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3).geometry.floor_id);
+ const rc=office.casings.find(q=>q.entity_id==='office-entry-shared-frame-trim-hall-right-edges'),cl=office.casings.find(q=>q.entity_id==='office-entry-shared-frame-trim-room-left-edges'),cr=office.casings.find(q=>q.entity_id==='office-entry-shared-frame-trim-room-right-edges');
+ const x=(p,s)=>Math[s](...p.map(q=>q[0]));
+ const left=hall.rings[0].filter(q=>q[1]>8695&&q[1]<8697&&q[0]<2500),right=hall.rings[0].filter(q=>q[1]>8695&&q[1]<8697&&q[0]>3100);
+ const actual={A:x(ofloor.rings[0],'max')-x(rc.points,'max'),B:x(cl.points,'min')-x(left,'min'),C:x(right,'max')-x(cr.points,'max')};
+ return {bathroom:{maximum_body_span_mm:width,frame_depth_mm:depth,left_casing_width_mm:bathTrim,minimum_clear_passage_mm:null},office:{left_corridor_casing_width_mm:officeTrim,working_corner_clearance_mm:actual,observed_corner_clearance_mm:{A:o.office.room_side_left_corner_to_outer_casing_mm,B:o.office.corridor_side_left_corner_to_outer_casing_mm,C:o.office.corridor_side_right_corner_to_outer_casing_mm},residual_mm:{A:actual.A-o.office.room_side_left_corner_to_outer_casing_mm,B:actual.B-o.office.corridor_side_left_corner_to_outer_casing_mm,C:actual.C-o.office.corridor_side_right_corner_to_outer_casing_mm}},field_verified:false};
+}
+report.owner_junction_measurements=verifyOwnerJunctionMeasurements(db,view);
+assert.deepEqual(verifyOwnerJunctionMeasurements(reopened,reopenedView),report.owner_junction_measurements);
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
