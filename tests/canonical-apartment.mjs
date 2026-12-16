@@ -1230,7 +1230,8 @@ assert.ok(hallRack?.parts.length>30&&engine.isHideableFurniture(hallRack),'Exist
 assert.deepEqual(hallRack.actual_dimensions_mm,[374,1780,1813]);
 assert.equal(hallRack.section_layout.right_width_reported_mm,550);
 assert.equal(hallRack.section_layout.right_width_status,'owner_measured_2026-12-16');
-assert.deepEqual(hallRack.section_layout.clear_widths_mm,[547,567,550]);
+assert.deepEqual(hallRack.section_layout.owner_measured_clear_widths_mm,[547,567,550]);
+assert.deepEqual(hallRack.section_layout.clear_widths_mm,[551,571,550]);
 assert.equal(hallRack.drawer_type,'pull_out');
 assert.equal(hallRack.part_roles.filter(x=>x==='drawer_front').length,3);
 assert.equal(hallRack.owner_measurements_mm.seat_height,386);
@@ -1241,14 +1242,15 @@ assert.ok(hallRack.parts.every((p,i)=>!['upper_hook','lower_hook'].includes(hall
 assert.deepEqual(hallRack.working_dimensions_mm,[1780,374,1813]);
 assert.deepEqual(hallRack.section_layout.owner_seat_overhang_mm,[0,0]);
 assert.deepEqual(hallRack.section_layout.owner_top_shelf_overhang_mm,[0,0]);
-assert.equal(hallRack.section_layout.width_chain_residual_mm,8);
-assert.equal(hallRack.section_layout.width_chain_status,'unresolved_owner_measurement_conflict_no_overhang');
+assert.equal(hallRack.section_layout.width_chain_residual_mm,0);
+assert.equal(hallRack.section_layout.owner_observation_residual_mm,8);
+assert.equal(hallRack.section_layout.width_chain_status,'working_geometry_closed_owner_observation_residual_retained');
 {
  const p=hallRack.parts.filter((p,i)=>['side','divider'].includes(hallRack.part_roles[i])).sort((a,b)=>a[1]-b[1]);
- assert.deepEqual(p.slice(1).map((q,i)=>q[1]-p[i][1]-p[i][4]),[547,567,550]);
+ assert.deepEqual(p.slice(1).map((q,i)=>q[1]-p[i][1]-p[i][4]),[551,571,550]);
  assert.equal(hallRack.owner_measurements_mm.divider_thickness,27);
- assert.ok(p.every(q=>q[4]===29));
- assert.deepEqual(hallRack.section_layout.working_partition_thickness_mm,[29,29,29,29]);
+ assert.ok(p.every(q=>q[4]===27));
+ assert.deepEqual(hallRack.section_layout.working_partition_thickness_mm,[27,27,27,27]);
  for(const role of ['seat','top_shelf']){const q=hallRack.parts[hallRack.part_roles.indexOf(role)];assert.equal(q[1],p[0][1]);assert.equal(q[1]+q[4],p.at(-1)[1]+p.at(-1)[4]);}
  assert.equal(hallRack.parts[hallRack.part_roles.indexOf('top_shelf')][3],275);
  assert.equal(hallRack.preview_bounds[1][1]-hallRack.preview_bounds[0][1],1780);
