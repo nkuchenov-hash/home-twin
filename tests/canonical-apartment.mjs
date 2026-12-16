@@ -61,6 +61,11 @@ const r = db.records;
     for(const j of [0,1])assert.deepEqual([Math.min(...c.points.map(p=>p[j])),Math.max(...c.points.map(p=>p[j]))],[Math.min(...mesh.map(p=>p[j])),Math.max(...mesh.map(p=>p[j]))]);
    }
    assert.deepEqual(ea.local_chain.target_corner_to_inner_casing_mm,[entry.corridor_corner_to_outer_casing_mm+cw.corridor_casing_width_mm,entry.room_corner_to_outer_casing_mm+cw.room_casing_width_mm]);
+   for(const q of ea.casing_widths)assert.ok(Math.abs(q.residual_mm)<.001,'SH-Q03 actual casing matches survey after exact shared-face reconciliation');
+   for(const q of r.door_casing_fit_audit.filter(q=>q.door_id==='shower-entry'))assert.ok(Math.abs(q.residual_mm)<.001,'SH-Q03 all four vertical casings match survey');
+   const x=ea.depth.points_xy_mm[0][0],y=ea.corridor_offset.points_xy_mm[0][1],wall=r.walls.find(q=>q.id==='wall-section-2');
+   assert.ok(wall.rings.some(ring=>ring.some(p=>p[0]===x&&p[1]>y)),'SH-Q03 exact shared corridor face replaces rounded polygon');
+
   }
   assert.equal(ea.field_verified,false);
  }
