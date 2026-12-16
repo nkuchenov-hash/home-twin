@@ -1203,6 +1203,23 @@ function reconcileWardrobeRightContact(db){
  r.wardrobe_right_contact_audit=c;
 }
 
+// The lower pier meets the left edge of the cupboard's plywood lining.
+function reconcileWardrobeNearPierContact(db){
+ const r=db.records,wall=id=>r.uncertain_walls.find(q=>q.id===id),face=id=>r.architecture.find(q=>q.id===id);
+ const pier=wall('unverified-section-1'),ply=wall('wardrobe-cupboard-adjacent-plywood'),opposite=wall('unverified-section-2');
+ const [px,y,x,Y]=bounds(pier.rings[0]),[lx,py, ,pY]=bounds(ply.rings[0]),[z,Z]=pier.vertical_range_mm;
+ const [ox, ,oX]=bounds(opposite.rings[0]),same=(a,b)=>Math.abs(a-b)<.00001;
+ assert(same(x,lx)&&same(px,ox)&&same(x,oX)&&same(y,py)&&pY<Y&&ply.vertical_range_mm.every((v,i)=>same(v,pier.vertical_range_mm[i])),'wardrobe lower pier/plywood contact');
+ const c={x_mm:x,y_mm:[py,pY],z_mm:[z,Z],source_refs:[pier.id,ply.id],internal_contact_area_mm2:(pY-py)*(Z-z),field_verified:false};
+ const side=face('wardrobe-working-face-44'),lining=face(ply.id),internal=lining.triangles.filter(t=>t.every(p=>same(p[0],x)));
+ assert(internal.length===2||internal.length===0&&r.wardrobe_near_pier_contact_audit,'wardrobe plywood left end face');
+ lining.triangles=lining.triangles.filter(t=>!internal.includes(t));
+ // Rebuild every time from the two final physical footprints.
+ side.triangles=wardrobeContactRemainder(x,y,Y,z,Z,c).flatMap(([a,b,d,e])=>[[a,b,d],[a,d,e]]);
+ side.source_status='derived_from_wardrobe_pier_and_plywood_contact';
+ r.wardrobe_near_pier_contact_audit=c;
+}
+
 function rightWallSurfaces(db){
  const r=db.records,records=[...r.walls,...r.uncertain_walls].filter(w=>w.id?.startsWith('wall-living-right-')),out=[];
  for(const w of records){const range=w.vertical_range_mm??db.meta.working.wall_sections?.find(x=>x.id===w.id)?.vertical_range_mm;if(!range)continue;const [z0,z1]=range,p=w.rings[0].slice(0,-1),col=[35,65,52,255],add=pts=>out.push({pts,color:col,kind:'wall',status:w.source_status||'calculated_unverified',entity_id:w.id});
@@ -3676,6 +3693,7 @@ function openDatabase(D,db){
  reconcileLivingCornerJunctions(db);
  reconcileWardrobeFarJunction(db);
  reconcileWardrobeRightContact(db);
+ reconcileWardrobeNearPierContact(db);
  syncDoorConstructionSections(db.records);
  fitDoorCasingsAndLeafSections(db.records);
  completeCommonBaseboards(db);
