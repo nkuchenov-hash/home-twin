@@ -16,6 +16,23 @@ const result = {};
 const geometry=engine.openDatabase(result, db);
 const r = db.records;
 {
+ const room=r.rooms.find(q=>q.id===6),p=r.shower_finish_preview,m=room.measurement;
+ assert.equal(m.finished_ceiling_mm,2480);
+ assert.deepEqual(p.wall_pitch_mm,[601,601]);assert.deepEqual(p.floor_pitch_mm,[601,601]);
+ const ceiling=r.architecture.find(q=>q.id==='ceiling-room-6');
+ assert.ok(ceiling.triangles.length&&ceiling.triangles.flat().every(v=>Math.abs(v[2]-p.base_floor_z_mm-2480)<1e-7));
+ assert.equal(room.geometry.ceiling.height_mm,2480);
+ assert.ok(result.working.surfaces.some(s=>s.entity_id===ceiling.id));
+ const triArea=t=>{const [a,b,c]=t,u=b.map((x,i)=>x-a[i]),v=c.map((x,i)=>x-a[i]);return Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])/2;};
+ for(const id of p.source_surface_ids){
+  const source=r.architecture.find(a=>a.id===id),out=result.working.surfaces.filter(s=>s.entity_id===id);
+  assert.ok(out.length>0&&out.some(s=>s.material_id==='shower-floor-tile'||s.material_id==='shower-wall-tile'));
+  assert.ok(Math.abs(source.triangles.reduce((n,t)=>n+triArea(t),0)-out.reduce((n,s)=>n+triArea(s.pts),0))<.1,'shower material partition must conserve physical area '+id);
+ }
+ assert.equal(p.layout_verified,false);
+ console.log('PASS: shower measured height, tile modules and material-only surface partition');
+}
+{
  const h=r.lighting.existing_power_opening;
  assert.equal(h.diameter_mm,100);
  assert.equal(h.field_verified,false);

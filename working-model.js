@@ -5104,6 +5104,69 @@ function syncMeasuredEntryCoatRack(db){
  o.drawer_type=m.drawer_type;o.drawer_geometry_status='closed_fronts_only_internal_hardware_unmeasured';
 }
 
+
+// Room 6: confirmed module and finished height; material preview only.
+// Subdivide the actual render triangles, never add a coplanar finish mesh
+// or modify structural wall/floor faces. Grid origin and color are provisional.
+function syncShowerMeasuredFinish(db){
+ const r=db.records,room=r.rooms.find(q=>q.id===6),m=room?.measurement;
+ if(m?.finished_ceiling_mm==null)return;
+ const floor=r.architecture.find(q=>q.id==='face-'+room.geometry.floor_id);
+ const west=r.architecture.find(q=>q.id==='face-3437686');
+ assert(floor?.triangles.length&&west?.triangles.length,'shower floor and inner west face');
+ const z=floor.triangles[0][0][2],h=m.finished_ceiling_mm,Z=z+h;
+ assert(h>0&&floor.triangles.flat().every(p=>Math.abs(p[2]-z)<1e-6),'shower finished floor datum');
+ const x=west.triangles[0][0][0],id='ceiling-room-6';
+ const clip=(poly,axis,val,sign)=>{
+  const out=[];for(let i=0;i<poly.length;i++){
+   const a=poly[i],b=poly[(i+1)%poly.length],da=sign*(a[axis]-val),db=sign*(b[axis]-val);
+   if(da>=0)out.push(a);
+   if((da>=0)!==(db>=0)){const t=da/(da-db);out.push(a.map((v,j)=>v+(b[j]-v)*t));}
+  }return out;
+ };
+ const fan=(poly,axes)=>{const out=[];for(let i=1;i+1<poly.length;i++){const [a,b,c]=[poly[0],poly[i],poly[i+1]], [u,v]=axes;
+  if(Math.abs((b[u]-a[u])*(c[v]-a[v])-(b[v]-a[v])*(c[u]-a[u]))>1e-7)out.push([a,b,c]);}return out;};
+ // The doorway recess belongs to the floor, not the ceiling above the door.
+ const ceiling=floor.triangles.flatMap(t=>fan(clip(t,0,x,1),[0,1]).map(t=>t.map(p=>[p[0],p[1],Z])));
+ r.architecture=r.architecture.filter(q=>q.id!==id);
+ r.architecture.push({id,room_id:6,kind:'ceiling',source_status:'owner_measured_height_archive_plan_extent',material:'gypsum_board',color:[241,240,236,255],triangles:ceiling,field_verified:false,source_refs:[floor.id,west.id]});
+ room.ceiling_actual_mm=h;room.ceiling_construction.actual_finished_height_mm=h;
+ room.geometry.ceiling={height_mm:h,actual_height_mm:h,world_z_mm:Z,area_m2:ceiling.reduce((n,t)=>n+area(t)/1e6,0),source_status:'owner_measured_height_archive_plan_extent',construction_type:'lowered_gypsum_board',layout_verified:false};
+ room.geometry.ceiling_plane_z_mm=Z;
+ const wall=r.wall_finishes.find(f=>f.id==='shower-wall-tile'),ff=r.floor_finishes.find(f=>f.id==='shower-floor-tile');
+ for(const [f,s] of [[wall,m.wall_tile],[ff,m.floor_tile]]){
+  Object.assign(f,{tile_width_mm:s.width_mm,tile_height_mm:s.height_mm,grout_mm:s.grout_mm,actual_tile_width_mm:s.width_mm,actual_tile_height_mm:s.height_mm,actual_grout_mm:s.grout_mm,pitch_mm:[s.width_mm+s.grout_mm,s.height_mm+s.grout_mm]});
+  assert(s.width_mm>0&&s.height_mm>0&&s.grout_mm>0,'shower tile module');
+ }
+ const origin=room.geometry.bounds.slice(0,2);
+ // Exact partition into ceramic and grout bands on the source plane.
+ const partition=(tri,axes,offset,f)=>{
+  const [u,v]=axes,step=[f.tile_width_mm+f.grout_mm,f.tile_height_mm+f.grout_mm],size=[f.tile_width_mm,f.tile_height_mm],out=[];
+  const bands=(axis,k)=>{const lo=Math.min(...tri.map(p=>p[axis])),hi=Math.max(...tri.map(p=>p[axis])),p=step[k],o=offset[k],b=[];
+   for(let i=Math.floor((lo-o)/p);o+i*p<hi;i++){const a=o+i*p,mid=a+size[k];b.push([a,mid,false],[mid,a+p,true]);}return b;};
+  for(const a of bands(u,0))for(const b of bands(v,1)){
+   let poly=clip(tri,u,a[0],1);poly=clip(poly,u,a[1],-1);poly=clip(poly,v,b[0],1);poly=clip(poly,v,b[1],-1);
+   for(const t of fan(poly,axes))out.push({pts:t,grout:a[2]||b[2]});
+  }return out;
+ };
+ const previews={};
+ const materialize=(a,axes,offset,f,isFloor)=>{
+  const list=[];for(const tri of a.triangles){
+   const pieces=isFloor?tri:clip(tri,2,z,1),inside=isFloor?tri:clip(pieces,2,Z,-1);
+   if(!isFloor)for(const poly of [clip(tri,2,z,-1),clip(tri,2,Z,1)])for(const pts of fan(poly,axes))list.push({pts,color:a.color,material_id:null});
+   for(const t of fan(inside,axes))for(const part of partition(t,axes,offset,f)){
+    const color=part.grout?a.color.map((v,i)=>i===3?v:Math.max(0,v-32)):a.color;
+    list.push({pts:part.pts,color,material_id:f.id});
+   }
+  }previews[a.id]=list;
+ };
+ materialize(floor,[0,1],origin,ff,true);
+ for(const [key,axis] of [['face-3437686',1],['face-3437713',0],['face-3439179',1],['face-3439704',0]]){
+  const a=r.architecture.find(q=>q.id===key);if(a)materialize(a,[axis,2],[origin[axis],z],wall,false);
+ }
+ r.shower_finish_preview={source_status:'owner_measured_module_provisional_origin_and_archive_colors',layout_verified:false,wall_pitch_mm:wall.pitch_mm,floor_pitch_mm:ff.pitch_mm,base_floor_z_mm:z,ceiling_z_mm:Z,source_surface_ids:Object.keys(previews),surfaces:previews};
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBedroomEntryDepth(db);
@@ -5167,6 +5230,7 @@ function openDatabase(D,db){
  syncWardrobeCabinetDepth(db);
  syncLivingCeilingCornice(db);
  syncLivingCeilingPowerOpening(db);
+ syncShowerMeasuredFinish(db);
  reconcileFinalRoomAreas(db);
  syncFinalElevationSchedules(db);
  applyArchiveExclusions(db);
@@ -5202,6 +5266,14 @@ function openDatabase(D,db){
   const mesh=r.architecture.find(q=>q.id===body.id),section=r.walls.find(q=>q.id===body.id),expected=prismWallRecord(body,PLAN_CUT_WORLD_Z_MM);
   assert(mesh&&JSON.stringify(mesh.triangles)===JSON.stringify(verticalPrismTriangles(body)),'legacy transform diverged from resolved body '+body.id);
   assert(JSON.stringify(section?.rings??null)===JSON.stringify(expected?.rings??null),'legacy section diverged from resolved body '+body.id);
+ }
+ // Material-only exact triangle subdivisions preserve the physical source IDs.
+ if(r.shower_finish_preview){
+  const p=r.shower_finish_preview.surfaces,seen=new Set();
+  D.working.surfaces=D.working.surfaces.flatMap(s=>{
+   if(!p[s.entity_id])return [s];if(seen.has(s.entity_id))return [];seen.add(s.entity_id);
+   return p[s.entity_id].map(q=>({...s,pts:q.pts,color:q.color,material_id:q.material_id}));
+  });
  }
  D.working.surfaces=uniqueRenderTriangles(visiblePvcSillContacts(D.working.surfaces,r));
  D.working.architectural_plan=architecturalPlan(r);
