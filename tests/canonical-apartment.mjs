@@ -126,6 +126,13 @@ const r = db.records;
     assert.equal(f.high_y_wet_rebate_projection_mm,f.opposite_wet_rebate_projection_mm);
     assert.equal(f.high_y_corridor_rebate_projection_mm,f.opposite_corridor_rebate_projection_mm);
    }
+   if(f.depth_observations){
+    const o=f.depth_observations,a=g.owner_depth_reference_audit;
+    assert.equal(a.source_id,o.id);assert.deepEqual(a.depth_from_casing_plane_mm,o.depth_from_casing_plane_mm);
+    assert.deepEqual(a.reference_side,o.reference_side);assert.equal(a.rebate_width_including_seal_mm,o.rebate_width_including_seal_mm??null);
+    assert.equal(a.rebate_contact_side,o.rebate_contact_side??null);assert.equal(a.seal_thickness_mm,o.seal_thickness_mm??null);assert.equal(a.field_verified,false);
+    if(o.status==='owner_confirmed_dimension_roles'){assert.ok(!Object.hasOwn(o.depth_from_casing_plane_mm,'B'));assert.ok(Number.isFinite(o.rebate_width_including_seal_mm)&&o.rebate_width_including_seal_mm>0);assert.equal(o.rebate_contact_side,'corridor');}
+   }
    const audit=g.owner_section_clearance_audit;
    const clear=(main,right,left)=>[main,right,left].every(Number.isFinite)?main-right-left:null;
    const expected=[clear(f.wet_main_jamb_clear_span_mm,f.high_y_wet_rebate_projection_mm,f.opposite_wet_rebate_projection_mm),clear(f.corridor_main_jamb_clear_span_mm,f.high_y_corridor_rebate_projection_mm,f.opposite_corridor_rebate_projection_mm)];
