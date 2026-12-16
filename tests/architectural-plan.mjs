@@ -563,3 +563,33 @@ console.log('Shared corridor/cupboard and shower floor nodes verified');
   for(const [id,y] of [['wall-section-0',ys[0]],['wall-section-2',ys[1]]])assert.ok(p.wall_sections.find(q=>q.id===id).rings.flat().some(q=>q[0]===x&&q[1]===y),'Shared shower facade endpoint lost '+id);
  }
  console.log('Exact shower facade end step and shared vertices passed');
+
+// Both corridor cupboards must use the same physical clear depth, not facade-to-wall envelopes.
+{
+ const verifyDepth=(d,v,expected)=>{
+  const r=d.records,face=id=>r.architecture.find(q=>q.id===id).triangles.flat();
+  const near=(a,b)=>assert.ok(Math.abs(a-b)<.001,`Cupboard depth: ${a} vs ${b}`);
+  const smallDoor=r.objects.find(q=>q.id===62),frame=r.photo_objects.find(q=>q.id===13101).parts.find(p=>p[3]===35&&p[4]===26&&p[5]>400);
+  const front=Math.min(...smallDoor.outline.flat().map(p=>p[1])),inner=Math.max(...smallDoor.outline.flat().map(p=>p[1]));
+  near(front,frame[1]);
+  for(const [id,y] of [['face-3437056',inner],['entry-cupboard-lining-rear',frame[1]+frame[4]]]){
+   const pts=face(id);assert.ok(pts.length);
+   for(const p of pts)near(p[1]-y,expected);
+   const mesh=v.working.surfaces.filter(f=>f.entity_id===id).flatMap(f=>f.pts);
+   assert.ok(mesh.length);for(const p of mesh)near(p[1]-y,expected);
+  }
+  const dims=v.working.architectural_plan.room_dimensions.filter(q=>q.dimension_kind==='cupboard_clear_depth');
+  assert.equal(dims.length,2);
+  for(const q of dims){near(q.b[1]-q.a[1],expected);near(q.length_mm,expected);}
+  const floor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3).geometry.floor_id);
+  const rear=face('face-3437056');
+  for(const x of [Math.min(...rear.map(p=>p[0])),Math.max(...rear.map(p=>p[0]))])assert.ok(floor.rings.flat().some(p=>Math.abs(p[0]-x)<.001&&Math.abs(p[1]-inner-expected)<.001),'Small cupboard rear not shared with floor');
+  for(const q of r.wall_floor_intersection_audit.filter(q=>[3,5,9].includes(q.room_id)))assert.equal(q.section_overlaps.length,0);
+ };
+ verifyDepth(db,view,595);
+ const fixture=JSON.parse(read('apartment-db.json')),v={};
+ fixture.records.rooms.find(q=>q.id===9).measurement.entry_cupboard_wall.cupboard_internal_depth_mm=605;
+ win.HomeTwinWorking.openDatabase(v,fixture);verifyDepth(fixture,v,605);
+ const again={};win.HomeTwinWorking.openDatabase(again,fixture);verifyDepth(fixture,again,605);
+}
+console.log('Both corridor cupboard clear depths, physical meshes, floor, dimensions, mutation and reopening verified');
