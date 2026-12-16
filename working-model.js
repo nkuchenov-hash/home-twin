@@ -3126,6 +3126,36 @@ function reconcileKitchenEastWall(db){
   align(southPier,['face-3439614','face-3437189']);
   southPier.source_status='calculated_from_existing_kitchen_south_finished_plane';
  }
+ // Match the exact existing north end and the shared wall-0 contact.
+ const northEnd=face('face-3435718'),northContact=face('face-3435710');
+ if(northEnd&&northContact){
+  const n=pts(northEnd),c=pts(northContact),ny=min(n,1),nx=min(n,0),nX=max(n,0);
+  assert(max(n,1)===ny&&min(c,0)===nx&&max(c,0)===nx&&min(c,1)===ny&&nX===outerX,'shower east end source junction');
+  const cy=max(c,1),ring=wall.rings[0];
+  const i=ring.findIndex(p=>Math.abs(p[0]-nX)<.01&&p[1]>=ny-.01&&p[1]<=cy+.01);
+  const j=ring.findIndex(p=>Math.abs(p[0]-nx)<.01&&p[1]>=ny-.01&&p[1]<=cy+.01);
+  assert(i>=0&&j>=0&&j===i+1,'shower east end section endpoints');
+  ring[i]=[nX,ny];ring[j]=[nx,ny];
+  wall.north_end={edge:[[nx,ny],[nX,ny]],source_refs:[northEnd.id,northContact.id,outer.id],field_verified:false};
+ }
+ // Derive the missing kitchen return skin from the existing section,
+ // clear floor corner and adjacent vertical faces under the archive cap.
+ const south=face('face-3440259'),roof=face('face-3440064'),floorMesh=face('face-'+floor.id),returnId='kitchen-south-east-return';
+ if(south&&roof&&floorMesh){
+  const sp=pts(south),rp=pts(roof),fp=pts(floorMesh),sx=max(sp,0),sy=min(sp,1),sz=max(sp,2);
+  const A=[sx,sy],B=[x,start],dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const inTriangle=(p,t)=>{const c=t.map((a,i)=>{const b=t[(i+1)%3];return (b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);});return c.every(v=>v>=-1e-6)||c.every(v=>v<=1e-6);};
+  assert(sx<x&&sy===start&&max(sp,1)===sy&&sz===z1&&min(fp,2)===z0&&max(fp,2)===z0&&min(rp,2)===z1&&max(rp,2)===z1,'kitchen south return source planes');
+  assert([A,B].every(p=>rp.some(q=>Math.abs(q[0]-p[0])<1e-8))&&[0,.25,.5,.75,1].every(t=>roof.triangles.some(tr=>inTriangle([mix(sx,x,t),sy],tr))),'kitchen south return archive cap support');
+  assert(fp.some(p=>dist(p,B)<1e-8)&&old.triangles.flat().some(p=>dist(p,B)<1e-8),'kitchen south return floor and east wall junction');
+  const ring=wall.rings[0],i=ring.findIndex((p,i)=>dist(p,B)<1e-8&&Math.abs(ring[(i+ring.length-1)%ring.length][1]-sy)<1e-8);
+  assert(i>0,'kitchen south return section boundary');
+  if(dist(ring[i-1],A)>1e-8){assert(ring[i-1][0]<sx,'kitchen south return source order');ring.splice(i,0,A);}
+  const refs=[south.id,old.id,roof.id,floorMesh.id];
+  wall.south_east_return={edge:[A,B],z_range_mm:[z0,z1],source_refs:refs,field_verified:false};
+  r.architecture=r.architecture.filter(q=>q.id!==returnId);
+  r.architecture.push({id:returnId,kind:'wall',room_id:7,triangles:quad([...A,z0],[...B,z0],[...B,z1],[...A,z1]),color:south.color,source_refs:refs,source_status:'calculated_from_existing_floor_and_wall_boundary_archive_cap',field_verified:false});
+ }
  const skinId='kitchen-east-outer-skin';
  r.architecture=r.architecture.filter(q=>q.id!==skinId);
  const upper=max(floor.rings.flat(),1);
