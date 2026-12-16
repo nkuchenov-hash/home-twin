@@ -6087,7 +6087,7 @@ function syncLivingCeilingPowerOpening(db){
  const hole=ringAt(z),back=ringAt(z+s.recess_depth_mm),surface=triangulateFace([...floor.rings.map(q=>q.map(p=>[p[0],p[1],z])),hole],[0,0,-1]);
  ceiling.triangles=surface;
  const apertureArea=area(circle);
- ceiling.openings=[{id:'living-ceiling-power-opening',kind:'electrical_opening',center_mm:[x,y,z],diameter_mm:s.diameter_mm,area_mm2:apertureArea,source_status:s.position_status,field_verified:false}];
+ ceiling.openings=[{id:'living-ceiling-power-opening',kind:'electrical_opening',center_mm:[x,y,z],diameter_mm:s.diameter_mm,ring_mm:hole.map(p=>p.slice()),area_mm2:apertureArea,source_status:s.position_status,field_verified:false}];
  const walls=[];for(let i=0;i<N;i++){const j=(i+1)%N;walls.push([hole[i],hole[j],back[j]],[hole[i],back[j],back[i]]);}
  const recess=back.slice(1,-1).map((_,i)=>[back[0],back[i+1],back[i+2]]);
  const upsert=item=>{const i=r.architecture.findIndex(q=>q.id===item.id);if(i<0)r.architecture.push(item);else r.architecture[i]=item;};

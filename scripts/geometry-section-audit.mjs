@@ -1788,6 +1788,61 @@ assert.deepEqual(verifyCorridorFarElevation(reopened,reopenedView),report.corrid
 const collapsedFar={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3437265'?{...q,pts:q.pts.map(p=>p[2]>eastZ-100?[p[0],p[1],eastZ]:p)}:q)}};
 assert.throws(()=>verifyCorridorFarElevation(db,collapsedFar),/Corridor far upper strip collapsed/);
 
+// CORE-P63: equal summed areas are not evidence of equal footprints.
+// Compare polygon union against the intended physical boundary, including
+// real openings and the explicitly modelled upper/lower recess differences.
+function verifyRoomFootprintCoverage(db,view){
+ const r=db.records,active=view.working.surfaces,eps=1e-4; // mm² numerical integration tolerance
+ const triArea=t=>Math.abs(cross(sub(t[1],t[0]),sub(t[2],t[0])))/2;
+ const ringArea=ring=>Math.abs(ring.reduce((n,p,i)=>n+cross(p,ring[(i+1)%ring.length]),0))/2;
+ const check=(id,rings,triangles)=>{
+  assert.ok(triangles.length,'Missing footprint mesh '+id);
+  const ts=triangles.map(t=>t.map(p=>p.slice(0,2)));
+  const u=wallFloorUnionArea({id,rings},ts.map((t,i)=>({id:i,rings:[t]})),[]);
+  const sum=ts.reduce((n,t)=>n+triArea(t),0),missing=Math.max(0,u.floor_area_mm2-u.raw_union_overlap_mm2),excess=Math.max(0,sum-u.raw_union_overlap_mm2);
+  assert.ok(missing<eps&&excess<eps&&u.multiple_wall_coverage_mm2<eps,'Footprint mismatch '+id+': '+JSON.stringify({missing,excess,duplicate:u.multiple_wall_coverage_mm2}));
+  return {id,reference_mm2:u.floor_area_mm2,missing_mm2:missing,excess_or_duplicate_mm2:excess,duplicate_inside_mm2:u.multiple_wall_coverage_mm2};
+ };
+ const clipEast=(ring,x)=>{
+  const out=[];for(let i=0;i<ring.length;i++){
+   const a=ring[i],b=ring[(i+1)%ring.length],A=a[0]>=x,B=b[0]>=x;
+   if(A)out.push(a);if(A!==B)out.push([x,a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0])]);
+  }
+  return out;
+ };
+ return r.rooms.map(room=>{
+  const f=r.floors.find(q=>q.id===room.geometry.floor_id);
+  const base=r.architecture.find(q=>q.id==='floor-room-'+room.id)||r.architecture.find(q=>q.id==='face-'+f.id)||(room.id===4?r.architecture.find(q=>q.id==='working-face-0'&&q.kind==='floor'):null);
+  assert.ok(base,'No structural floor for room '+room.id);
+  const floor=check(base.id,f.rings,base.triangles);
+  const c=r.architecture.find(q=>q.kind==='ceiling'&&q.room_id===room.id&&!q.render_suppressed_by);
+  if(!c)return {room_id:room.id,floor,ceiling:null};
+  let rings=f.rings.map(q=>q.map(p=>p.slice()));
+  if(room.id===3)rings[0]=r.corridor_ceiling_datum_audit.perimeter_xy_mm;
+  if(room.id===6){
+   const west=r.architecture.find(q=>q.id==='face-3437686'),x=west.triangles[0][0][0];
+   assert.ok(west.triangles.every(t=>t.every(p=>Math.abs(p[0]-x)<EPS)),'Shower west datum is not planar');
+   rings=rings.map(q=>clipEast(q,x)).filter(q=>q.length>=3&&ringArea(q)>EPS);
+  }
+  for(const o of c.openings||[]){
+   assert.ok(o.ring_mm?.length>=3,'Missing canonical ceiling aperture ring '+o.id);
+   assert.ok(Math.abs(ringArea(o.ring_mm)-o.area_mm2)<eps,'Aperture area differs from ring '+o.id);
+   rings.push(o.ring_mm.map(p=>p.slice(0,2)));
+  }
+  const ceiling=check(c.id,rings,active.filter(q=>q.entity_id===c.id).map(q=>q.pts));
+  return {room_id:room.id,floor,ceiling};
+ });
+}
+report.room_footprint_coverage=verifyRoomFootprintCoverage(db,view);
+assert.deepEqual(verifyRoomFootprintCoverage(reopened,reopenedView),report.room_footprint_coverage);
+// Translations conserve area but must not pass geometric equivalence.
+const shiftedFootprint={...db,records:{...db.records,architecture:db.records.architecture.map(q=>q.id==='working-face-0'?{...q,triangles:q.triangles.map(t=>t.map(p=>[p[0]+1,p[1],p[2]]))}:q)}};
+assert.throws(()=>verifyRoomFootprintCoverage(shiftedFootprint,view),/Footprint mismatch working-face-0/);
+const shiftedCeiling={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='ceiling-room-5'?{...q,pts:q.pts.map(p=>[p[0]+1,p[1],p[2]])}:q)}};
+assert.throws(()=>verifyRoomFootprintCoverage(db,shiftedCeiling),/Footprint mismatch ceiling-room-5/);
+const missingOpeningRing={...db,records:{...db.records,architecture:db.records.architecture.map(q=>q.id==='ceiling-room-5'?{...q,openings:q.openings.map(({ring_mm,...o})=>o)}:q)}};
+assert.throws(()=>verifyRoomFootprintCoverage(missingOpeningRing,view),/Missing canonical ceiling aperture ring/);
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
