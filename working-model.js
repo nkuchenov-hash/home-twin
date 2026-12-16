@@ -4926,9 +4926,13 @@ function bathroomSeatedAdultDiagnostic(r){
 function syncMeasuredEntryCoatRack(db){
  const r=db.records,s=db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone')?.existing_furniture_and_lighting?.coat_rack_owner_measurements,o=r.photo_objects.find(q=>q.id===13128);
  if(!s||!o)return;
- const m=s.values,{rear_world_x:x,start_world_y:y,floor_world_z:z}=s.placement,t=m.divider_thickness,W=m.width,H=m.height,S=m.seat_height,D=m.seat_depth;
- const right=W-4*t-m.clear_left-m.clear_center,ws=[m.clear_left,m.clear_center,right],depthOffset=m.divider_depth_from_wall_reported-m.divider_clear_depth_reported,topBottom=H-m.top_thickness,seatBottom=S-m.seat_thickness,boardBottom=topBottom-m.hook_board_height;
- assert(right>0&&depthOffset>=m.back_thickness,'entry rack working measurement chain');
+ const m=s.values,{rear_world_x:x,floor_world_z:z}=s.placement,t=m.divider_thickness,W=m.width,H=m.height,S=m.seat_height,D=m.seat_depth;
+ const rightWall=r.walls.find(q=>q.id===s.placement.right_wall_id),wallY=Math.min(...(rightWall?.rings||[]).flat().map(p=>p[1]));
+ assert(Number.isFinite(wallY)&&Number.isFinite(m.right_gap_mm),'entry rack measured gap reference');
+ const y=wallY-m.right_gap_mm-W,right=m.clear_right_reported,observed=[m.clear_left,m.clear_center,right],observedChain=observed.reduce((a,b)=>a+b,0)+4*t,residual=W-observedChain;
+ assert(s.width_reconciliation?.policy==='existing_equal_residual_on_left_and_center','entry rack reconciliation policy');
+ const ws=[m.clear_left+residual/2,m.clear_center+residual/2,right],depthOffset=m.divider_depth_from_wall_reported-m.divider_clear_depth_reported,topBottom=H-m.top_thickness,seatBottom=S-m.seat_thickness,boardBottom=topBottom-m.hook_board_height;
+ assert(ws.every(v=>Number.isFinite(v)&&v>0)&&depthOffset>=m.back_thickness&&m.seat_side_overhang_mm.every(v=>v===0)&&m.top_shelf_side_overhang_mm.every(v=>v===0),'entry rack working measurement chain');
  const parts=[],roles=[],add=(role,X,Y,Z,d,w,h,c,meta)=>{parts.push([x+X,y+Y,z+Z,d,w,h,c,...(meta?[meta]:[])]);roles.push(role);};
  const white='#eeeae2',back='#995421',board='#a65d25',seat='#a45b25',rib='#a05028';
  const plinth=75,frontThickness=17,ribDepth=9,frontX=D-frontThickness-ribDepth,drawerTop=seatBottom-5;
@@ -4959,13 +4963,14 @@ function syncMeasuredEntryCoatRack(db){
  o.parts=parts;o.part_roles=roles;o.preview_bounds=[[x,y,z],[x+D,y+W,z+H]];
  o.plan_rings=[[[x,y],[x+D,y],[x+D,y+W],[x,y+W],[x,y]]];
  o.actual_dimensions_mm=[D,W,H];o.working_dimensions_mm=[W,D,H];
- o.owner_measurements_mm={width:W,depth:D,overall_height:H,seat_height:S,top_thickness:m.top_thickness,seat_thickness:m.seat_thickness,divider_thickness:t,hook_board_height:m.hook_board_height,hook_board_thickness:m.hook_board_thickness,back_thickness:m.back_thickness};
- o.working_dimensions_status='owner_measured_outer_envelope_internal_width_and_depth_reference_unresolved';
- o.geometry_status='owner_measured_envelope_photo_detail_partial_internal_chain';
- o.actual_coordinates_mm=null;o.placement_status='previous_working_anchor_rear_contact_and_right_gap_reported';
- o.anchor='Previous working wall anchor retained; owner reports rear flush and right gap, exact gap and longitudinal datum unmeasured.';
+ o.owner_measurements_mm={width:W,depth:D,overall_height:H,seat_height:S,top_thickness:m.top_thickness,seat_thickness:m.seat_thickness,divider_thickness:t,hook_board_height:m.hook_board_height,hook_board_thickness:m.hook_board_thickness,back_thickness:m.back_thickness,left_section_clear_width:m.clear_left,center_section_clear_width:m.clear_center,right_section_clear_width:right,top_shelf_depth:m.top_depth,divider_depth_from_back:m.divider_depth_from_wall_reported,right_wall_gap:m.right_gap_mm,seat_side_overhang_left:m.seat_side_overhang_mm[0],seat_side_overhang_right:m.seat_side_overhang_mm[1],top_shelf_side_overhang_left:m.top_shelf_side_overhang_mm[0],top_shelf_side_overhang_right:m.top_shelf_side_overhang_mm[1]};
+ o.working_dimensions_status='owner_confirmed_envelope_partition_thickness_working_section_chain_closed';
+ o.geometry_status='owner_measured_envelope_partition_thickness_no_overhang_working_sections_reconciled';
+ o.actual_coordinates_mm=null;o.placement_status='owner_measured_relative_gap_applied_to_working_wall_anchor';
+ o.placement_reference={source_status:'owner_measured_relative_gap_2026-12-16',right_wall_id:s.placement.right_wall_id,right_wall_working_y_mm:wallY,right_gap_mm:m.right_gap_mm,absolute_anchor_status:'provisional_archive_geometry'};
+ o.anchor='Rear contact retained; relative right gap derived from owner observation and working finished wall; absolute datum provisional.';
  o.photo_detail_profile={...o.photo_detail_profile,status:'owner_measured_envelope_detail_partial',hook_counts_by_local_y:[3,3,3],left_section_count_status:'owner_confirmed',working_upper_board_height_mm:m.hook_board_height,working_upper_board_projection_mm:m.hook_board_thickness};
- o.section_layout={clear_widths_mm:ws,right_width_reported_mm:m.clear_right_reported,right_width_status:'derived_working_not_owner_confirmed',assumption:'no width overhang; four full-thickness dividers',depth_rear_offset_mm:depthOffset,depth_offset_status:'working_interpretation_not_confirmed'};
+ o.section_layout={clear_widths_mm:ws,right_width_reported_mm:right,right_width_status:'owner_measured_2026-12-16',assumption:'Existing equal allocation of observation residual to left and center, not remeasured; preserve right section and envelope.',depth_rear_offset_mm:depthOffset,depth_offset_status:'working_interpretation_not_confirmed',prior_right_width_reported_mm:s.superseded_observation_2026_12_16.values.clear_right_reported,prior_right_width_working_mm:s.superseded_observation_2026_12_16.values.width-4*s.superseded_observation_2026_12_16.values.divider_thickness-s.superseded_observation_2026_12_16.values.clear_left-s.superseded_observation_2026_12_16.values.clear_center,width_chain_mm:ws.reduce((a,b)=>a+b,0)+4*t,width_chain_residual_mm:W-ws.reduce((a,b)=>a+b,0)-4*t,width_chain_status:'working_geometry_closed_owner_observation_residual_retained',working_overhang_mm:[0,0],working_overhang_status:'owner_confirmed_2026-12-16',owner_seat_overhang_mm:m.seat_side_overhang_mm.slice(),owner_top_shelf_overhang_mm:m.top_shelf_side_overhang_mm.slice(),working_partition_thickness_mm:[t,t,t,t],working_partition_thickness_status:'owner_confirmed_2026-12-16',working_chain_mm:ws.reduce((a,b)=>a+b,0)+4*t,owner_measured_clear_widths_mm:observed,working_clear_widths_mm:ws.slice(),working_clear_widths_status:'calculated_reconciliation_not_remeasured',owner_observation_chain_mm:observedChain,owner_observation_residual_mm:residual,working_minus_observed_clear_widths_mm:ws.map((v,i)=>v-observed[i])};
  o.drawer_type=m.drawer_type;o.drawer_geometry_status='closed_fronts_only_internal_hardware_unmeasured';
 }
 

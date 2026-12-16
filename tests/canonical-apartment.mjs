@@ -1257,6 +1257,18 @@ assert.equal(hallRack.section_layout.width_chain_status,'working_geometry_closed
  assert.equal(hallRack.placement_reference.right_wall_working_y_mm-hallRack.preview_bounds[1][1],15);
  assert.equal(hallRack.actual_dimensions_mm[1]-(547+567+550+4*hallRack.owner_measurements_mm.divider_thickness),8);
 }
+// Changing the canonical survey must regenerate the actual rack, not merely its labels.
+{
+ const source=JSON.parse(readFileSync(new URL('../apartment-db.json',import.meta.url),'utf8')),w={};new Function('window',readFileSync(new URL('../working-model.js',import.meta.url),'utf8'))(w);
+ const m=source.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone').existing_furniture_and_lighting.coat_rack_owner_measurements.values;
+ Object.assign(m,{clear_right_reported:552,top_depth:280,right_gap_mm:17});w.HomeTwinWorking.openDatabase({},source);
+ const rack=source.records.photo_objects.find(q=>q.id===13128),p=rack.parts.filter((p,i)=>['side','divider'].includes(rack.part_roles[i])).sort((a,b)=>a[1]-b[1]);
+ assert.deepEqual(p.slice(1).map((q,i)=>q[1]-p[i][1]-p[i][4]),[550,570,552]);
+ assert.equal(rack.parts[rack.part_roles.indexOf('top_shelf')][3],280);
+ assert.equal(rack.placement_reference.right_wall_working_y_mm-rack.preview_bounds[1][1],17);
+ assert.equal(rack.section_layout.owner_observation_residual_mm,6);
+ const saved=JSON.stringify(rack);w.HomeTwinWorking.openDatabase({},source);assert.equal(JSON.stringify(source.records.photo_objects.find(q=>q.id===13128)),saved,'Rack regeneration must be idempotent');
+}
 assert.ok(read('office-update-loader.js').includes('col=htRackFinish(col,color.rgb,world,nn,objectId)'),'Hall rack grain not wired to renderer');
 
 assert.ok(r.architecture.some(q=>q.id==='entry-kitchen-globe-preview'&&q.room_id===3),'Second hall globe missing');
