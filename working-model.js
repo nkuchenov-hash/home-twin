@@ -1396,8 +1396,31 @@ function inventoryApartment(db){
   if(hasBounds(b))o.preview_bounds=b;
   const photos=[...new Set(o.photos||[])];items.push(record(o,b,'photo',Number(o.room)||null,photos));
  }
+ // Photo-observed room association and archive footprint are independent evidence.
+ // Keep the existing archive identity; a photo match is a candidate, not an accepted mesh.
+ const showerSurvey=(db.survey.photo_surveys||[]).find(q=>q.room_id===6&&q.feature_id==='shower-photo-survey-2026-12-16');
+ const showerEvidence=[];
+ if(showerSurvey){
+  const validRefs=new Set(showerSurvey.persistent_archive?.files?.map(q=>q.id)||[]);
+  const linked=new Set();
+  for(const feature of showerSurvey.observed_features||[]){
+   const refs=[...new Set(feature.refs||[])];assert(refs.length&&refs.every(q=>validRefs.has(q)),'Unknown shower source photo '+feature.id);
+   const archiveIds=feature.archive_ids||[];
+   const associations=archiveIds.map(id=>{
+    const item=items.find(q=>q.source==='archive'&&q.source_id===id);
+    assert(item&&!linked.has(id),'Missing or duplicate shower archive candidate '+id);linked.add(id);
+    const footprintRoom=item.room_id;
+    item.footprint_room_id=footprintRoom;
+    item.room_id=showerSurvey.room_id;item.room_status='photo_observed_archive_candidate';
+    item.source_photo_refs=refs;item.source_feature_id=feature.id;
+    item.photo_match_status='archive_candidate_not_geometry_verified';
+    return {inventory_id:item.id,archive_id:id,footprint_room_id:footprintRoom,physical_status:item.physical_status,field_verified:false};
+   });
+   showerEvidence.push({id:feature.id,room_id:showerSurvey.room_id,source_refs:refs,canonical_id:feature.canonical_id??null,archive_candidates:associations,status:associations.length?'archive_candidate_not_geometry_verified':'observed_feature_mapping_pending',field_verified:false});
+  }
+ }
  const result={items,photo_refs:[...new Set(items.filter(o=>o.source==='photo').flatMap(o=>(o.photo_refs||[]).map(ref=>String(o.room_id)+':'+String(ref))))],photo_ref_identity:'room_id:photo_index',rooms:rooms.map(room=>{const a=items.filter(o=>o.room_id===room.id);return {id:room.id,name:room.name,has_floor:floor.some(f=>f.id===room.id),archive_objects:a.filter(o=>o.source==='archive').length,photo_objects:a.filter(o=>o.source==='photo').length,confirmed_dimensions:a.filter(o=>o.dimensions_status==='measured').length};}),unassigned:items.filter(o=>o.room_id==null).length,photo_archive_completeness:'unknown',photo_match_verified:false};
- r.inventory=result;r.bathroom_geometry_audit=bathroomGeometryAudit(db);return result;
+ result.shower_photo_evidence=showerEvidence;r.inventory=result;r.bathroom_geometry_audit=bathroomGeometryAudit(db);return result;
 }
 
 function officeMeasurementAudit(db){

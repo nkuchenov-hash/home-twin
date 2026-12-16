@@ -341,6 +341,24 @@ assert.equal(r.rooms.length, 9);
 assert.equal(new Set(r.rooms.map(room => room.id)).size, r.rooms.length);
 assert.equal(new Set(r.photo_objects.map(item => item.id)).size, r.photo_objects.length);
 assert.equal(r.inventory.items.length, r.objects.length + r.photo_objects.length);
+{
+ const survey=db.survey.photo_surveys.find(q=>q.feature_id==='shower-photo-survey-2026-12-16');
+ const evidence=r.inventory.shower_photo_evidence;
+ assert.equal(evidence.length,survey.observed_features.length);
+ for(const feature of survey.observed_features){
+  const entry=evidence.find(q=>q.id===feature.id);
+  assert.deepEqual(entry.source_refs,feature.refs);assert.equal(entry.field_verified,false);
+  assert.deepEqual(entry.archive_candidates.map(q=>q.archive_id),feature.archive_ids);
+  for(const id of feature.archive_ids){
+   const item=r.inventory.items.find(q=>q.id==='archive-'+id);
+   assert.equal(item.room_id,6);assert.equal(item.room_status,'photo_observed_archive_candidate');
+   assert.deepEqual(item.source_photo_refs,feature.refs);assert.equal(item.source_feature_id,feature.id);
+   assert.equal(item.photo_match_status,'archive_candidate_not_geometry_verified');
+  }
+ }
+ assert.equal(r.inventory.items.find(q=>q.id==='archive-81').physical_status,'superseded');
+ assert.ok(geometry.skipObjects.has(81),'Do not restore archived shower door');
+}
 const scopedPhotoRefs=new Set(r.photo_objects.flatMap(o=>(o.photos||[]).map(photo=>String(o.room)+':'+String(photo))));
 assert.equal(r.inventory.photo_ref_identity,'room_id:photo_index');
 assert.equal(r.inventory.photo_refs.length,scopedPhotoRefs.size,'Photo references merged across different rooms');
