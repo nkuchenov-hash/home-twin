@@ -2740,7 +2740,7 @@ function reconstructBedroomDoor(db){
   leaf(label+'-strip',A+6,B-5,stripZ-2,stripZ+2,metal,...range(y,y+side*2));
   leaf(label+'-handle-plate',hx-22,hx+22,handleZ-24,handleZ+24,metal,...range(y,y+side*5));
   leaf(label+'-handle-post',hx-7,hx+7,handleZ-7,handleZ+7,metal,...range(y,y+side*m.handle_projection));
-  leaf(label+'-handle-lever',hx-105,hx+7,handleZ-7,handleZ+7,dark,...range(y+side*(m.handle_projection-11),y+side*m.handle_projection));
+  leaf(label+'-handle-lever',hx-105,hx+7,handleZ-7,handleZ+7,metal,...range(y+side*(m.handle_projection-11),y+side*m.handle_projection));
  }
  for(const zz of [H*.16,H*.84])leaf('hinge-'+Math.round(zz),0,7,zz-30,zz+30,metal,-4,4);
  box('jamb-left',left,left+j,near,far,floor,top,'stile','frame');box('jamb-right',right-j,right,near,far,floor,top,'stile','frame');box('jamb-head',left+j,right-j,near,far,top-j,top,'stile','frame');
@@ -3922,6 +3922,37 @@ function fitDoorCasingsAndLeafSections(r){
   }
  }
  r.door_casing_fit_audit=audit;
+ // The bedroom photos show mitred architraves, not overlapping square
+ // header and stile boxes. Use the actual fitted widths on each side.
+ // Unequal fitted widths remain a geometric discrepancy, not a 45-degree claim.
+ const miters=[];
+ for(const f of r.plan_features.filter(q=>q.kind==='door_opening_symbol'&&q.frame_section_source_ids)){
+  const axis=Math.abs(f.points[1][0]-f.points[0][0])>Math.abs(f.points[1][1]-f.points[0][1])?0:1;
+  for(let i=0;i<f.casings.length;i+=2){
+   const pair=f.casings.slice(i,i+2),parts=id=>r.architecture.filter(q=>q.id.startsWith(id.replace(/-edges$/,'-')));
+   const left=parts(pair[0].entity_id),right=parts(pair[1].entity_id),header=parts(pair[0].entity_id.replace(/left-edges$/,'head-edges'));
+   const ext=(a,j)=>range(a.flatMap(q=>q.triangles.flat()),j);
+   const L=ext(left,axis),R=ext(right,axis),X=ext(header,axis),Z=ext(header,2);
+   assert(L[1]>L[0]&&R[1]>R[0]&&X[1]>X[0]&&Z[1]>Z[0],'Invalid mitre '+f.entity_id);
+   for(const [items,B,side] of [[left,L,0],[right,R,1]]){
+    const H=ext(items,2);
+    for(const q of items){
+     q.triangles=q.triangles.filter(tr=>!tr.every(p=>Math.abs(p[2]-H[1])<1e-7)).map(tr=>tr.map(p=>{
+      const v=p.slice(),u=(p[axis]-B[0])/(B[1]-B[0]),top=side?mix(Z[0],Z[1],u):mix(Z[1],Z[0],u);
+      v[2]=mix(H[0],top,(p[2]-H[0])/(H[1]-H[0]));return v;
+     }));
+    }
+   }
+   for(const q of header){
+    q.triangles=q.triangles.filter(tr=>![X[0],X[1]].some(x=>tr.every(p=>Math.abs(p[axis]-x)<1e-7))).map(tr=>tr.map(p=>{
+     const v=p.slice(),u=(p[axis]-X[0])/(X[1]-X[0]),h=(p[2]-Z[0])/(Z[1]-Z[0]);
+     v[axis]=mix(mix(L[1],L[0],h),mix(R[0],R[1],h),u);return v;
+    }));
+   }
+   miters.push({door_id:f.entity_id,side:pair[0].entity_id.includes('-hall-')?'hall':'room',left_width_mm:L[1]-L[0],right_width_mm:R[1]-R[0],head_width_mm:Z[1]-Z[0],field_verified:false,angle_status:'derived_from_fitted_widths_not_measured'});
+  }
+ }
+ r.door_casing_mitre_audit=miters;
 }
 
 

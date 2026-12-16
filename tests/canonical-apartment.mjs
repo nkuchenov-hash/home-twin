@@ -1286,3 +1286,25 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
  for(const id of ['face-3438851','face-3438905','face-3438913','face-3438863','face-3438935'])assert.ok(!result.working.surfaces.some(s=>s.entity_id===id),'Superseded archive office trim still visible '+id);
  console.log('PASS: six floor junctions; continuous dry-room wood plane; exactly 10 mm bathroom drop; shower leaf head clearance');
 }
+
+
+ // Owner bedroom photos 2026-12-16: architrave joins must not overlap.
+ {
+  const r=db.records,range=(p,k)=>[Math.min(...p.map(v=>v[k])),Math.max(...p.map(v=>v[k]))];
+  assert.equal(r.door_casing_mitre_audit.length,12);
+  for(const f of r.plan_features.filter(q=>q.kind==='door_opening_symbol'&&q.frame_section_source_ids)){
+   const axis=Math.abs(f.points[1][0]-f.points[0][0])>Math.abs(f.points[1][1]-f.points[0][1])?0:1;
+   const pts=id=>r.architecture.filter(q=>q.id.startsWith(id.replace(/-edges$/,'-'))).flatMap(q=>q.triangles.flat());
+   for(let i=0;i<f.casings.length;i+=2){
+    const left=pts(f.casings[i].entity_id),right=pts(f.casings[i+1].entity_id),head=pts(f.casings[i].entity_id.replace(/left-edges$/,'head-edges'));
+    const L=range(left,axis),R=range(right,axis),Z=range(head,2),eps=1e-5;
+    const seam=(p,side)=>Z[0]+(Z[1]-Z[0])*(side===0?(L[1]-p[axis])/(L[1]-L[0]):(p[axis]-R[0])/(R[1]-R[0]));
+    assert.ok(left.every(p=>p[2]<=seam(p,0)+eps)&&right.every(p=>p[2]<=seam(p,1)+eps),'Stile overlaps mitred header '+f.entity_id);
+    assert.ok(head.every(p=>(p[axis]>=L[1]-eps||p[2]>=seam(p,0)-eps)&&(p[axis]<=R[0]+eps||p[2]>=seam(p,1)-eps)),'Header overlaps stile '+f.entity_id);
+    for(const [p,u,z] of [[left,L[1],Z[0]],[left,L[0],Z[1]],[right,R[0],Z[0]],[right,R[1],Z[1]]]){
+     assert.ok(p.some(v=>Math.abs(v[axis]-u)<eps&&Math.abs(v[2]-z)<eps)&&head.some(v=>Math.abs(v[axis]-u)<eps&&Math.abs(v[2]-z)<eps),'Mitre contact missing '+f.entity_id);
+    }
+   }
+  }
+  console.log('PASS: all twelve fitted architrave pairs have nonoverlapping mitred joints');
+ }
