@@ -3499,6 +3499,21 @@ function deriveRemainingArchiveFloorPlanes(db){
    win.width=X-x;win.depth=Y-y;win.z=pts[0][2];
    win.source_refs=[f.id];win.source_status='derived_from_existing_balcony_window_sill';
   }
+  // Finished aperture evidence, not the concealed masonry cut or the
+  // dimensions of the installed frame. Both plan and diagnostics consume it.
+  const horizontal=id=>{
+   const f=face(id),pts=f.triangles.flat(),z=pts[0][2];
+   assert(pts.every(p=>p[2]===z),'Balcony aperture reference must be horizontal '+id);
+   return {id,z,bounds:bounds(pts)};
+  };
+  const lower=[horizontal('face-3439242'),horizontal('face-3439253'),horizontal('face-3439283')],head=horizontal('face-3439332');
+  const [A,B,C]=lower.map(f=>f.bounds),H=head.bounds;
+  assert(A[0]===B[0]&&A[2]===B[2]&&A[3]===B[1]&&A[2]===C[0]&&A[1]===C[1]&&B[3]===C[3]&&H[0]===A[0]&&H[2]===C[2]&&H[1]===A[1]&&H[3]===B[3],'Balcony common finished aperture chain');
+  r.balcony_aperture_evidence=lower.map((f,i)=>{
+   const [x,y,X,Y]=f.bounds;
+   assert(f.z<head.z,'Invalid balcony finished aperture height');
+   return {id:[3439242,3439253,'balcony-door-2'][i],kind:i===2?'door':'window_section',ring:[[x,y],[X,y],[X,Y],[x,Y]],world_z_range_mm:[f.z,head.z],source_refs:[f.id,head.id,'face-3439348','face-3440219'],source_status:'derived_from_archive_finished_faces',field_verified:false,concealed_structural_aperture:null,actual_frame_profile:null};
+  });
   // The kitchen audit is a runtime projection, not a second geometry source.
   // Preserve the imported report separately and regenerate its dependent data.
   const windowAudit=r.kitchen_geometry_audit?.archive_window;
@@ -4479,7 +4494,9 @@ function architecturalPlan(r){
  const legacy=[...r.walls,...r.uncertain_walls],records=legacy.flatMap(w=>bodyIds.has(w.id)?(sectionById.get(w.id)?[sectionById.get(w.id)]:[]):[w]);
  for(const [id,section] of sectionById)if(section&&!legacy.some(w=>w.id===id))records.push(section);
  const inactiveWindowIds=new Set(bodies.filter(b=>b.window_id!=null&&(b.id.endsWith('-below')||b.id.endsWith('-above'))&&verticalPrismSection(b,PLAN_CUT_WORLD_Z_MM).length).map(b=>b.window_id));
- const openings=[...r.windows.filter(w=>!inactiveWindowIds.has(w.id)).map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.aperture_evidence?.plan_cut.ring||f.rough_opening||f.points],...(f.aperture_evidence?{source_status:f.aperture_evidence.plan_cut.source_status,field_verified:false}: {})}))];
+ const apertureAtCut=id=>(r.balcony_aperture_evidence||[]).find(q=>q.id===id);
+ const atCut=q=>PLAN_CUT_WORLD_Z_MM>=q.world_z_range_mm[0]&&PLAN_CUT_WORLD_Z_MM<q.world_z_range_mm[1];
+ const openings=[...r.windows.filter(w=>!inactiveWindowIds.has(w.id)&&(!apertureAtCut(w.id)||atCut(apertureAtCut(w.id)))).map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.aperture_evidence?.plan_cut.ring||f.rough_opening||f.points],...(f.aperture_evidence?{source_status:f.aperture_evidence.plan_cut.source_status,field_verified:false}: {})}))];
 
  const balcony=r.objects.find(q=>q.id===2&&q.name==='Balkon Kapısı'),sill=r.architecture.find(q=>q.id==='face-3439283'),balconyDoors=[];
  if(balcony&&sill){
@@ -4487,7 +4504,8 @@ function architecturalPlan(r){
   const x=min(0),X=max(0),y=min(1),Y=max(1),ring=[[x,y],[X,y],[X,Y],[x,Y]];
   const [a,b]=balcony.min,[c,d]=balcony.max;
   balconyDoors.push({id:'balcony-door-2',entity_id:'balcony-door-2',room_id:7,points:ring,closed_leaf:[[a,b],[c,b],[c,d],[a,d]],width_mm:X-x,swing:null,source_object_id:balcony.id,source_status:'archived_door_actual_swing_unconfirmed'});
-  openings.push({id:'balcony-door-2',rings:[ring]});
+  const evidence=apertureAtCut('balcony-door-2');
+  if(!evidence||atCut(evidence))openings.push({id:'balcony-door-2',rings:[ring]});
  }
  const balconyRailTop=r.architecture.find(q=>q.id==='face-3439531');
  const overheadEdges=[];

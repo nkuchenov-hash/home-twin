@@ -775,6 +775,40 @@ function verifyBalconyApertureChain(db,view){
 report.balcony_aperture_chain=verifyBalconyApertureChain(db,view);
 assert.deepEqual(verifyBalconyApertureChain(reopened,reopenedView),report.balcony_aperture_chain);
 
+
+function verifyBalconyVerticalEvidence(db,view){
+ const r=db.records,p=view.working.architectural_plan,evidence=r.balcony_aperture_evidence;
+ assert.equal(evidence.length,3);
+ const window=evidence[0],door=evidence[2],head=window.world_z_range_mm[1],low=door.world_z_range_mm[0],sill=window.world_z_range_mm[0];
+ assert.ok(low<sill&&sill<head);
+ const [x,y]=window.ring[0],X=window.ring[1][0],D=door.ring[1][0],Y=evidence[1].ring[2][1];
+ for(const q of evidence){
+  assert.equal(q.field_verified,false);assert.equal(q.concealed_structural_aperture,null);assert.equal(q.actual_frame_profile,null);
+  assert.equal(q.world_z_range_mm[1],head);
+  const pts=r.architecture.find(f=>f.id===q.source_refs[0]).triangles.flat();
+  assert.ok(pts.every(v=>v[2]===q.world_z_range_mm[0]));
+  assert.ok(q.ring.every(v=>pts.some(w=>dist(v,w)<1e-8)));
+  const opening=p.openings.find(f=>f.id===q.id);
+  const ring=opening.rings[0];assert.ok(q.ring.every(v=>ring.some(w=>dist(v,w)<1e-8)));
+ }
+ const rows=[];
+ for(const z of [low-50,(low+sill)/2,(sill+head)/2,head+20]){
+  const edges=meshSection(view.working.surfaces,z).edges;
+  const expectedWindow=z<sill||z>=head,expectedDoor=z<low||z>=head;
+  for(const [plane,id] of [[y,'face-3440219'],[Y,'face-3439348']]){
+   const faceEdges=edges.filter(e=>e.id===id);
+   for(const [a,b,occupied] of [[x,X,expectedWindow],[X,D,expectedDoor]]){
+    const len=b-a,matched=coverage({a:[a,plane],b:[b,plane]},faceEdges,1e-6).matched_mm;
+    assert.ok(Math.abs(matched-(occupied?len:0))<1e-6,'Finished facade opening differs from 3D at z='+z+' '+id);
+   }
+  }
+  rows.push({z_mm:z,window_open:!expectedWindow,door_open:!expectedDoor});
+ }
+ return {intervals:evidence.map(q=>({id:q.id,z_mm:q.world_z_range_mm})),rows,field_verified:false};
+}
+report.balcony_vertical_evidence=verifyBalconyVerticalEvidence(db,view);
+assert.deepEqual(verifyBalconyVerticalEvidence(reopened,reopenedView),report.balcony_vertical_evidence);
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
