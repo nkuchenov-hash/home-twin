@@ -2209,19 +2209,24 @@ function reconcileCorridorFaceChains(db){
   return [...ring.slice(0,first),...q,...ring.slice(last+1)];
  };
  const shower=chain('face-3439958',7291.86,7841.87),south=chain('face-3436594',6017.86,6953.07),shaft=chain('face-3436650',7663.29,8695.82);
+ // The pier end belongs to the bedroom pier, not wall-section-11.
+ // Both exposed source faces contribute to the clear floor boundary.
+ const pierEnd=chain('face-3436119',6017.86,6017.87).sort((a,b)=>a[0]-b[0]);
+ assert(pierEnd.length===2&&pierEnd[0][0]===south[0][0]&&pierEnd[0][1]===south[0][1],'Corridor pier end joins wall chain');
+ const southFloorChain=[pierEnd[1],...south];
  const end=chain('face-3439933',8385.86,8385.87)[0];
  assert(shower.length===3&&south.length>=4&&shaft.length===3&&end,'corridor source face vertices');
  const oldArea=floor.area;
  let ring=floor.rings[0];
  ring=replace(ring,p=>p[0]>=8486&&p[0]<8488&&p[1]>=7291.85&&p[1]<=8385.88,[...shower,end]);
- ring=replace(ring,p=>p[0]>=2299&&p[0]<=2322&&p[1]>=6017.85&&p[1]<=6953.08,south);
+ ring=replace(ring,p=>p[0]>=2299&&p[0]<=2322&&p[1]>=6017.85&&p[1]<=6953.08,southFloorChain);
  ring=replace(ring,p=>p[0]>=2260&&p[0]<=2294&&p[1]>=7663.28&&p[1]<=8695.83,shaft);
  floor.rings[0]=ring;floor.area=floor.rings.reduce((n,q,i)=>n+(i?-1:1)*area(q)/1e6,0);hall.geometry.area_m2=floor.area;hall.geometry.bounds=bounds(floor.rings.flat());
  const z=mesh.triangles[0][0][2];mesh.triangles=triangulateFace(floor.rings.map(q=>q.map(p=>[...p,z])),[0,0,1]);
  const w=r.walls.find(q=>q.id==='wall-section-0');
  w.rings=w.rings.map(q=>replace(q,p=>p[0]>=8486&&p[0]<8488&&p[1]>=7291.85&&p[1]<=8385.88,[...shower,end]));
  w.source_refs=['face-3439958','face-3439933'];w.source_status='calculated_from_existing_corridor_finished_face_chain';
- r.corridor_face_chain_audit={shower,south,shaft,previous_floor_m2:oldArea,current_floor_m2:floor.area,field_verified:false};
+ r.corridor_face_chain_audit={shower,south,pier_end:pierEnd,south_floor_chain:southFloorChain,shaft,previous_floor_m2:oldArea,current_floor_m2:floor.area,field_verified:false};
 }
 function reconcileLivingStraightCorner(db){
  const r=db.records,room=r.rooms.find(q=>q.id===5),floor=r.floors.find(q=>q.id===room.geometry.floor_id),face=id=>r.architecture.find(q=>q.id===id);
@@ -3568,7 +3573,17 @@ function reconcileJunctionCuts(db){
    const previous=southRing.findIndex(p=>dist(p,D)<1e-8);
    if(previous>=0){assert(previous===southRing.indexOf(near)+1&&previous+1===southRing.indexOf(far),'reloaded bedroom bathroom contact order');}
    else south.rings[0]=southRing.flatMap(p=>p===near?[A,D]:p===far?[B]:[p]);
-   const ring=[A,D,b,...chain,[x,Y],A];
+   // Preserve the existing stepped contact at the plan height (above
+   // the low return face-3434827), not a diagonal chord.
+   const cornerFace=face('face-3434841'),sideFace=face('face-3434848'),endFace=face('face-3436119');
+   const E=[max(cornerFace,0),min(cornerFace,1)],F=chain[0],G=[max(endFace,0),max(endFace,1)];
+   assert([b,E].every(p=>cornerFace.some(q=>dist(p,q)<1e-8))&&[E,F].every(p=>sideFace.some(q=>dist(p,q)<1e-8))&&[F,G].every(p=>endFace.some(q=>dist(p,q)<1e-8)),'Bedroom/bathroom stepped contact faces');
+   const pr=pier.rings[0],idx=pr.findIndex(p=>dist(p,G)<1e-8);
+   assert(idx>=0,'Bedroom pier outer endpoint');
+   if(dist(pr[idx+1],b)<1e-8)pr.splice(idx+1,0,F,E);
+   else assert(dist(pr[idx+1],F)<1e-8&&dist(pr[idx+2],E)<1e-8&&dist(pr[idx+3],b)<1e-8,'Bedroom pier stepped contact reload');
+   pier.stepped_bathroom_contact={points:[b,E,F,G],source_refs:['face-3434841','face-3434848','face-3436119','face-3436171','face-3436224'],field_verified:false};
+   const ring=[A,D,b,E,...chain,[x,Y],A];
    south.junction_contacts={edges:[[A,D],[D,B]],neighbors:[bath.id,pier.id],source_refs:['face-3436171','face-3434746','face-3436224','face-3436906','face-3434882','face-3434586'],field_verified:false};
    bath.rings=[ring];bath.source_status='calculated_from_existing_bathroom_hall_and_bedroom_pier_faces';bath.source_refs=['face-3436594','face-3436921','face-3436946',pier.id,south.id];
   }

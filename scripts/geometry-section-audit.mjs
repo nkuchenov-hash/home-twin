@@ -518,6 +518,25 @@ assert.deepEqual(reopened.records.walls.find(q=>q.id==='wall-section-10').steppe
 const kitchenSnapshot=d=>JSON.stringify({rings:d.records.walls.find(q=>q.id==='wall-section-2').rings,dimensions:d.derived_dimensions.filter(q=>q.entity==='wall-section-2')});
 assert.equal(kitchenSnapshot(db),kitchenSnapshot(reopened),'Kitchen east wall must not generate a duplicate return vertex on reload');
 for(const ring of reopened.records.walls.find(q=>q.id==='wall-section-2').rings)for(let i=1;i<ring.length;i++)assert.ok(dist(ring[i-1],ring[i])>EPS,'Zero-length kitchen section edge');
+function verifyBedroomPierStep(d,v){
+ const r=d.records,pier=r.walls.find(q=>q.id==='derived-wall-cut-bedroom-entry-pier'),bath=r.walls.find(q=>q.id==='wall-section-11');
+ const c=pier.stepped_bathroom_contact;assert.ok(c&&c.field_verified===false,'Missing source-derived pier step');
+ const [A,B,C,D]=c.points,boundary=v.working.architectural_plan.wall_boundary;
+ for(const e of [{a:A,b:B},{a:B,b:C}]){
+  for(const w of [pier,bath])assert.ok(length(e)-coverage(e,ringEdges([w]),1e-6).matched_mm<1e-6,'Missing common stepped contact');
+  assert.ok(coverage(e,boundary,1e-6).matched_mm<1e-6,'Internal stepped seam leaked into plan');
+ }
+ const outer={a:C,b:D},floor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3).geometry.floor_id);
+ assert.ok(length(outer)-coverage(outer,boundary,1e-6).matched_mm<1e-6,'Missing external pier return');
+ assert.ok(length(outer)-coverage(outer,ringEdges([floor]),1e-6).matched_mm<1e-6,'Floor omits physical pier end');
+ for(const z of [200,500,1000,1500,2000])assert.ok(length(outer)-coverage(outer,meshSection(v.working.surfaces,z).edges,1e-6).matched_mm<1e-6,'Missing 3D external pier return');
+ assert.ok(wallFloorUnionArea(pier,[bath],[]).raw_union_overlap_mm2<1e-6,'Double ownership at stepped contact');
+ assert.ok(wallFloorUnionArea(floor,[pier,bath],[]).raw_union_overlap_mm2<1e-6,'Pier or bath wall penetrates corridor clear floor');
+ return c;
+}
+report.bedroom_pier_step=verifyBedroomPierStep(db,view);
+assert.deepEqual(verifyBedroomPierStep(reopened,reopenedView),report.bedroom_pier_step);
+assert.deepEqual(reopened.records.floors.find(q=>q.id===3439849).rings,db.records.floors.find(q=>q.id===3439849).rings);
 report.kitchen_shower_returns_reopen=verifyKitchenShowerReturns(reopened,reopenedView);
 assert.deepEqual(report.kitchen_shower_returns_reopen,report.kitchen_shower_returns);
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
