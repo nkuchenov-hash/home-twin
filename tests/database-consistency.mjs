@@ -19,6 +19,17 @@ assert.ok(r.photo_objects.some(o=>Number(o.room)===4&&o.id===1010),'Office synth
 assert.ok((officeSurvey.superseded_archive_ids||[]).every(id=>db.meta.skip_asset_ids.includes(id)),'Office archival assets must remain suppressed');
 
 const report=(id,actual,expected,tol,unit)=>{assert.ok(Number.isFinite(actual)&&Number.isFinite(expected),'Non-finite constraint: '+id);const residual=Math.abs(actual-expected);if(residual>tol)issues.push({id,actual,expected,residual,unit});};
+// CORE-P61-Q01: test actual emitted finish vertices against the owner observation.
+{
+ const obs=db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone').floor.transition.level_observation;
+ const z=prefix=>measuredView.working.surfaces.filter(q=>q.entity_id.startsWith(prefix)).flatMap(q=>q.pts.map(p=>p[2]));
+ const tile=z('entrance-tile-floor-tile-'),wood=z('shared-wood-floor-3-');
+ assert.ok(obs&&tile.length&&wood.length,'Missing entrance finished-floor evidence');
+ const min=a=>a.reduce((n,v)=>Math.min(n,v),Infinity),max=a=>a.reduce((n,v)=>Math.max(n,v),-Infinity);
+ report('corridor-entry-tile-planarity',max(tile)-min(tile),0,1e-6,'mm');
+ report('corridor-entry-parquet-planarity',max(wood)-min(wood),0,1e-6,'mm');
+ report('corridor-entry-finished-floor-level',min(tile)-min(wood),obs.tile_minus_parquet_mm,1e-6,'mm');
+}
 const area=ring=>Math.abs(ring.reduce((s,a,i)=>{const b=ring[(i+1)%ring.length];return s+a[0]*b[1]-a[1]*b[0]},0))/2e6;
 const spanAt=(ring,x)=>{const y=ring.slice(0,-1).flatMap((a,i)=>{const b=ring[i+1];return (a[0]<=x&&b[0]>x||b[0]<=x&&a[0]>x)?[a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0])]:[]}).sort((a,b)=>a-b);assert.equal(y.length,2,'Ambiguous entrance cross-section');return y[1]-y[0]};
 for(const k of ['rooms','floors','walls','objects','photo_objects','architecture','measurements']){const ids=r[k].map(o=>o.id);assert.ok(ids.every(id=>id!=null),'Missing stable ID: '+k);assert.equal(new Set(ids).size,ids.length,'Duplicate ID: '+k)}

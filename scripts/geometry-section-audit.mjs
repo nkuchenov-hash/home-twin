@@ -1489,7 +1489,9 @@ function verifyCorridorCeiling(db,view){
  const q=r.corridor_ceiling_datum_audit;
  assert.equal(q.legacy_anchor_minus_current_floor_mm,m.entrance_zone.working_world_anchor_mm[2]-z);
  assert.equal(q.prior_entry_height_chain_mm,m.upper_entrance_recess.temporary_board.top_z_mm+m.upper_entrance_recess.temporary_board.top_to_ceiling_mm);
- assert.equal(q.physical_floor_level_difference_mm,null);
+ const observation=db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone').floor.transition.level_observation;
+ assert.equal(observation.id,'CORE-P61-Q01');
+ assert.equal(q.physical_floor_level_difference_mm,observation.tile_minus_parquet_mm);
  assert.equal(room.geometry.ceiling.actual_height_mm,null);
  return {floor_z_mm:z,ceiling_z_mm:Z,area_m2:actual,recess_m2:extra,legacy_anchor_minus_current_floor_mm:q.legacy_anchor_minus_current_floor_mm,prior_chain_minus_working_height_mm:q.prior_chain_minus_working_height_mm,field_verified:false};
 }
@@ -1497,6 +1499,43 @@ report.corridor_ceiling=verifyCorridorCeiling(db,view);
 assert.deepEqual(verifyCorridorCeiling(reopened,reopenedView),report.corridor_ceiling);
 const missingCorridorCeiling={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='ceiling-room-3')}};
 assert.throws(()=>verifyCorridorCeiling(db,missingCorridorCeiling),/Corridor ceiling absent/);
+
+
+// CORE-P61-Q01: independently read the active triangle vertices, not audit metadata.
+// A threshold trim or recessed grout is not the top plane of either covering.
+function verifyEntryFloorLevel(db,view){
+ const obs=db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone').floor.transition.level_observation;
+ const vertices=prefix=>view.working.surfaces.filter(q=>q.entity_id.startsWith(prefix)).flatMap(q=>q.pts.map(p=>p[2]));
+ const tile=vertices('entrance-tile-floor-tile-'),wood=vertices('shared-wood-floor-3-');
+ assert.ok(tile.length&&wood.length,'Entrance floor finish mesh absent');
+ const min=a=>a.reduce((n,x)=>Math.min(n,x),Infinity),max=a=>a.reduce((n,x)=>Math.max(n,x),-Infinity);
+ assert.ok(max(tile)-min(tile)<EPS&&max(wood)-min(wood)<EPS,'Entrance floor finish not planar');
+ const delta=min(tile)-min(wood);
+ assert.ok(Math.abs(delta-obs.tile_minus_parquet_mm)<EPS,'Entrance tile/parquet level conflict');
+ return {observation_id:obs.id,tile_z_mm:min(tile),parquet_z_mm:min(wood),delta_mm:delta};
+}
+report.corridor_entry_floor_level=verifyEntryFloorLevel(db,view);
+assert.deepEqual(verifyEntryFloorLevel(reopened,reopenedView),report.corridor_entry_floor_level);
+const raisedEntranceTile={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id.startsWith('entrance-tile-floor-tile-')?{...q,pts:q.pts.map(p=>[p[0],p[1],p[2]+.8])}:q)}};
+assert.throws(()=>verifyEntryFloorLevel(db,raisedEntranceTile),/Entrance tile\/parquet level conflict/);
+
+// CORE-P61e: locate actual uncovered wall intervals at the upper room boundary.
+// Lower sections of the ceiling outline are diagnostic, not room contours.
+function inspectCorridorCeilingContacts(db,view){
+ const r=db.records,a=r.corridor_ceiling_datum_audit,f=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3).geometry.floor_id);
+ const perimeter=ringEdges([{id:a.ceiling_id,rings:[a.perimeter_xy_mm,...f.rings.slice(1)]}]);
+ const perimeter_mm=perimeter.reduce((n,e)=>n+length(e),0),Z=a.working_ceiling_world_z_mm;
+ const slices=[view.working.architectural_plan.cut_height_mm,Z-100,Z-50,Z-.01].map(z=>{
+  const edges=meshSection(view.working.surfaces,z).edges;
+  const gaps=perimeter.flatMap(e=>coverage(e,edges).unmatched);
+  const uncovered_mm=gaps.reduce((n,g)=>n+g.length_mm,0);
+  assert.ok(uncovered_mm>=0&&uncovered_mm<=perimeter_mm+EPS,'Invalid corridor ceiling contact coverage');
+  return {z_mm:z,uncovered_mm,matched_mm:perimeter_mm-uncovered_mm,gaps};
+ });
+ return {ceiling_id:a.ceiling_id,perimeter_mm,slices,field_verified:false};
+}
+report.corridor_ceiling_contacts=inspectCorridorCeilingContacts(db,view);
+assert.deepEqual(inspectCorridorCeilingContacts(reopened,reopenedView),report.corridor_ceiling_contacts);
 
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));

@@ -705,13 +705,18 @@ function completeSharedWoodFloor(db){
    const constraint=entryConstraints(db),cut=constraint.cut;
    const split=(sign)=>ts.flatMap(tri=>{const p=clip(tri.map(v=>v.slice(0,2)),0,cut,sign),out=[];for(let k=1;k+1<p.length;k++)out.push([p[0],p[k],p[k+1]].map(v=>[...v,z0]));return out;});
    const tileTs=split(1);ts=split(-1);
+   // CORE-P61-Q01: the owner confirmed equal finished tile/parquet levels.
+   // Preserve the existing visual grout recess and separate threshold trim;
+   // neither is an independent finished-floor datum.
+   const levelObs=db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone')?.floor?.transition?.level_observation;
+   const tileTopOffset=levelObs?.tile_minus_parquet_mm===0?0:.8;
    const {width:tw,length:tl,g,pitchX,pitchY}=entryTileModule(entry);
    const bb=bounds(floor.rings.flat()),groups=entry.colors.map(()=>[]),grout=[],strip=[];
    const emit=(poly,arr,z)=>{for(let k=1;k+1<poly.length;k++){const a=poly[0],b=poly[k],c=poly[k+1];if(Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))>.02)arr.push([a,b,c].map(q=>[q[0],q[1],z]));}};
-   for(const tri of tileTs)emit(tri.map(v=>v.slice(0,2)),grout,z0+.35);
+   for(const tri of tileTs)emit(tri.map(v=>v.slice(0,2)),grout,z0+tileTopOffset-.45);
    for(let i=0;cut+i*pitchX<bb[2];i++){const x=cut+i*pitchX,phase=bb[1]-mod(i,3)*pitchY/3;
     for(let j=0;phase+j*pitchY<bb[3];j++){const y=phase+j*pitchY;
-     for(const tri of tileTs){let p=tri.map(v=>v.slice(0,2));p=clip(p,0,x+g/2,1);p=clip(p,0,x+g/2+tw,-1);p=clip(p,1,y+g/2,1);p=clip(p,1,y+g/2+tl,-1);emit(p,groups[mod(i*7+j*11,groups.length)],z0+.8);}
+     for(const tri of tileTs){let p=tri.map(v=>v.slice(0,2));p=clip(p,0,x+g/2,1);p=clip(p,0,x+g/2+tw,-1);p=clip(p,1,y+g/2,1);p=clip(p,1,y+g/2+tl,-1);emit(p,groups[mod(i*7+j*11,groups.length)],z0+tileTopOffset);}
     }
    }
    // The physical threshold spans the measured clear distance between skirting boards.
@@ -5588,7 +5593,7 @@ function syncCorridorWorkingCeiling(db){
  r.architecture.push({id,room_id:3,kind:'ceiling',source_status:status,field_verified:false,source_refs:refs,color:[241,240,236,255],triangles});
  room.geometry.ceiling={height_mm:obs.height_mm,actual_height_mm:null,world_z_mm:Z,area_m2:A2,source_status:status,source_refs:refs,layout_verified:false,construction_type:null,wall_contacts_verified:false};
  const old=room.measurement.entrance_zone.working_world_anchor_mm[2],chain=entry.temporary_board.top_z_mm+entry.temporary_board.top_to_ceiling_mm;
- r.corridor_ceiling_datum_audit={ceiling_id:id,source_floor_id:base.id,working_floor_world_z_mm:z,working_ceiling_world_z_mm:Z,legacy_entry_anchor_world_z_mm:old,legacy_anchor_minus_current_floor_mm:old-z,prior_entry_height_chain_mm:chain,prior_chain_minus_working_height_mm:chain-obs.height_mm,prior_chain_world_z_on_legacy_anchor_mm:old+chain,prior_chain_world_minus_working_ceiling_mm:old+chain-Z,upper_recess_added_area_m2:extra,perimeter_xy_mm:perimeter,field_verified:false,physical_floor_level_difference_mm:null};
+ r.corridor_ceiling_datum_audit={ceiling_id:id,source_floor_id:base.id,working_floor_world_z_mm:z,working_ceiling_world_z_mm:Z,legacy_entry_anchor_world_z_mm:old,legacy_anchor_minus_current_floor_mm:old-z,prior_entry_height_chain_mm:chain,prior_chain_minus_working_height_mm:chain-obs.height_mm,prior_chain_world_z_on_legacy_anchor_mm:old+chain,prior_chain_world_minus_working_ceiling_mm:old+chain-Z,upper_recess_added_area_m2:extra,perimeter_xy_mm:perimeter,field_verified:false,physical_floor_level_difference_mm:db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone')?.floor?.transition?.level_observation?.tile_minus_parquet_mm??null};
 }
 
 function reconcileFinalRoomAreas(db){
