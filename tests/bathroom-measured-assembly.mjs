@@ -61,3 +61,11 @@ const sr=run(shifted),sl=sr.photo_objects.find(q=>q.id===1039).parts[0];
 close(sl[2]+sl[5],shiftRoom.geometry.ceiling.world_z_mm);
 assert.equal(shiftRoom.geometry.ceiling.height_mm,2480);
 console.log('Bathroom recessed ceiling and oval sink geometry passed');
+
+// Verify physical wall contact for the two photo-estimated robes.
+const robe=ob(1036),host=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===2).geometry.floor_id).rings[0],hostY=host[4][1];
+assert.equal(robe.wall_mount.actual_hook_positions_mm,null);
+assert.equal(robe.parts.length,8);
+for(let i=0;i<8;i+=4){const [plate,peg,tip,cloth]=robe.parts.slice(i,i+4);close(plate[1]+plate[4],hostY-.01);assert.ok(cloth[0]>=host[4][0]&&cloth[0]+cloth[3]<=host[3][0]);assert.ok(peg[1]<=cloth[1]+cloth[4]&&peg[1]+peg[4]>=cloth[1]);close(peg[2]+5,cloth[2]+cloth[5]);const cv=mesh(cloth,robe,i+3);assert.ok(cv.length>1000&&cv.every(v=>v.slice(0,6).every(Number.isFinite)));assert.ok(cv.some(v=>Math.abs(v[1]-(cloth[1]+cloth[4]/2))>cloth[4]*.2));}
+const robeParts=JSON.stringify(robe.parts);run(d);assert.equal(JSON.stringify(ob(1036).parts),robeParts);assert.ok(r.elevations.find(e=>e.id==='bathroom-elevation-step').geometry.object_details.some(q=>q.id===1036));
+console.log('Bathroom robe wall contact, draped mesh and idempotence passed');

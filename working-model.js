@@ -876,7 +876,7 @@ function mountBathroomRobes(db){
   const cx=a[0]+q.center_from_inner_corner_mm,top=z0+q.bottom_above_floor_mm+q.height_mm,hw=m.working_hook_width_mm,hh=m.working_hook_height_mm,hp=m.working_hook_projection_mm,d=m.working_cloth_depth_mm;
   assert(cx-q.width_mm/2>=a[0]&&cx+q.width_mm/2<=b[0]&&top<room.geometry.ceiling.world_z_mm,'bath robe within host wall');
   // The mounting plate penetrates the relief slightly, the peg reaches into the gathered cloth.
-  parts.push([cx-hw/2,surface-3,top-hh/2,hw,4,hh,m.working_hook_color],[cx-hw/4,surface-hp,top-5,hw/2,hp-2,10,m.working_hook_color],[cx-hw/4,surface-hp,top-5,hw/2,8,15,m.working_hook_color],[cx-q.width_mm/2,surface-hp-d/2,top-q.height_mm,q.width_mm,d,q.height_mm,q.color]);
+  parts.push([cx-hw/2,surface-3,top-hh/2,hw,wallY-(surface-3)-.01,hh,m.working_hook_color],[cx-hw/4,surface-hp,top-5,hw/2,hp-2,10,m.working_hook_color],[cx-hw/4,surface-hp,top-5,hw/2,8,15,m.working_hook_color],[cx-q.width_mm/2,surface-hp-d/2,top-q.height_mm,q.width_mm,d,q.height_mm,q.color]);
   shapes.push('hook_plate','hook_peg','hook_tip','hanging_robe');
  }
  o.parts=parts;o.part_shapes=shapes;o.preview_bounds=[Array.from({length:3},(_,i)=>Math.min(...parts.map(p=>p[i]))),Array.from({length:3},(_,i)=>Math.max(...parts.map(p=>p[i]+p[i+3])))];o.plan_rings=rectangleOutline(parts.map(([x,y,z,dx,dy])=>[x,y,x+dx,y+dy]));
