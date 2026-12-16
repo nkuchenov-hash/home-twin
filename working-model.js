@@ -3616,6 +3616,17 @@ function reconcileArchiveSharedFloorNodes(db){
  const showerRefs=['face-3439688','face-3437297','face-3437686','face-3435710','face-3435718','face-3435785','face-3437622','face-3437667','face-3437713','face-3439179'],shower=points(showerRefs),sh=snap(shower),east=Math.max(...points(['face-3439688']).map(q=>q[0]));
  map(floor(3439688),q=>{const m=sh(q);return m===q&&Math.abs(q[0]-east)<.01?[east,q[1]]:m;});
  for(const id of ['wall-section-0','wall-section-2'])map(wall(id),sh);
+ // SH-Q03: use the common physical corridor face and exact door return
+ // rather than the rounded archive polygon's nearly coincident vertices.
+ const hallFace=face('face-3439933'),hallEnd=face('face-3437265'),wetReturn=face('face-3437286');
+ const hallX=ext(hallFace.triangles.flat(),0)[0],hallY=ext(hallEnd.triangles.flat(),1)[0],returnY=ext(wetReturn.triangles.flat(),1)[0],endY=ext(hallFace.triangles.flat(),1)[1];
+ assert(hallFace.triangles.flat().every(p=>p[0]===hallX)&&hallEnd.triangles.flat().every(p=>p[1]===hallY)&&wetReturn.triangles.flat().every(p=>p[1]===returnY),'SH-Q03 exact common planes');
+ const hallContact=p=>{
+  if(Math.abs(p[0]-hallX)>=.01||p[1]<returnY-.01||p[1]>endY+.01)return p;
+  return [hallX,Math.abs(p[1]-returnY)<.01?returnY:Math.abs(p[1]-hallY)<.01?hallY:p[1]];
+ };
+ map(wall('wall-section-2'),hallContact);map(floor(3439849),hallContact);
+
  const entryRefs=['face-3435117','face-3435161','face-3435868'],entry=snap(points(entryRefs));
  map(wall('wall-section-10'),entry);map(floor(3439849),entry);
  for(const id of [3,6]){
