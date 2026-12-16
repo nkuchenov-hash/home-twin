@@ -753,6 +753,101 @@ function completeSharedWoodFloor(db){
   for(let i=0;i<groups.length;i++)if(groups[i].length)r.architecture.push({id:prefix+room.id+'-'+i,room_id:room.id,kind:'finish',parent_floor_id:floor.id,material_id:f.id,source_status:f.source_status,source_refs:f.source_refs,field_verified:false,render_only:true,color:f.colors[i],triangles:groups[i]});
  }
 }
+// One measured grid, shared by the clear floor and the existing entrance
+// transition. Partition each source polygon; never overlay a second floor.
+function completeKitchenCheckerboard(db){
+ const r=db.records,f=r.floor_finishes?.find(q=>q.id==='kitchen-checkerboard-floor'),room=r.rooms.find(q=>q.id===7);
+ if(!f||!room)return;
+ const floor=r.floors.find(q=>q.id===room.geometry?.floor_id),base=r.architecture.find(q=>q.id==='face-'+floor?.id);
+ if(!floor?.rings?.length||!base?.triangles?.length)return;
+ const side=f.actual_dimensions_mm[0],g=f.actual_joint_mm,pitch=side+g;
+ assert(f.actual_dimensions_mm[1]===side&&Number.isFinite(side)&&side>20&&Number.isFinite(g)&&g>=0&&g<side/4,'Kitchen checkerboard module');
+ const [x0,y0]=bounds(floor.rings.flat()),[ox,oy]=f.actual_origin_xy_mm??[x0,y0],z=base.triangles[0][0][2],h=g/2;
+ const ts=triangulateFace(floor.rings.map(ring=>ring.map(p=>[p[0],p[1],z])),[0,0,1]);
+ assert(ts.length>0&&Number.isFinite(z),'Kitchen checkerboard canonical floor');
+ const prefix='kitchen-checkerboard-',colors=[...f.colors,f.joint_color];
+ r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix));
+ function clip(poly,axis,val,sign){
+  const out=[];for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length],da=sign*(a[axis]-val),db=sign*(b[axis]-val);if(da>=0)out.push(a);if((da>=0)!==(db>=0)){const t=da/(da-db);out.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);}}return out;
+ }
+ function partition(domain,source,key,parent,level=z){
+  assert(domain.every(tr=>tr.every(p=>Math.abs(p[2]-level)<1e-6)),'Kitchen finish domain must be at the canonical finished level');
+  const [x,y,X,Y]=bounds(domain.flat()),groups=[[],[],[]],ids=[];
+  function emit(a,b,c,d,group){
+   if(b-a<1e-8||d-c<1e-8)return;
+   for(const tri of domain){let p=tri.map(v=>v.slice(0,2));p=clip(p,0,a,1);p=clip(p,0,b,-1);p=clip(p,1,c,1);p=clip(p,1,d,-1);
+    for(let k=1;k+1<p.length;k++){const A=p[0],B=p[k],C=p[k+1],cross=(B[0]-A[0])*(C[1]-A[1])-(B[1]-A[1])*(C[0]-A[0]);if(Math.abs(cross)>1e-8)groups[group].push([A,B,C].map(v=>[...v,level]));}
+   }
+  }
+  for(let i=Math.floor((x-ox)/pitch);ox+i*pitch<X;i++)for(let j=Math.floor((y-oy)/pitch);oy+j*pitch<Y;j++){
+   const a=ox+i*pitch,b=a+pitch,c=oy+j*pitch,d=c+pitch;
+   emit(a+h,b-h,c+h,d-h,((i+j+f.working_phase)%2+2)%2);
+   if(g){emit(a,a+h,c,d,2);emit(b-h,b,c,d,2);emit(a+h,b-h,c,c+h,2);emit(a+h,b-h,d-h,d,2);}
+  }
+  source.render_suppressed_by=f.id;
+  for(let i=0;i<groups.length;i++)if(groups[i].length){
+   const id=prefix+key+['black','white','joints'][i];ids.push(id);
+   r.architecture.push({id,room_id:7,kind:'finish',parent_floor_id:parent,source_surface_id:source.id,material_id:f.id,source_status:f.source_status,source_refs:f.source_refs,field_verified:false,module_field_verified:f.field_verified,layout_verified:f.layout_verified,render_only:true,color:colors[i],triangles:groups[i]});
+  }
+  return ids;
+ }
+ partition(ts,base,'',floor.id);
+ const transition=r.architecture.find(q=>q.id==='doorway-floor-kitchen-room');
+ if(transition?.triangles?.length){
+  // The door's kitchen-side transition is outside the clear-floor domain.
+  // Leave the hall side and the established flush material joint unchanged.
+  assert(transition.triangles.flat().every(p=>p[1]<=y0+1e-6),'Kitchen entrance transition overlaps clear floor');
+  const ids=partition(transition.triangles,transition,'entry-',null);
+  const rec=r.doorway_floor_transitions?.find(q=>q.id==='kitchen-entry');
+  if(rec){rec.source_surface_ids=rec.surface_ids.slice();rec.surface_ids=rec.surface_ids.flatMap(id=>id===transition.id?ids:[id]);}
+ }
+ // Photo K-photo-06 shows the same chessboard on the raised balcony sill.
+ // Retain its exact existing finished plane and outline; no threshold size
+ // or installed-frame depth is asserted from this archival surface.
+ const sill=r.architecture.find(q=>q.id==='face-3439283'),aperture=r.balcony_aperture_evidence?.find(q=>q.id==='balcony-door-2');
+ if(sill?.triangles?.length&&aperture){
+  const level=aperture.world_z_range_mm[0];
+  const ids=partition(sill.triangles,sill,'balcony-sill-',null,level);
+  f.runtime_balcony_sill={source_surface_id:sill.id,surface_ids:ids,level_mm:level,relative_height_mm:level-z,extent_status:'archive_finished_sill_photo_supported_not_measured',layout_verified:false};
+ }
+
+}
+
+// Separate kitchen skirting: measured profile, provisional photo-supported
+// visible wall runs. Do not copy the brown 80-mm common standard.
+function completeKitchenBaseboard(db){
+ const r=db.records,p=r.baseboard_standard?.kitchen,room=r.rooms.find(q=>q.id===7);
+ if(!p?.present||!room)return;
+ const floor=r.floors.find(q=>q.id===room.geometry?.floor_id),base=r.architecture.find(q=>q.id==='face-'+floor?.id);
+ if(!floor?.rings?.length||!base?.triangles?.length)return;
+ const [x,y,X,Y]=bounds(floor.rings.flat()),z=base.triangles[0][0][2],h=p.actual_height_mm,t=p.actual_projection_mm;
+ assert(Number.isFinite(h)&&h>0&&Number.isFinite(t)&&t>0,'Kitchen measured skirting profile');
+ const runs=[],eps=1e-6;
+ // K-photo-01/02/06: window-side wall at max Y; K-photo-03:
+ // dining-side wall at min X. Other wall lengths remain unverified.
+ const specs=[{axis:0,plane:Y,lo:x,hi:X,normal:[0,-1],refs:['K-photo-01','K-photo-02','K-photo-06']},{axis:1,plane:x,lo:y,hi:Y,normal:[1,0],refs:['K-photo-03']}];
+ const clip=(ranges,a,b)=>ranges.flatMap(([l,k])=>b<=l||a>=k?[[l,k]]:[[l,Math.min(k,a)],[Math.max(l,b),k]].filter(([u,v])=>v-u>eps));
+ // Only archive fixed kitchen units and refrigerator can mask these wall runs.
+ const fixed=r.objects.filter(q=>[87,89,90,91,92,93,94,95,96].includes(q.id)&&q.min?.length===3&&q.max?.length===3);
+ for(const spec of specs){
+  const {axis,plane,lo,hi,normal,refs}=spec,c=1-axis;
+  let ranges=[[lo,hi]];
+  for(const q of fixed){
+   const inside=plane+normal[c]*t,min=Math.min(plane,inside),max=Math.max(plane,inside);
+   if(q.min[2]<z+h&&q.max[2]>z&&q.min[c]<max&&q.max[c]>min)ranges=clip(ranges,q.min[axis],q.max[axis]);
+  }
+  for(const [a,b] of ranges){
+   const at=v=>axis===0?[v,plane]:[plane,v];
+   runs.push({a:at(a),b:at(b),normal,projection_mm:t,length_mm:b-a,source_refs:refs});
+  }
+ }
+ const item={id:'kitchen-photo-baseboard',room_id:7,kind:'finish',material_id:'kitchen-black-baseboard',source_status:p.source_status,source_refs:p.source_refs,field_verified:false,profile_field_verified:true,coverage_verified:false,render_only:true,color:p.working_color,triangles:[],runs,working_height_mm:h};
+ r.architecture=r.architecture.filter(q=>q.id!==item.id);
+ if(runs.length){joinCommonBaseboardCorners(item,z);r.architecture.push(item);}
+ p.runtime_coverage={surface_id:item.id,scope:'photo_supported_window_and_dining_walls_only_archive_fixed_unit_masks',length_mm:runs.reduce((n,q)=>n+q.length_mm,0),coverage_verified:false};
+ if(r.baseboard_standard.geometry_audit)r.baseboard_standard.geometry_audit.kitchen_status='separate_measured_profile_partial_photo_coverage';
+}
+
 function ensureCanonicalRoomFloors(db){
  const r=db.records;
  const living=r.rooms.find(x=>x.id===5);
@@ -5414,6 +5509,8 @@ function openDatabase(D,db){
  classifyLivingCornerContacts(db);
  removeCupboardEdgeFacetDuplicates(db);
  deriveBalconyPartitionEvidence(db.records);
+ completeKitchenCheckerboard(db);
+ completeKitchenBaseboard(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
  const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));
