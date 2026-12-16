@@ -593,3 +593,29 @@ console.log('Shared corridor/cupboard and shower floor nodes verified');
  const again={};win.HomeTwinWorking.openDatabase(again,fixture);verifyDepth(fixture,again,605);
 }
 console.log('Both corridor cupboard clear depths, physical meshes, floor, dimensions, mutation and reopening verified');
+
+
+// A covered archival office return must not create a second rendered skin.
+// Keep its source triangles; verify actual coverage, mutation and reopening.
+{
+ const verify=(d,v)=>{
+  const r=d.records,src=r.architecture.find(q=>q.id==='face-3439142'),ret=r.architecture.find(q=>q.id==='working-face-2');
+  assert.ok(src&&ret&&src.triangles.length,'Keep the archived source geometry');
+  const pts=ret.triangles.flat(),y=pts[0][1],lo=j=>Math.min(...pts.map(p=>p[j])),hi=j=>Math.max(...pts.map(p=>p[j]));
+  assert.ok(src.triangles.flat().every(p=>Math.abs(p[1]-y)<=.01&&p[0]>=lo(0)&&p[0]<=hi(0)&&p[2]>=lo(2)&&p[2]<=hi(2)),'Archived return must be fully covered before suppression');
+  assert.equal(src.render_suppressed_by,ret.id);
+  assert.equal(v.working.surfaces.filter(q=>q.entity_id===src.id).length,0,'Duplicate office return skin');
+  assert.equal(v.working.surfaces.filter(q=>q.entity_id===ret.id).length,2,'Working return must remain intact');
+  assert.equal(r.office_living_partition_audit.hidden_closure_verified,false);
+ };
+ verify(db,view);
+ const fixture=JSON.parse(read('apartment-db.json')),v={};
+ fixture.survey.living_main_zone_depth.value_mm+=20;
+ win.HomeTwinWorking.openDatabase(v,fixture);verify(fixture,v);
+ const again={};win.HomeTwinWorking.openDatabase(again,fixture);verify(fixture,again);
+ const shifted=JSON.parse(read('apartment-db.json')),sv={};
+ shifted.records.architecture.find(q=>q.id==='face-3439142').triangles=shifted.records.architecture.find(q=>q.id==='face-3439142').triangles.map(t=>t.map(p=>[p[0],p[1]-.1,p[2]]));
+ win.HomeTwinWorking.openDatabase(sv,shifted);
+ assert.ok(sv.working.surfaces.some(q=>q.entity_id==='face-3439142'),'Uncovered source must remain visible');
+}
+console.log('Office return overlap, source preservation, mutation, reopening and negative control verified');
