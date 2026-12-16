@@ -15,6 +15,34 @@ assert.equal(new Set(db.records.architecture.map(a=>a.id)).size,db.records.archi
 const result = {};
 const geometry=engine.openDatabase(result, db);
 const r = db.records;
+
+// The owner reaffirmed the existing side-window chain on 2026-12-16.
+// Its middle component is approximate; this is not a direct clear-span survey.
+{
+ const s=db.survey,plan=s.plan,side=s.side_window;
+ assert.equal(plan.length_status,'owner_accepted_approximate_chain');
+ assert.equal(side.frame_width_status,'owner_measured_approximate');
+ const components=[side.end_corner_to_window_mm,side.frame_width_mm,side.window_to_entrance_wall_mm];
+ assert.ok(components.every(v=>Number.isFinite(v)&&v>0));
+ assert.deepEqual(plan.length_candidate_components_mm,components);
+ const total=components.reduce((sum,v)=>sum+v,0);
+ assert.equal(plan.length_mm,total);
+ assert.equal(plan.length_candidate_mm,total);
+ const room=r.rooms.find(q=>q.id===4);
+ assert.deepEqual(room.measurement.plan.length_candidate_components_mm,components);
+ const floor=r.floors.find(q=>q.id===room.geometry.floor_id);
+ const ys=floor.rings.flat().map(q=>q[1]),near=Math.min(...ys),far=Math.max(...ys);
+ const frame=result.working.surfaces.filter(q=>/^office-detail-left-frame-/.test(q.entity_id)).flatMap(q=>q.pts).map(q=>q[1]);
+ assert.ok(frame.length>0,'Missing active side window frame');
+ const low=Math.min(...frame),high=Math.max(...frame);
+ [far-high,high-low,low-near].forEach((v,i)=>assert.ok(Math.abs(v-components[i])<.001,'Office physical side window chain component '+i));
+ assert.ok(Math.abs(far-near-total)<.001,'Office physical floor length');
+ const dim=result.working.architectural_plan.room_dimensions.find(q=>q.room_id===4&&q.axis===1);
+ assert.ok(dim&&Math.abs(dim.length_mm-total)<.001);
+ assert.equal(dim.source_status,'owner_approximate','Calculated chain must not be presented as a precise direct measurement');
+ console.log('PASS: owner-reaffirmed office longitudinal chain, physical floor, active frame and plan agree');
+}
+
 {
  const room=r.rooms.find(q=>q.id===6),p=r.shower_finish_preview,m=room.measurement;
  assert.equal(m.finished_ceiling_mm,2480);
