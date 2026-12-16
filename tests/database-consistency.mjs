@@ -447,6 +447,18 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
    assert.equal(chain.entrance_span_is_not_end_wall_observation,true);
    if(g.end_window_chain_observation?.opening_width_mm!=null)report('bedroom-end-window-reveal-width',far-edge,g.end_window_chain_observation.opening_width_mm,p.linear_tolerance_mm,'mm');
    if(g.end_window_chain_observation?.brick_corner_mm!=null)report('bedroom-end-window-brick-corner',east-far,g.end_window_chain_observation.brick_corner_mm,p.linear_tolerance_mm,'mm');
+   if(g.end_window_chain_observation?.opening_width_mm!=null&&g.end_window_chain_observation?.brick_corner_mm!=null){
+    const obs=o.distance_mm+g.end_window_chain_observation.opening_width_mm+g.end_window_chain_observation.brick_corner_mm;
+    assert.equal(chain.observed_span_mm,obs);
+    report('bedroom-end-wall-finished-span',east-plane,obs,p.linear_tolerance_mm,'mm');
+    const mat=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16').layout_review.owner_feedback_2026_12_16.brick_cladding.material_observation;
+    if(mat?.maximum_installed_projection_mm!=null){
+     const max=mat.maximum_installed_projection_mm,delta=g.actual_clear_span_x_mm-obs;
+     assert.ok(mat.working_installed_projection_mm>=0&&mat.working_installed_projection_mm<=max,'BR-Q01e working cladding within owner bound');
+     assert.equal(chain.cladding_reconciliation.minimum_unexplained_width_difference_mm,Math.max(0,delta-max));
+     assert.equal(chain.cladding_reconciliation.cladding_alone_can_explain,delta>=0&&delta<=max);
+    }
+   }
   }
   report('bedroom-shelf-depth',b[1]-a[1],seg[1],p.linear_tolerance_mm,'mm');
   report('bedroom-entry-wall-to-shelf',Y-b[1],seg[0],p.linear_tolerance_mm,'mm');

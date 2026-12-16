@@ -5795,8 +5795,22 @@ function auditBedroomEndWindowDatum(db){
   observed_segments_mm:[o.distance_mm,g.end_window_chain_observation?.opening_width_mm??null,g.end_window_chain_observation?.brick_corner_mm??null],
   entrance_smooth_span_mm:W,entrance_span_is_not_end_wall_observation:true,
   closure_residual_mm:chain.reduce((sum,n)=>sum+n,0)-span,
-  source_status:'physical_room_side_reveals_working_geometry_owner_chain_incomplete',field_verified:false
+  observed_span_mm:g.end_window_chain_observation?.opening_width_mm!=null&&g.end_window_chain_observation?.brick_corner_mm!=null?o.distance_mm+g.end_window_chain_observation.opening_width_mm+g.end_window_chain_observation.brick_corner_mm:null,
+  source_status:g.end_window_chain_observation?'physical_room_side_reveals_working_geometry_owner_chain_observed':'physical_room_side_reveals_working_geometry_owner_chain_incomplete',field_verified:false
  };
+ const endChain=r.bedroom_window_datum_audit.end_wall_chain;
+ const mat=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16')?.layout_review?.owner_feedback_2026_12_16?.brick_cladding?.material_observation;
+ if(endChain.observed_span_mm!=null){
+  endChain.segment_residuals_mm=chain.map((v,i)=>v-endChain.observed_segments_mm[i]);
+  endChain.span_residual_mm=span-endChain.observed_span_mm;
+  endChain.entrance_minus_end_finished_span_mm=W-endChain.observed_span_mm;
+  const max=mat?.maximum_installed_projection_mm;
+  if(max!=null){
+   assert(Number.isFinite(max)&&max>=0,'BR-Q01e installed cladding bound');
+   const delta=endChain.entrance_minus_end_finished_span_mm;
+   endChain.cladding_reconciliation={maximum_installed_projection_mm:max,working_installed_projection_mm:mat.working_installed_projection_mm,measured_installed_projection_mm:mat.installed_projection_mm,minimum_unexplained_width_difference_mm:Math.max(0,delta-max),cladding_alone_can_explain:delta>=0&&delta<=max,source_status:'owner_authorized_upper_bound_not_measured_geometry'};
+  }
+ }
 
 }
 
