@@ -4377,11 +4377,12 @@ function fitDoorCasingsAndLeafSections(r,ownerJunction=null){
     const pair=f.casings.slice(i,i+2),ends=[],faceAudit=[];
     for(let k=0;k<2;k++){
      const c=pair[k],mesh=r.architecture.find(q=>q.id===c.entity_id),prefix=c.entity_id.replace(/-edges$/,'-'),p=mesh.triangles.flat(),a=range(p,axis),b=range(p,dep),sign=k===0?-1:1,inner=a[k===0?1:0],nominal=a[1]-a[0];
-     const measuredWidth=c.entity_id==='office-entry-shared-frame-trim-room-left-edges'?ownerJunction?.office?.corridor_side_left_casing_width_mm:c.entity_id==='office-entry-shared-frame-trim-room-right-edges'?ownerJunction?.office?.corridor_side_right_casing_width_mm:c.entity_id==='bath-door-shared-frame-trim-room-right-edges'?ownerJunction?.bathroom?.room_side_left_casing_width_mm:null;
+     const showerWidth=f.entity_id==='shower-entry'?r.rooms.find(q=>q.id===6)?.measurement?.casing_observations:null;
+     const measuredWidth=showerWidth?(mesh.triangles.flat().every(p=>p[0]<=Math.min(...f.jambs.flat().map(p=>p[0]))+.001)?showerWidth.corridor_casing_width_mm:showerWidth.room_casing_width_mm):c.entity_id==='office-entry-shared-frame-trim-room-left-edges'?ownerJunction?.office?.corridor_side_left_casing_width_mm:c.entity_id==='office-entry-shared-frame-trim-room-right-edges'?ownerJunction?.office?.corridor_side_right_casing_width_mm:c.entity_id==='bath-door-shared-frame-trim-room-right-edges'?ownerJunction?.bathroom?.room_side_left_casing_width_mm:null;
      const requested=measuredWidth??nominal;
      let width=widthAt(axis,inner,sign,requested,...b);
      assert(width>1,'No usable casing section '+c.entity_id);
-     if(nominal-width>.01){
+     if(nominal-width>.01||showerWidth&&Math.abs(nominal-width)>.01){
       width=Math.max(1,requested-width>.01?width-.005:width);
       for(const q of r.architecture.filter(q=>q.id.startsWith(prefix))){
        q.triangles=q.triangles.map(tr=>tr.map(v=>{const u=v.slice();u[axis]=inner+(u[axis]-inner)*width/nominal;return u;}));
@@ -4395,9 +4396,16 @@ function fitDoorCasingsAndLeafSections(r,ownerJunction=null){
     // The top casing terminates at the same two fitted side profiles.
     const headPrefix=pair[0].entity_id.replace(/left-edges$/,'head-');
     const header=r.architecture.filter(q=>q.id.startsWith(headPrefix));
-    if(header.length&&faceAudit.some(q=>q.nominal_width_mm-q.fitted_width_mm>.01)){
+    if(header.length&&faceAudit.some(q=>q.nominal_width_mm-q.fitted_width_mm>.01||f.entity_id==='shower-entry'&&Math.abs(q.nominal_width_mm-q.fitted_width_mm)>.01)){
      const a=range(header.flatMap(q=>q.triangles.flat()),axis);
      for(const q of header){q.triangles=q.triangles.map(tr=>tr.map(v=>{const u=v.slice();u[axis]=mix(ends[0],ends[1],(u[axis]-a[0])/(a[1]-a[0]));return u;}));q.source_status='fitted_to_existing_wall_return_casing_width_not_field_verified';q.field_verified=false;}
+    }
+    if(f.entity_id==='shower-entry'){
+     const obs=r.rooms.find(q=>q.id===6)?.measurement?.casing_observations;
+     if(obs&&header.length){
+      const zz=range(header.flatMap(q=>q.triangles.flat()),2),target=pair[0].entity_id.includes('-room-')?obs.corridor_casing_width_mm:obs.room_casing_width_mm;
+      for(const q of header)q.triangles=q.triangles.map(tr=>tr.map(p=>[p[0],p[1],zz[0]+(p[2]-zz[0])*target/(zz[1]-zz[0])]));
+     }
     }
     audit.push(...faceAudit.map(q=>({...q,door_id:f.entity_id})));
    }
@@ -5451,6 +5459,14 @@ function syncShowerMeasuredFinish(db){
    corridor_offset:row('shower-corridor-corner-to-casing',corners[0]-casing[0],entry.corridor_corner_to_outer_casing_mm,[entry.corridor_corner_reference,parts[0].id],[[planes[0],corners[0]],[planes[0],casing[0]]]),
    field_verified:false
   };
+  const cw=m.casing_observations;
+  if(cw){
+   const spans=parts.map(q=>[Math.min(...q.pts.map(p=>p[1])),Math.max(...q.pts.map(p=>p[1]))]);
+   const wanted=[cw.corridor_casing_width_mm,cw.room_casing_width_mm];
+   const offsets=[entry.corridor_corner_to_outer_casing_mm,entry.room_corner_to_outer_casing_mm];
+   room.geometry.shower_entry_observation_audit.casing_widths=parts.map((q,i)=>row(i?'shower-room-casing-width':'shower-corridor-casing-width',spans[i][1]-spans[i][0],wanted[i],[q.id],spans[i].map(y=>[planes[i],y])));
+   room.geometry.shower_entry_observation_audit.local_chain={target_corner_to_inner_casing_mm:offsets.map((v,i)=>v+wanted[i]),working_corner_to_inner_casing_mm:corners.map((v,i)=>v-spans[i][0]),target_corner_delta_if_inner_edges_aligned_mm:offsets[0]+wanted[0]-offsets[1]-wanted[1],actual_corner_delta_mm:corners[0]-corners[1],actual_inner_casing_delta_mm:spans[0][0]-spans[1][0],field_verified:false};
+  }
  }
 
  const previews={};

@@ -53,6 +53,15 @@ const r = db.records;
    assert.ok(Math.abs(row.actual_mm-target-row.residual_mm)<1e-7);
    assert.ok(row.source_refs.every(id=>r.architecture.some(q=>q.id===id)));
   }
+  if(m.casing_observations){
+   const cw=m.casing_observations,s=r.plan_features.find(q=>q.entity_id==='shower-entry'&&q.kind==='door_opening_symbol');
+   assert.equal(ea.casing_widths.length,2);
+   for(const c of s.casings){
+    const mesh=r.architecture.find(q=>q.id===c.entity_id).triangles.flat();
+    for(const j of [0,1])assert.deepEqual([Math.min(...c.points.map(p=>p[j])),Math.max(...c.points.map(p=>p[j]))],[Math.min(...mesh.map(p=>p[j])),Math.max(...mesh.map(p=>p[j]))]);
+   }
+   assert.deepEqual(ea.local_chain.target_corner_to_inner_casing_mm,[entry.corridor_corner_to_outer_casing_mm+cw.corridor_casing_width_mm,entry.room_corner_to_outer_casing_mm+cw.room_casing_width_mm]);
+  }
   assert.equal(ea.field_verified,false);
  }
  assert.equal(a.field_verified,false);

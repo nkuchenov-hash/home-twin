@@ -252,6 +252,17 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
    report('shower-entry-depth',wet-hall,m.depth_mm,p.linear_tolerance_mm,'mm');
    report('shower-room-corner-to-casing',plane(m.room_corner_reference,1)-Math.max(...parts[1].map(p=>p[1])),m.room_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
    report('shower-corridor-corner-to-casing',plane(m.corridor_corner_reference,1)-Math.max(...parts[0].map(p=>p[1])),m.corridor_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
+   const cw=r.rooms.find(q=>q.id===6).measurement.casing_observations;
+   if(cw){
+    const symbol=r.plan_features.find(q=>q.entity_id==='shower-entry'&&q.kind==='door_opening_symbol');
+    const range=(pts,j)=>[Math.min(...pts.map(p=>p[j])),Math.max(...pts.map(p=>p[j]))];
+    for(const c of symbol.casings){
+     const mesh=pts(c.entity_id),side=Math.max(...mesh.map(p=>p[0]))<=hall+.001?'corridor':'room',span=range(mesh,1);
+     for(const j of [0,1])assert.deepEqual(range(c.points,j),range(mesh,j),'SH-Q03 plan/mesh casing '+c.entity_id);
+     const suffix=c.entity_id.endsWith('-right-edges')?'':'-opposite';
+     report('shower-'+side+'-casing-width'+suffix,span[1]-span[0],cw[side+'_casing_width_mm'],p.linear_tolerance_mm,'mm');
+    }
+   }
   }
  }
 // Owner-confirmed local door junction measurements are release constraints,
