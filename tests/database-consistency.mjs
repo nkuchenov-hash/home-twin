@@ -377,6 +377,14 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
    assert.ok(ceiling.triangles.flat().every(q=>Math.abs(q[2]-Z)<1e-6));
    assert.deepEqual(ceiling.triangles.map(t=>t.map(q=>q.slice(0,2))),floorMesh.triangles.map(t=>t.map(q=>q.slice(0,2))));
    report('bedroom-finished-ceiling-height',Z-z,g.actual_finished_ceiling_mm,p.linear_tolerance_mm,'mm');
+   // Wall bodies may continue above the ceiling; only a positive opening is a defect.
+   const wallIds=['face-3434520','face-3434537','face-3434445','face-3436021','face-3436091','face-3434609'];
+   const gaps=wallIds.map(id=>{
+    const face=r.architecture.find(q=>q.id===id);
+    assert.ok(face?.triangles.length&&!face.render_suppressed_by,'BR-03 active perimeter face '+id);
+    return Math.max(0,Z-Math.max(...face.triangles.flat().map(q=>q[2])));
+   });
+   report('bedroom-ceiling-perimeter-open-contact',Math.max(...gaps),0,p.linear_tolerance_mm,'mm');
    assert.equal(room.geometry.ceiling.world_z_mm,Z);
    assert.equal(room.ceiling_actual_mm,g.actual_finished_ceiling_mm);
   }
