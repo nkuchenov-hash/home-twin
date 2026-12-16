@@ -110,6 +110,7 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
   assert.ok(q.plan_matches_mesh,'Living casing plan/mesh mismatch');
   report('living-casing-outer-depth',q.actual_depth_mm,q.observed_depth_mm,p.linear_tolerance_mm,'mm');
   report('living-casing-cupboard-flush',q.actual_signed_offset_mm,q.observed_signed_offset_mm,p.linear_tolerance_mm,'mm');
+  if(q.office_span){assert.ok(q.office_span.plan_matches_mesh,'Office casing plan/mesh mismatch');report('office-living-casing-separation',q.office_span.actual_span_mm,q.office_span.observed_span_mm,p.linear_tolerance_mm,'mm');}
   report('living-casing-wardrobe-datum',r.wardrobe_photo_datum_audit.physical_wardrobe_length_mm,r.wardrobe_photo_datum_audit.observed_wardrobe_length_mm,p.linear_tolerance_mm,'mm');
  }
 }

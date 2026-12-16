@@ -2574,6 +2574,13 @@ function auditLivingMeasuredCasingPlanes(db){
  const planNear=ext(f.casings.find(q=>q.entity_id===nearId).points,1)[0],planFar=ext(f.casings.find(q=>q.entity_id===farId).points,1)[1];
  const required=r.living_measured_depth_audit.required_reference_corner_y_mm,targetNear=F-B,targetFar=targetNear+A;
  r.living_measured_casing_audit={observation_id:o.measurement_observation.id,source_ids:[nearId,farId,13101],near_y_mm:near,far_y_mm:far,cupboard_frame_y_mm:F,observed_depth_mm:A,actual_depth_mm:far-near,depth_residual_mm:far-near-A,observed_signed_offset_mm:B,actual_signed_offset_mm:F-near,offset_residual_mm:F-near-B,plan_matches_mesh:Math.abs(planNear-near)<.001&&Math.abs(planFar-far)<.001,required_near_y_mm:required-A,required_far_y_mm:required,target_near_from_cupboard_y_mm:targetNear,target_far_from_cupboard_y_mm:targetFar,remaining_chain_residual_mm:required-targetFar,field_verified:false};
+ if(o.office_casing_span_observation?.source_status==='owner_measured'){
+  const C=o.office_to_living_corridor_casing_span_mm,officeId='office-entry-shared-frame-trim-room-right-edges';
+  const office=ext(get(officeId),1)[0],officeSymbol=r.plan_features.find(q=>q.kind==='door_opening_symbol'&&q.entity_id==='office-detail-door'),officePlan=ext(officeSymbol.casings.find(q=>q.entity_id===officeId).points,1)[0];
+  const window=r.living_measured_depth_audit.window_wall_y_mm,officeInner=r.rooms.find(q=>q.id===4).working.anchor[1];
+  assert(Number.isFinite(C)&&C>0&&office>near,'Measured office/living longitudinal casing span');
+  r.living_measured_casing_audit.office_span={observation_id:o.office_casing_span_observation.id,source_id:officeId,office_near_y_mm:office,actual_span_mm:office-near,observed_span_mm:C,residual_mm:office-near-C,plan_matches_mesh:Math.abs(officePlan-office)<.001,required_office_casing_y_mm:required-A+C,office_world_anchor_residual_mm:office-(required-A+C),required_office_casing_to_common_window_mm:window-(required-A+C),office_inner_face_to_required_casing_mm:officeInner-(required-A+C),actual_office_inner_face_to_casing_mm:officeInner-office,required_living_casing_from_office_y_mm:office-C,field_verified:false};
+ }
 }
 function anchorWardrobeToLivingCorner(db){
  const r=db.records,wardrobe=r.rooms.find(q=>q.id===9),living=r.rooms.find(q=>q.id===5);
@@ -3878,7 +3885,7 @@ function reconcileJunctionCuts(db){
 // actual 3D mesh, never an arbitrary enlargement of the jamb rectangle.
 // Fit the two unmeasured door blocks to their existing wall returns.
 // Keep the leaf, hinge, clear width and casing width; do not extend masonry.
-function fitExistingDoorReturns(r){
+function fitExistingDoorReturns(r,observation=null){
  const mesh=id=>r.architecture.find(q=>q.id===id);
  const pts=id=>mesh(id).triangles.flat();
  const range=(p,j)=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))];
@@ -3899,6 +3906,20 @@ function fitExistingDoorReturns(r){
   const b=range(a.triangles.flat(),1);
   if(b[1]<=Y[0]+.001)reshape(a,p=>[p[0],p[1]+y-Y[0],p[2]]);
  }
+ // Measured overall casing depth is independent of the unresolved common world anchor.
+ // Keep corridor casing, leaf and hinge fixed; extend only the room-side frame section along existing returns.
+ let fittedY=Y.slice();
+ if(observation?.measurement_observation?.source_status==='owner_measured'){
+  const A=observation.casing_outer_to_outer_depth_mm,near=range(pts(pref+'trim-room-right-edges'),1)[0],far=range(pts(pref+'trim-hall-right-edges'),1)[1];
+  const delta=near+A-far,leafEnd=detail.working_leaf_closed_bounds_mm[4],end=Y[1]+delta;
+  assert(Number.isFinite(A)&&A>0&&end>leafEnd&&Y[1]>leafEnd,'Measured living casing depth leaves room for leaf');
+  const returns=['face-3438536','face-3439785'].map(id=>range(pts(id),1));
+  assert(returns.every(q=>near+A<=q[1]+.01),'Measured living casing exceeds existing return length');
+  for(const a of r.architecture.filter(q=>q.id.startsWith(pref+'trim-hall-')))a.triangles=a.triangles.map(tr=>tr.map(p=>[p[0],p[1]+delta,p[2]]));
+  for(const a of [left,right,head])a.triangles=a.triangles.map(tr=>tr.map(p=>[p[0],p[1]<=leafEnd?p[1]:mix(leafEnd,end,(p[1]-leafEnd)/(Y[1]-leafEnd)),p[2]]));
+  fittedY=[Y[0],end];
+  detail.installed_frame_depth_mm=end-Y[0];
+ }
  const bpre='bedroom-entry-detail-',br=mesh(bpre+'jamb-right-edges'),B=range(br.triangles.flat(),0);
  const face=pts('face-3434623'),limit=range(face,0)[0];
  assert(limit>B[0]&&limit<=B[1]+.01,'Bedroom jamb intersects skew wall return');
@@ -3908,7 +3929,7 @@ function fitExistingDoorReturns(r){
  const bedLeft=pts('face-3436129'),bedRight=face;
  const at=(p,y,side)=>{const a=p.filter(q=>Math.abs(q[1]-y)<.02);assert(a.length,'Bedroom return endpoint');return side==='left'?Math.max(...a.map(q=>q[0])):Math.min(...a.map(q=>q[0]));};
  const by=range(br.triangles.flat(),1),bedOpening=[[at(bedLeft,by[0],'left'),by[0]],[at(bedRight,by[0],'right'),by[0]],[at(bedRight,by[1],'right'),by[1]],[at(bedLeft,by[1],'left'),by[1]]];
- r.door_return_fit_audit={living:{wall_span_mm:[x,X],frame_span_mm:[x0,x1],side_installation_gaps_mm:[x0-x,X-x1],head_installation_gap_mm:z-top,hall_casing_plane_mm:y,source_refs:['face-3438536','face-3439785','face-3439833','face-3438159'],rough_opening:[[x,Y[0]],[X,Y[0]],[X,Y[1]],[x,Y[1]]],field_verified:false},bedroom:{right_wall_min_x_mm:limit,right_frame_outer_x_mm:limit,source_refs:['face-3436129','face-3434623'],rough_opening:bedOpening,field_verified:false}};
+ r.door_return_fit_audit={living:{wall_span_mm:[x,X],frame_span_mm:[x0,x1],side_installation_gaps_mm:[x0-x,X-x1],head_installation_gap_mm:z-top,hall_casing_plane_mm:y,source_refs:['face-3438536','face-3439785','face-3439833','face-3438159'],rough_opening:[[x,fittedY[0]],[X,fittedY[0]],[X,fittedY[1]],[x,fittedY[1]]],field_verified:false},bedroom:{right_wall_min_x_mm:limit,right_frame_outer_x_mm:limit,source_refs:['face-3436129','face-3434623'],rough_opening:bedOpening,field_verified:false}};
 }
 
 
@@ -4055,8 +4076,8 @@ function applyBedroomDoorSurvey(db){
  r.bedroom_door_survey_audit={id:d.id,survey_id:p.id,field_verified:false,anchor_status:anchor?'owner_measured_local_profile_archive_world_corner_provisional':'archive_clear_center_and_bedroom_wall_face_provisional',working_frame_depth_mm:Y-y,measured_frame_depth_mm:p.frame_depth_mm,frame_depth_residual_mm:p.frame_depth_mm-(Y-y),target_corridor_wall_y_mm:y+p.frame_depth_mm,archive_corridor_return_y_mm:anchor?.archive_return_y_mm??Y,confirmed_wall_step_mm:p.corridor_wall_step_mm??null,clear_width_mm:p.clear_width_mm,clear_height_mm:p.clear_height_mm,outer_trim_height_mm:p.clear_height_mm+p.top_casing_height_mm,measured_corridor_outer_width_mm:p.corridor_outer_width_mm,unallocated_casing_to_clear_width_mm:extra,corridor_casing_inner_width_mm:frontOpening,working_casing_to_clear_side_offsets_mm:[offset,offset],side_offset_status:'equal_preview_split_not_field_measured',leaf_face_reference_status:'corridor_facing_leaf_surface_interpreted_from_measurement',unresolved:[...(anchor?['absolute corner anchor']:['corridor wall return depth and absolute corner anchor']),'individual side offsets between 840 mm casing opening and 830 mm clear opening','concealed rough opening and rebate profile'],source_refs:['face-3436129','face-3434623','face-3436164','face-3434118']};
 }
 
-function syncDoorConstructionSections(r){
- fitExistingDoorReturns(r);
+function syncDoorConstructionSections(r,observation=null){
+ fitExistingDoorReturns(r,observation);
  const rect=(x,y,X,Y)=>[[x,y],[X,y],[X,Y],[x,Y]];
  const boundsOf=p=>[Math.min(...p.map(v=>v[0])),Math.min(...p.map(v=>v[1])),Math.max(...p.map(v=>v[0])),Math.max(...p.map(v=>v[1]))];
  const section=a=>{const p=a.triangles.flat();return rect(...boundsOf(p));};
@@ -5460,7 +5481,7 @@ function openDatabase(D,db){
  reconcileExactReturnNodes(db);
  reconcileBedroomEntryDepth(db);
  applyBedroomDoorSurvey(db);
- syncDoorConstructionSections(db.records);
+ syncDoorConstructionSections(db.records,db.survey.additional_surveys.find(q=>q.id==='wardrobe')?.length_reference?.corridor_photo_observation);
  resolveDoorApertureEvidence(db.records);
  const ownerJunction=db.survey.p0_junction_owner_measurements;
  if(ownerJunction){
