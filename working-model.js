@@ -5596,6 +5596,40 @@ function syncCorridorWorkingCeiling(db){
  r.corridor_ceiling_datum_audit={ceiling_id:id,source_floor_id:base.id,working_floor_world_z_mm:z,working_ceiling_world_z_mm:Z,legacy_entry_anchor_world_z_mm:old,legacy_anchor_minus_current_floor_mm:old-z,prior_entry_height_chain_mm:chain,prior_chain_minus_working_height_mm:chain-obs.height_mm,prior_chain_world_z_on_legacy_anchor_mm:old+chain,prior_chain_world_minus_working_ceiling_mm:old+chain-Z,upper_recess_added_area_m2:extra,perimeter_xy_mm:perimeter,field_verified:false,physical_floor_level_difference_mm:db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone')?.floor?.transition?.level_observation?.tile_minus_parquet_mm??null};
 }
 
+
+// CORE-P61f: the existing entry wall and recess faces have an archived
+// upper edge below the owner-directed working ceiling. Restore source
+// before reconstruction, then extend only the known existing upper strips.
+function restoreCorridorCeilingWallFaces(db){
+ const r=db.records;
+ for(const [id,triangles] of Object.entries(r.corridor_ceiling_wall_source||{})){
+  const q=r.architecture.find(q=>q.id===id);
+  if(q){q.triangles=triangles;delete q.corridor_finished_height;}
+ }
+ delete r.corridor_ceiling_wall_source;
+ delete r.corridor_ceiling_wall_contact_audit;
+}
+function reconcileCorridorEntryCeilingWallFaces(db){
+ const r=db.records,c=r.corridor_ceiling_datum_audit;
+ if(!c)return;
+ const Z=c.working_ceiling_world_z_mm,ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854"],source=r.corridor_ceiling_wall_source={},contacts=[];
+ for(const id of ids){
+  const q=r.architecture.find(q=>q.id===id);
+  assert(q?.triangles.length&&!q.render_suppressed_by,'Corridor entry existing face '+id);
+  const oldLevels=[...new Set(q.triangles.flat().map(p=>p[2]).filter(z=>z>Z-100&&z<=Z))].sort((a,b)=>a-b);
+  assert(oldLevels.length&&oldLevels.every(z=>z>Z-100&&z<=Z),'Corridor entry upper edge '+id);
+  source[id]=q.triangles;
+  const levels=new Set(oldLevels);
+  q.triangles=q.triangles.map(t=>t.map(p=>levels.has(p[2])?[p[0],p[1],Z]:p));
+  q.corridor_finished_height={source_ref:db.survey.uniform_finished_ceiling.id,archive_top_levels_mm:oldLevels,working_top_world_z_mm:Z,hidden_construction_verified:false};
+  contacts.push({id,archive_top_levels_mm:oldLevels,working_top_world_z_mm:Z,extension_mm:oldLevels.map(z=>Z-z)});
+ }
+ // Existing entry elevations already derive from these same faces.
+ // Rebuild their projections after changing the physical vertices.
+ syncEntryProjections(db);
+ r.corridor_ceiling_wall_contact_audit={ceiling_id:c.ceiling_id,contacts,field_verified:false,hidden_construction_verified:false};
+}
+
 function reconcileFinalRoomAreas(db){
  const r=db.records,records=[];
  const net=f=>f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);
@@ -6690,6 +6724,7 @@ function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreOwnerLivingCeiling(db);
  restoreKitchenCeilingWallFaces(db);
+ restoreCorridorCeilingWallFaces(db);
  restoreBedroomEntryDepth(db);
  // Runtime derived bodies must be rebuilt from source on every load.
  delete db.records.resolved_geometry;
@@ -6804,6 +6839,7 @@ function openDatabase(D,db){
  syncKitchenWorkingCeiling(db);
  reconcileKitchenCeilingWallFaces(db);
  syncCorridorWorkingCeiling(db);
+ reconcileCorridorEntryCeilingWallFaces(db);
  reconcileFinalRoomAreas(db);
  auditBedroomEndWindowDatum(db);
  reconstructSmallCupboardPhoto(db);

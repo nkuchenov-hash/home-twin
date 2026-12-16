@@ -1537,6 +1537,35 @@ function inspectCorridorCeilingContacts(db,view){
 report.corridor_ceiling_contacts=inspectCorridorCeilingContacts(db,view);
 assert.deepEqual(inspectCorridorCeilingContacts(reopened,reopenedView),report.corridor_ceiling_contacts);
 
+
+// CORE-P61f: compare actual emitted upper strips and existing derived
+// elevations with their preserved physical source, not a copied height.
+function verifyCorridorEntryUpperFaces(db,view){
+ const r=db.records,a=r.corridor_ceiling_wall_contact_audit,Z=r.corridor_ceiling_datum_audit.working_ceiling_world_z_mm;
+ const ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854"];
+ const vertices=id=>view.working.surfaces.filter(q=>q.entity_id===id).flatMap(q=>q.pts);
+ const keys=pts=>[...new Set(pts.map(p=>p.join(',')))].sort();
+ assert.deepEqual(a.contacts.map(q=>q.id),ids);
+ for(const id of ids){
+  const src=r.corridor_ceiling_wall_source[id],v=vertices(id);
+  assert.ok(src?.length&&v.length,'Corridor entry upper face missing '+id);
+  const expected=src.flat().map(p=>p[2]>Z-100&&p[2]<=Z?[p[0],p[1],Z]:p);
+  assert.deepEqual(keys(v),keys(expected),'Corridor entry upper face differs from common datum: '+id);
+ }
+ const specs=[['34',[ids[0],ids[1]],0],['75',[ids[0],ids[1]],0],['36',[ids[3]],0],['37',[ids[2]],1],['74',[ids[4]],1]];
+ const elevations=specs.map(([id,group,axis])=>{
+  const v=group.flatMap(vertices),ext=k=>Math.max(...v.map(p=>p[k]))-Math.min(...v.map(p=>p[k])),g=r.elevations.find(q=>q.id===id).geometry;
+  assert.ok(Math.abs(g.height-ext(2))<EPS&&Math.abs(g.width-ext(axis))<EPS,'Corridor elevation not derived from final mesh: '+id);
+  return {id,height_mm:g.height,width_mm:g.width};
+ });
+ assert.equal(a.hidden_construction_verified,false);
+ return {contacts:a.contacts,elevations};
+}
+report.corridor_entry_upper_faces=verifyCorridorEntryUpperFaces(db,view);
+assert.deepEqual(verifyCorridorEntryUpperFaces(reopened,reopenedView),report.corridor_entry_upper_faces);
+const loweredEntryUpperFace={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3435117'?{...q,pts:q.pts.map(p=>Math.abs(p[2]-db.records.corridor_ceiling_datum_audit.working_ceiling_world_z_mm)<EPS?[p[0],p[1],p[2]-2]:p)}:q)}};
+assert.throws(()=>verifyCorridorEntryUpperFaces(db,loweredEntryUpperFace),/Corridor entry upper face differs/);
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
