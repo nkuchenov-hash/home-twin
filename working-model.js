@@ -3216,15 +3216,16 @@ function instantiateSharedInteriorDoors(db){
   // Use the finished dry-room floor before deriving the leaf height, never translate the leaf into the fixed head later.
   const finishedFloor=r.architecture.find(q=>q.id==='working-face-0')?.triangles?.[0]?.[0]?.[2]??z0;
   const hy=y0+j+m.side_clearance,hy0=y1-j-m.side_clearance,x=x0,z=finishedFloor+m.clearance_bottom,h=z1-j-m.clearance_top-z,id='shower-entry',prefix='shower-entry-detail-';
-  const detail={id,kind:'door',source_status:'archive_opening_owner_confirmed_common_door_type_working_leaf_not_measured',source_refs:['face-3437297','face-3437286','face-3437107'],working_opening_bounds_mm:[x0,y0,z0,x1,y1,z1],working_leaf_dimensions_mm:[w,t,h],actual_leaf_dimensions_mm:null,working_glazing_count:2,working_rendered_state:'closed',actual_opening_direction:'outward',actual_hinge_side:'left_from_inside_shower',opening_direction_status:'owner_confirmed_2026_12_15_viewpoint_interpreted',field_verified:false,element_ids:[]};
+  const kitchenSideHinge=r.interior_door_standard?.archive_openings?.shower?.swing==='outward_right',hingeY=kitchenSideHinge?hy0:hy,freeY=kitchenSideHinge?hy:hy0;
+  const detail={id,kind:'door',source_status:'archive_opening_owner_confirmed_common_door_type_working_leaf_not_measured',source_refs:['face-3437297','face-3437286','face-3437107'],working_opening_bounds_mm:[x0,y0,z0,x1,y1,z1],working_leaf_dimensions_mm:[w,t,h],actual_leaf_dimensions_mm:null,working_glazing_count:2,working_rendered_state:'closed',actual_opening_direction:'outward',actual_hinge_side:kitchenSideHinge?'right_from_inside_shower':'left_from_inside_shower',opening_direction_status:kitchenSideHinge?'owner_confirmed_toward_kitchen_photo_supported':'owner_confirmed_2026_12_15_viewpoint_interpreted',swing_toward_room_id:kitchenSideHinge?7:null,field_verified:false,element_ids:[]};
   shower.geometry.openings=[...(shower.geometry.openings||[]).filter(q=>q.id!==id),detail];
   r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix));
   const frameSource=r.architecture.filter(a=>a.id.startsWith('bedroom-entry-detail-')&&!a.id.startsWith(sourcePrefix)),bb=bed.working_opening_bounds_mm;
   const transform=p=>[x0+(p[1]-bb[1])/(bb[4]-bb[1])*(x1-x0),y0+(p[0]-bb[0])/(bb[3]-bb[0])*(y1-y0),z0+(p[2]-bb[2])/(bb[5]-bb[2])*(z1-z0)];
   for(const a of frameSource){const key=prefix+a.id.slice('bedroom-entry-detail-'.length);r.architecture.push({...a,id:key,room_id:6,parent_opening_id:id,material_id:profile.id,source_status:detail.source_status,triangles:a.triangles.map(tri=>tri.map(transform))});detail.element_ids.push(key);}
-  targets.push({id,room:6,prefix:prefix+'leaf-',origin:[x,hy],u:[0,1],n:[1,0],w,t,h,z,projection:sourceProjection,match:a=>a.id.startsWith(prefix+'leaf-'),detail});
+  targets.push({id,room:6,prefix:prefix+'leaf-',origin:[x,hingeY],u:[0,kitchenSideHinge?-1:1],n:[1,0],mirror:kitchenSideHinge,w,t,h,z,projection:sourceProjection,match:a=>a.id.startsWith(prefix+'leaf-'),detail});
   r.plan_features=r.plan_features.filter(f=>f.entity_id!==id);
-  r.plan_features.push({kind:'door_leaf',entity_id:id,room_id:6,points:[[x,hy],[x,hy0],[x+t,hy0],[x+t,hy]],status:'archive_opening_working_leaf_owner_confirmed_swing'},{kind:'door_swing',entity_id:id,room_id:6,points:[[x,hy],[x,hy0],[x-w,hy]],radius_mm:w,sweep:1,status:'owner_confirmed_outward_left_schematic_angle',rendered_state:'closed'});
+  r.plan_features.push({kind:'door_leaf',entity_id:id,room_id:6,points:[[x,hingeY],[x,freeY],[x+t,freeY],[x+t,hingeY]],status:'archive_opening_working_leaf_owner_confirmed_swing'},{kind:'door_swing',entity_id:id,room_id:6,points:[[x,hingeY],[x,freeY],[x-w,hingeY]],radius_mm:w,sweep:kitchenSideHinge?0:1,status:kitchenSideHinge?'owner_confirmed_outward_right_toward_kitchen_schematic_angle':'owner_confirmed_outward_left_schematic_angle',rendered_state:'closed'});
  }
  // Kitchen door existence is owner-confirmed; archive passage supplies location and width, not head height.
  const kitchen=r.rooms.find(q=>q.id===7),kh=archPts('face-3436838'),kj=archPts('face-3439614');
@@ -3254,7 +3255,7 @@ function instantiateSharedInteriorDoors(db){
   assert([d.w,d.t,d.h,d.z,...d.origin,...d.u,...d.n].every(Number.isFinite)&&d.w>0&&d.t>0&&d.h>0,'Interior door instance '+d.id);
   const old=r.architecture.filter(d.match),oldIds=new Set(old.map(a=>a.id));
   const map=p=>{const x=(hinge[0]-p[0])/W*d.w,sy=p[1]-hinge[1],ratio=d.projection/sourceProjection,y=sy<0?sy*ratio:sy>T?d.t+(sy-T)*ratio:sy/T*d.t,z=(p[2]-floor)/H*d.h+d.z;return [d.origin[0]+d.u[0]*x+d.n[0]*y,d.origin[1]+d.u[1]*x+d.n[1]*y,z];};
-  const items=source.map(a=>({...a,id:d.prefix+a.id.slice(sourcePrefix.length),room_id:d.room,parent_opening_id:d.id,material_id:profile.id,source_status:profile.source_status,triangles:a.triangles.map(tri=>tri.map(map))}));
+  const items=source.map(a=>({...a,id:d.prefix+a.id.slice(sourcePrefix.length),room_id:d.room,parent_opening_id:d.id,material_id:profile.id,source_status:profile.source_status,triangles:a.triangles.map(tri=>d.mirror?tri.map(map).reverse():tri.map(map))}));
   r.architecture=[...r.architecture.filter(a=>!oldIds.has(a.id)),...items];
   if(d.detail)d.detail.element_ids=[...d.detail.element_ids.filter(id=>!oldIds.has(id)),...items.map(a=>a.id)];
  }
