@@ -111,6 +111,17 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
   report('living-casing-outer-depth',q.actual_depth_mm,q.observed_depth_mm,p.linear_tolerance_mm,'mm');
   report('living-casing-cupboard-flush',q.actual_signed_offset_mm,q.observed_signed_offset_mm,p.linear_tolerance_mm,'mm');
   if(q.office_span){assert.ok(q.office_span.plan_matches_mesh,'Office casing plan/mesh mismatch');report('office-living-casing-separation',q.office_span.actual_span_mm,q.office_span.observed_span_mm,p.linear_tolerance_mm,'mm');}
+  const installation=q.office_installation_depth;
+  if(installation){
+   const source=db.survey.additional_surveys.find(x=>x.id==='wardrobe').length_reference.corridor_photo_observation;
+   const [casingId,wallId,floorId]=installation.source_ids;
+   const y=id=>r.architecture.find(x=>x.id===id).triangles.flat().map(p=>p[1]);
+   const casingY=Math.min(...y(casingId)),wallY=Math.min(...y(wallId)),floor=r.floors.find(x=>x.id===floorId);
+   assert.ok(floor.rings.some(ring=>ring.some((p,i)=>i+1<ring.length&&Math.abs(p[1]-wallY)<.001&&Math.abs(ring[i+1][1]-wallY)<.001&&Math.abs(p[0]-ring[i+1][0])>1)),'Office installation reference wall/floor mismatch');
+   assert.equal(installation.observation_id,source.office_installation_depth_observation.id);
+   assert.ok(Math.abs(installation.actual_mm-(wallY-casingY))<1e-6);
+   report('office-casing-to-finished-wall-depth',wallY-casingY,source.office_installation_depth_mm,p.linear_tolerance_mm,'mm');
+  }
   report('living-casing-wardrobe-datum',r.wardrobe_photo_datum_audit.physical_wardrobe_length_mm,r.wardrobe_photo_datum_audit.observed_wardrobe_length_mm,p.linear_tolerance_mm,'mm');
  }
 }

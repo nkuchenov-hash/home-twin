@@ -2621,6 +2621,16 @@ function auditLivingMeasuredCasingPlanes(db){
   const window=r.living_measured_depth_audit.window_wall_y_mm,officeInner=r.rooms.find(q=>q.id===4).working.anchor[1];
   assert(Number.isFinite(C)&&C>0&&office>near,'Measured office/living longitudinal casing span');
   r.living_measured_casing_audit.office_span={observation_id:o.office_casing_span_observation.id,source_id:officeId,office_near_y_mm:office,actual_span_mm:office-near,observed_span_mm:C,residual_mm:office-near-C,plan_matches_mesh:Math.abs(officePlan-office)<.001,required_office_casing_y_mm:required-A+C,office_world_anchor_residual_mm:office-(required-A+C),required_office_casing_to_common_window_mm:window-(required-A+C),office_inner_face_to_required_casing_mm:officeInner-(required-A+C),actual_office_inner_face_to_casing_mm:officeInner-office,required_living_casing_from_office_y_mm:office-C,field_verified:false};
+  if(o.office_installation_depth_observation?.source_status==='owner_measured'){
+   const observed=o.office_installation_depth_mm,room=r.rooms.find(q=>q.id===4),faceId='working-face-2';
+   const faceY=ext(get(faceId),1);
+   assert(Number.isFinite(observed)&&observed>0&&faceY[1]-faceY[0]<.001,'Measured office installation depth and planar finished wall');
+   const inner=faceY[0],floor=r.floors.find(q=>q.id===room.geometry.floor_id);
+   assert(Math.abs(officeInner-inner)<.001&&floor.rings.some(ring=>ring.some((p,i)=>i+1<ring.length&&Math.abs(p[1]-inner)<.001&&Math.abs(ring[i+1][1]-inner)<.001&&Math.abs(p[0]-ring[i+1][0])>1)),'Office physical finished wall must coincide with floor boundary');
+   const targetOfficeCasing=required-A+C,requiredInner=targetOfficeCasing+observed;
+   const hallJambY=ext(officeSymbol.jambs.flat(),1)[0],projection=hallJambY-office;
+   r.living_measured_casing_audit.office_installation_depth={observation_id:o.office_installation_depth_observation.id,source_ids:[officeId,faceId,floor.id],observed_mm:observed,actual_mm:inner-office,residual_mm:inner-office-observed,points_xy_mm:[[ext(get(officeId),0)[1],office],[ext(get(officeId),0)[1],inner]],actual_inner_wall_y_mm:inner,actual_corridor_casing_y_mm:office,actual_corridor_jamb_face_y_mm:hallJambY,working_casing_projection_mm:projection,required_casing_if_inner_fixed_y_mm:inner-observed,required_casing_displacement_if_inner_fixed_mm:inner-observed-office,required_finished_wall_if_casing_fixed_y_mm:office+observed,required_finished_wall_if_joint_chain_y_mm:requiredInner,required_office_length_if_common_facade_mm:window-requiredInner,working_office_length_mm:window-inner,conditional_length_delta_mm:inner-requiredInner,required_living_casing_y_mm:required-A,required_office_casing_y_mm:targetOfficeCasing,world_anchor_status:'conditional_common_facade_and_wardrobe_datum_not_field_verified',field_verified:false};
+  }
  }
 }
 function anchorWardrobeToLivingCorner(db){
