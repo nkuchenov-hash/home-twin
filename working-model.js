@@ -6960,6 +6960,14 @@ function reconstructKitchenWorktop(db){
   w.sink_wall_contact_audit={observation_id:contact.id,owner_expected_gap_mm:contact.gap_mm,observation_status:contact.measurement_status,archive_span_residual_mm:archiveResidual,source_face_id:w.wall_span_audit.sink.source_face_id,geometry_status:archiveResidual>1e-8?'owner_contact_confirmed_archive_span_conflict_open':'archive_span_covers_arm_contact_not_field_verified',field_verified:false};
  }
 
+ const wallObs=s.owner_request.sink_wall_span_observation;
+ if(wallObs){
+  const measured=wallObs.actual_finished_wall_span_mm,archive=w.wall_span_audit.sink.span_mm,working=w.working_arm_lengths_mm[1],front=w.actual_front_arm_lengths_mm,depth=w.actual_depths_mm;
+  assert(Number.isFinite(measured)&&measured>0,'K04 owner wall span');
+  const alternate=front[0]==null||depth[0]==null?null:front[0]+depth[0];
+  w.sink_wall_measurement_audit={observation_id:wallObs.id,source_face_id:wallObs.source_face_id,actual_finished_wall_span_mm:measured,archive_wall_span_mm:archive,owner_minus_archive_mm:measured-archive,working_derived_back_edge_mm:working,working_minus_measured_mm:working-measured,alternate_arm_mapping_back_edge_mm:alternate,alternate_minus_measured_mm:alternate==null?null:alternate-measured,geometry_status:'owner_measurement_preserved_arm_mapping_and_wall_topology_unresolved',field_verified:false};
+ }
+
  const offsets=s.owner_request.actual_appliance_outer_offsets_mm,sizes=s.owner_request.actual_appliance_outer_dimensions_mm;
  if(offsets){
   const p=offsets.cooking,m=offsets.sink,[pw,pd]=sizes.cooking_hob,[mw,md]=sizes.sink;

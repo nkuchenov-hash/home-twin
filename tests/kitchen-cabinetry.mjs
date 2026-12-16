@@ -162,3 +162,16 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
  check(eq(m.d.records.architecture,a.d.records.architecture),'K07 material mutation does not alter architecture');
  console.log('K07 photo texture canonical UV origin, repeat, edge level and mutation PASS');
 }
+
+// K04-Q07: preserve both raw owner constraints; a candidate mapping is not a geometry correction.
+{
+ const v=w.sink_wall_measurement_audit;
+ check(v.actual_finished_wall_span_mm===2323&&Math.abs(v.owner_minus_archive_mm-154.667763)<1e-6,'K04 measured wall distinct from archive');
+ check(v.working_derived_back_edge_mm===2666&&v.working_minus_measured_mm===343,'K04 unresolved current dimension chain');
+ check(v.alternate_arm_mapping_back_edge_mm===2332&&v.alternate_minus_measured_mm===9&&!v.field_verified,'K04 alternate hypothesis only');
+ const m=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.sink_wall_span_observation.actual_finished_wall_span_mm=2330;});
+ const q2=m.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.worktop_datums;
+ check(q2.sink_wall_measurement_audit.working_minus_measured_mm===336&&q2.sink_wall_measurement_audit.alternate_minus_measured_mm===2,'K04 owner measurement mutation');
+ check(eq(m.d.records.architecture,a.d.records.architecture)&&eq(m.d.records.photo_objects,a.d.records.photo_objects),'K04 no guessed geometry from conflicting observation');
+ console.log('K04 wall measurement, competing dimension chains and unchanged geometry PASS');
+}
