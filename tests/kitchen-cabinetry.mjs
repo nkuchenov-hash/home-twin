@@ -108,3 +108,6 @@ const pm=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_
 const pp=pm.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.worktop_datums.appliance_outer_placement;
 check(Math.abs(pp.cooking.bounds_xy_mm[1]-placement.cooking.bounds_xy_mm[1]+10)<1e-8&&eq(pp.sink,placement.sink),'K07 offset mutation affects only cooking rim');
 console.log('K07 measured outer rim placement audit PASS; cutouts pending');
+
+check(observed.sink_wall_contact_observation.contact==='flush_against_wall'&&observed.sink_wall_contact_observation.gap_mm===0,'K07 qualitative owner wall contact');
+check(w.sink_wall_contact_audit.geometry_status==='owner_contact_confirmed_archive_span_conflict_open'&&Math.abs(w.sink_wall_contact_audit.archive_span_residual_mm-497.667763)<1e-6&&w.sink_wall_contact_audit.field_verified===false,'K07 keep archive span discrepancy visible; not a measured physical gap');

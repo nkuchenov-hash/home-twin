@@ -6777,6 +6777,12 @@ function reconstructKitchenWorktop(db){
  }
  w.geometry_status='working_uncut_outer_envelope_cutouts_pending';
  w.worktop_object_id=c.id;w.worktop_area_mm2=area;
+ const contact=s.owner_request.sink_wall_contact_observation;
+ if(contact){
+  const archiveResidual=w.wall_span_audit.sink.span_outside_source_face_mm;
+  w.sink_wall_contact_audit={observation_id:contact.id,owner_expected_gap_mm:contact.gap_mm,observation_status:contact.measurement_status,archive_span_residual_mm:archiveResidual,source_face_id:w.wall_span_audit.sink.source_face_id,geometry_status:archiveResidual>1e-8?'owner_contact_confirmed_archive_span_conflict_open':'archive_span_covers_arm_contact_not_field_verified',field_verified:false};
+ }
+
  const offsets=s.owner_request.actual_appliance_outer_offsets_mm,sizes=s.owner_request.actual_appliance_outer_dimensions_mm;
  if(offsets){
   const p=offsets.cooking,m=offsets.sink,[pw,pd]=sizes.cooking_hob,[mw,md]=sizes.sink;
