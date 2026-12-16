@@ -1118,7 +1118,7 @@ assert.ok(sill.window_sill.continuous_wooden_solid&&sill.parts.length===2,'Bath 
 assert.ok(!result.working.surfaces.some(s=>s.entity_id==='bathroom-window-sill'),'Duplicate architectural sill still rendered');
 assert.equal(woodFixture(sill.parts[1],sill,1).length,0,'Second independent wood sill draw');
 const sillTop=sill.preview_bounds[1][2],topArea=woodVerts.reduce((sum,v,i)=>{if(i%3)return sum;const a=v,b=woodVerts[i+1],c=woodVerts[i+2];return Math.abs(a[2]-sillTop)<.001&&Math.abs(b[2]-sillTop)<.001&&Math.abs(c[2]-sillTop)<.001?sum+Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2:sum;},0);
-near(topArea,sill.parts.reduce((sum,p)=>sum+p[3]*p[4],0),'Continuous wood covers entire sill top exactly once');
+{const expectedArea=sill.parts.reduce((sum,p)=>sum+p[3]*p[4],0);assert.ok(Math.abs(topArea-expectedArea)<.01,'Continuous wood covers entire sill top exactly once: '+topArea+' vs '+expectedArea);}
 {const again={};engine.openDatabase(again,JSON.parse(JSON.stringify(db)));assert.deepEqual(again.photo_layer.objects.find(q=>q.id===1022&&Number(q.room)===2).parts,sill.parts,'Bath sill changes on reopening');}
 
 const lowerBathBox=r.photo_objects.find(q=>q.id===1031),boxTiles=woodFixture(lowerBathBox.parts[0],lowerBathBox,0);
