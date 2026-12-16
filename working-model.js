@@ -3818,6 +3818,7 @@ function resolveOfficeLivingPartition(db){
  living.triangles=[...quad(ln,lf,lo,hi),...(livingStart<ln[1]-1e-8?quad([ln[0],livingStart],ln,lo,hi):[]),...(livingEnd>lf[1]+1e-8?quad(lf,[lf[0],livingEnd],lo,hi):[])];
  for(const face of [office,living])face.resolved_partial_body_id=id;
  // Remove duplicate plan ownership, preserving the legacy returns.
+ const subtractOwnership=footprint=>{
  const planes=footprint.map((a,i)=>{const b=footprint[(i+1)%footprint.length],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy);return p=>(dx*(p[1]-a[1])-dy*(p[0]-a[0]))/l;});
  assert(footprint.every(p=>planes.every(f=>f(p)>=-1e-8)),'partition footprint must be convex');
  const polygonArea=p=>p.length<3?0:Math.abs(p.slice(1,-1).reduce((n,b,i)=>{const a=p[0],c=p[i+2];return n+(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);},0))/2;
@@ -3842,6 +3843,13 @@ function resolveOfficeLivingPartition(db){
   removed+=loss;
   return parts.map(p=>[...p,p[0]]);
  });
+ return removed;
+ };
+ const removed=subtractOwnership(footprint);
+ // The derived facade junction already owns its exact section; retain
+ // only the archive's exterior remainder, not duplicate material.
+ const north=r.walls.find(q=>q.id==='shared-north-office-living-junction');
+ const northRemoved=north?subtractOwnership(north.rings[0].slice(0,-1)):0;
  // A near-coincident archival return triangle is covered by the working
  // office-side return. Preserve the source and recompute suppression on load.
  const returnFace=r.architecture.find(q=>q.id==='working-face-2'),archiveReturn=r.architecture.find(q=>q.id==='face-3439142');
@@ -3858,7 +3866,7 @@ function resolveOfficeLivingPartition(db){
    archiveReturn.render_suppressed_by=returnFace.id;
   }
  }
- r.office_living_partition_audit={body_id:id,legacy_section_id:legacy.id,removed_duplicate_plan_area_mm2:removed,source_living_near_y_mm:livingStart,common_near_y_mm:ln[1],upper_office_skin_height_mm:oz[1]-hi,office_return_overlap:returnOverlap,hidden_closure_verified:false};
+ r.office_living_partition_audit={body_id:id,legacy_section_id:legacy.id,removed_duplicate_plan_area_mm2:removed,north_junction_duplicate_plan_area_mm2:northRemoved,north_junction_id:north?.id??null,source_living_near_y_mm:livingStart,common_near_y_mm:ln[1],upper_office_skin_height_mm:oz[1]-hi,office_return_overlap:returnOverlap,hidden_closure_verified:false};
 }
 
 function architecturalPlan(r){

@@ -160,6 +160,32 @@ assert.ok(p.room_dimensions.filter(d=>d.room_id===7).every(d=>d.overview_eligibl
 assert.ok(loader.includes('if(d.overview_eligible===false)continue'));
 console.log('North facade gap and misleading corridor envelope regression passed');
 
+ // Independent clipping of legacy polygons against the actual facade junction.
+ {
+  const verify=(d,v)=>{
+   const r=d.records,p=v.working.architectural_plan,a=r.office_living_partition_audit;
+   const joint=p.wall_sections.find(q=>q.id==='shared-north-office-living-junction'),legacy=p.wall_sections.find(q=>q.id==='wall-section-12');
+   const pts=joint.rings[0],x=Math.min(...pts.map(p=>p[0])),X=Math.max(...pts.map(p=>p[0])),y=Math.min(...pts.map(p=>p[1])),Y=Math.max(...pts.map(p=>p[1]));
+   if(!pts.every(p=>(p[0]===x||p[0]===X)&&(p[1]===y||p[1]===Y)))throw Error('Expected rectangular north junction');
+   const clip=(p,k,z,sign)=>p.flatMap((u,i)=>{const v=p[(i+1)%p.length],U=(u[k]-z)*sign,V=(v[k]-z)*sign;return [...(U>=0?[u]:[]),...((U>=0)!==(V>=0)?[u.map((c,j)=>c+(v[j]-c)*U/(U-V))]:[])];});
+   const area=p=>p.length<3?0:Math.abs(p.slice(1,-1).reduce((s,b,i)=>{const a=p[0],c=p[i+2];return s+(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);},0))/2;
+   const overlap=legacy.rings.reduce((n,p)=>n+area(clip(clip(clip(clip(p,0,x,1),0,X,-1),1,y,1),1,Y,-1)),0);
+   if(overlap>1e-6)throw Error('Duplicate north junction plan ownership: '+overlap);
+   if(!(a.north_junction_duplicate_plan_area_mm2>=0&&a.north_junction_id===joint.id))throw Error('Missing north ownership audit');
+   const mesh=v.working.surfaces.filter(q=>q.entity_id===joint.id).flatMap(q=>q.pts);
+   for(const [k,L,H] of [[0,x,X],[1,y,Y]])if(Math.min(...mesh.map(p=>p[k]))!==L||Math.max(...mesh.map(p=>p[k]))!==H)throw Error('North facade mesh extent mismatch');
+   if(Math.abs(r.living_measured_depth_audit.calculated_mm-r.living_measured_depth_audit.observed_mm)>1e-6)throw Error('Measured living depth changed');
+   return a.north_junction_duplicate_plan_area_mm2;
+  };
+  if(!(verify(db,view)>0))throw Error('North junction archive overlap not reproduced');
+  const fixture=JSON.parse(read('apartment-db.json')),v={};
+  fixture.records.rooms.find(q=>q.id===4).measurement.exterior_wall_defaults.external_reveal_mm+=10;
+  win.HomeTwinWorking.openDatabase(v,fixture);verify(fixture,v);
+  const again={};win.HomeTwinWorking.openDatabase(again,fixture);verify(fixture,again);
+ }
+ console.log('North facade junction: unique ownership, mesh and mutation verified');
+
+
 const bed=r.bedroom_east_partition_audit;
 assert.ok(bed&&bed.archive_inner_skew_mm>0&&!bed.field_verified);
 assert.ok(Math.abs(north.adjacent_outer_plane_delta_mm)<.001,'North facade must be straight');
