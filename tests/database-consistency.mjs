@@ -342,6 +342,30 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
   }
  }
 }
+// BR-Q01a: owner measurement vs actual floor and skirting geometry, not audit copies.
+{
+ const g=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16').geometry_verification;
+ if(g.followup_status==='answered'){
+  const room=r.rooms.find(q=>q.id===1),f=r.floors.find(q=>q.id===room.geometry.floor_id),shelf=r.photo_objects.find(q=>q.id===1002&&q.room===1);
+  const pts=f.rings.flat(),x=Math.min(...pts.map(q=>q[0])),X=Math.max(...pts.map(q=>q[0])),y=Math.min(...pts.map(q=>q[1])),Y=Math.max(...pts.map(q=>q[1]));
+  assert.ok(pts.every(q=>Math.abs(q[0]-x)<.02||Math.abs(q[0]-X)<.02||Math.abs(q[1]-y)<.02||Math.abs(q[1]-Y)<.02),'Bedroom rectangle no longer valid; use measured section endpoints');
+  const board=r.architecture.find(q=>q.id==='common-baseboard-1'),at=Y-Math.min(300,(Y-y)/4);
+  const sideRuns=board.runs.filter(q=>Math.abs(q.a[0]-q.b[0])<.001&&at>Math.min(q.a[1],q.b[1])&&at<Math.max(q.a[1],q.b[1]));
+  assert.equal(sideRuns.length,2,'Bedroom entrance-side skirting planes unresolved');
+  const planes=sideRuns.map(q=>q.a[0]+q.normal[0]*q.projection_mm).sort((a,b)=>a-b);
+  for(const px of planes)assert.ok(board.triangles.flat().some(q=>Math.abs(q[0]-px)<.001),'Missing physical skirting face');
+  assert.equal(g.actual_clear_span_x_mm,g.actual_clear_span_between_skirting_mm+g.skirting_projection_left_mm+g.skirting_projection_right_mm);
+  const seg=g.longitudinal_chain.segments.map(q=>q.length_mm);
+  assert.equal(g.actual_clear_span_y_mm,seg.reduce((a,b)=>a+b,0));
+  const [a,b]=shelf.preview_bounds;
+  report('bedroom-clear-span-skirting',planes[1]-planes[0],g.actual_clear_span_between_skirting_mm,p.linear_tolerance_mm,'mm');
+  report('bedroom-clear-length',Y-y,g.actual_clear_span_y_mm,p.linear_tolerance_mm,'mm');
+  report('bedroom-shelf-depth',b[1]-a[1],seg[1],p.linear_tolerance_mm,'mm');
+  report('bedroom-entry-wall-to-shelf',Y-b[1],seg[0],p.linear_tolerance_mm,'mm');
+  report('bedroom-shelf-to-window-wall',a[1]-y,seg[2],p.linear_tolerance_mm,'mm');
+ }
+}
+
 // Enumerate every measured conflict before rejecting a release. A new
 // contradiction must not hide previously known ones from the owner.
 function consistencyFailures(issues, knownConflicts, diagnosticOnly) {
