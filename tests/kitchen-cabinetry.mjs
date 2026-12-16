@@ -19,7 +19,7 @@ for(const u of o.modules){check(Math.abs(Math.abs(u.front_plane_mm-u.wall_plane_
 for(const k of ['architecture','floors','walls','uncertain_walls'])check(eq(a.d.records[k],b.d.records[k]),'unrelated structure '+k);
 check(eq(a.d.survey,b.d.survey),'owner surveys preserved');
 check(eq(a.d.records.objects.filter(x=>!oldIds.includes(x.id)),b.d.records.objects.filter(x=>!oldIds.includes(x.id))),'unrelated archive objects');
-check(eq(a.d.records.photo_objects.filter(x=>!ids.includes(x.id)),b.d.records.photo_objects),'unrelated photo objects');
+check(eq(a.d.records.photo_objects.filter(x=>!ids.includes(x.id)&&x.id!==17100),b.d.records.photo_objects),'unrelated photo objects');
 check(eq(a.v.working.surfaces,b.v.working.surfaces),'architectural surfaces unchanged');
 check(eq(a.v.working.architectural_plan,b.v.working.architectural_plan),'architectural wall plan unchanged');
 for(const arm of ['sink','cooking'])check(a.d.records.elevations.some(e=>e.geometry?.faces?.includes(Number(q.wall_face_ids[arm].slice(5)))&&e.geometry.object_details?.some(x=>ids.includes(x.id))),'elevations '+arm);
@@ -76,3 +76,27 @@ for(let i=0;i<la.modules.length;i++)for(let j=i+1;j<la.modules.length;j++)check(
 check(eq(lm.d.records.architecture,a.d.records.architecture)&&eq(lm.d.records.floors,a.d.records.floors),'arm measurements do not change architecture');
 const repeat=open();check(eq(o,repeat.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit),'deterministic reconstruction');
 console.log('K06 eight IDs, photo panels, shared datum, no body collisions, owner data preserved, elevations and mutation PASS');
+
+const worktop=a.d.records.photo_objects.find(x=>x.id===17100),shell=worktop.worktop_shell;
+check(worktop.parts.length===3&&worktop.plan_rings.length===1&&shell.cutouts_pending&&worktop.field_verified===false,'K07 one working uncut envelope');
+check(Math.abs(shell.z1-o.floor_z_mm-905)<1e-8&&Math.abs(shell.z1-shell.z0-40)<1e-8,'K07 measured height and thickness');
+check(Math.abs(shell.area_mm2-(2332*600+2666*600-600*600))<1e-6,'K07 L area no duplicated corner');
+for(let i=0;i<shell.rects.length;i++)for(let j=i+1;j<shell.rects.length;j++)check(!overlap(shell.rects[i],shell.rects[j]),'K07 partition no duplicate top');
+check(Math.abs(shell.boundary[6][0]-shell.boundary[7][0]-2066)<1e-8&&Math.abs(shell.boundary[5][1]-shell.boundary[6][1]-1732)<1e-8,'K07 actual front edges');
+check(o.modules.every(u=>u.body_bounds_xy_mm[0]>=worktop.preview_bounds[0][0]-1e-8&&u.body_bounds_xy_mm[2]<=worktop.preview_bounds[1][0]+1e-8&&u.body_bounds_xy_mm[1]>=worktop.preview_bounds[0][1]-1e-8&&u.body_bounds_xy_mm[3]<=worktop.preview_bounds[1][1]+1e-8),'K07 cabinet envelope coverage');
+check(a.d.records.elevations.filter(e=>e.geometry?.object_details?.some(p=>p.id===17100)).length>=2,'K07 common elevations');
+check(eq(worktop,repeat.d.records.photo_objects.find(x=>x.id===17100)),'K07 deterministic');
+const wm=open(d=>{const x=d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request;x.actual_front_arm_lengths_mm=[1742,2086];x.actual_worktop_thickness_mm=45;});
+const ws=wm.d.records.photo_objects.find(x=>x.id===17100).worktop_shell;
+check(Math.abs(ws.area_mm2-shell.area_mm2-18000)<1e-6&&Math.abs(ws.z0-shell.z0+5)<1e-8,'K07 owner mutation reaches slab and shared datum');
+check(shell.material.sample_indices_hex.length===24*72&&shell.material.physical_repeat_mm===null,'K07 photo sample not claimed calibrated');
+// Exercise exactly the renderer branch injected into the shared meshFixture.
+const source=read('office-update-loader.js'),marker='if(o.worktop_shell){',start=source.indexOf(marker),end=source.indexOf('\\n const shape=',start);
+check(start>=0&&end>start,'K07 renderer branch present');
+const mesh=new Function('q','o','i','rgb',source.slice(start,end)),rgb=c=>[parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16),255];
+const verts=mesh(worktop.parts[0],worktop,0,rgb);check(verts.length>0&&verts.length%3===0&&mesh(worktop.parts[1],worktop,1,rgb).length===0,'K07 one rendered shell');
+let topArea=0,verticalArea=0;const colors=new Set();
+for(let i=0;i<verts.length;i+=3){const [A,B,C]=verts.slice(i,i+3),u=B.slice(0,3).map((v,j)=>v-A[j]),v=C.slice(0,3).map((v,j)=>v-A[j]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],area=Math.hypot(...n)/2;check(area>0&&n.every((x,j)=>Math.abs(x/(2*area)-A[j+3])<1e-8),'K07 shell orientation');if(A[5]===1){topArea+=area;colors.add(A[6].join(','));}else if(A[5]===0)verticalArea+=area;}
+const perimeter=shell.boundary.reduce((n,p,i)=>n+Math.hypot(...p.map((v,j)=>v-shell.boundary[(i+1)%shell.boundary.length][j])),0);
+check(Math.abs(topArea-shell.area_mm2)<1e-5&&Math.abs(verticalArea-perimeter*40)<1e-5&&colors.size>20,'K07 rendered area, exterior only, photo sample');
+console.log('K07 measured L envelope, shared plan/elevations, single exterior shell, photo vertex preview and mutation PASS');

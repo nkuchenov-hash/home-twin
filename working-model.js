@@ -6654,6 +6654,33 @@ function reconstructKitchenCabinetry(db){
  }
 }
 
+/* K07: one measured L-shaped envelope; cutouts and real joint deliberately unresolved.
+ * Rectangular parts are bookkeeping footprints only; renderer consumes the exterior shell. */
+function reconstructKitchenWorktop(db){
+ const r=db.records,s=r.kitchen_geometry_audit?.cabinet_reconstruction,c=s?.worktop_reconstruction,w=s?.runtime_audit?.worktop_datums;
+ if(!c||!w)return;
+ const x1=w.working_arm_end_world_mm.sink,x3=s.runtime_audit.modules.find(u=>u.arm==='cooking').wall_plane_mm,
+ y1=s.runtime_audit.modules.find(u=>u.arm==='sink').wall_plane_mm,y3=w.working_arm_end_world_mm.cooking,
+ x2=w.front_planes_mm.cooking,y2=w.front_planes_mm.sink,z0=w.underside_world_z_mm,z1=w.top_world_z_mm;
+ assert([x1,x2,x3,y1,y2,y3,z0,z1].every(Number.isFinite)&&x1<x2&&x2<x3&&y1<y2&&y2<y3&&z0<z1,'K07 valid measured contour');
+ assert(c.cutouts.cooking===null&&c.cutouts.sink===null,'K07 cutouts not yet implemented');
+ const mat=c.material,rects=[[x1,y1,x2,y2,'sink'],[x2,y1,x3,y2,'cooking'],[x2,y2,x3,y3,'cooking']],
+ boundary=[[x1,y1],[x2,y1],[x3,y1],[x3,y2],[x3,y3],[x2,y3],[x2,y2],[x1,y2]],ring=[...boundary,boundary[0]];
+ const parts=rects.map(([x,y,X,Y])=>[x,y,z0,X-x,Y-y,z1-z0,mat.fallback_css]);
+ const area=rects.reduce((sum,[x,y,X,Y])=>sum+(X-x)*(Y-y),0);
+ const o={id:c.id,room:7,name:'Столешница кухни (контур без вырезов)',category:'furniture',feature_id:'K07-worktop',source_refs:c.source_refs.slice(),photos:[0,1,2,3],status:'photo_reference_reconstruction',geometry_status:c.status,dimension_status:'owner_measured_front_lengths_depth_height_thickness',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'furniture',plan_rings:[ring],preview_bounds:[[x1,y1,z0],[x3,y3,z1]],parts,part_roles:['sink_envelope','corner_envelope','cooking_envelope'],worktop_shell:{rects,boundary,z0,z1,material:mat,area_mm2:area,cutouts_pending:true}};
+ assert(r.photo_objects.every(p=>p.id!==c.id||p.feature_id===o.feature_id),'K07 stable identity');
+ r.photo_objects=[...r.photo_objects.filter(p=>p.id!==c.id),o];
+ for(const e of r.elevations){
+  const arm=['sink','cooking'].find(a=>e.geometry?.faces?.includes(Number(s.wall_face_ids[a].slice(5))));if(!arm)continue;
+  const axis=arm==='sink'?0:1,pts=(e.geometry.faces||[]).flatMap(id=>r.architecture.find(q=>q.id==='face-'+id)?.triangles.flat()||[]);if(!pts.length)continue;
+  const origin=Math.min(...pts.map(v=>v[axis])),lo=(axis===0?x1:y1)-origin,hi=(axis===0?x3:y3)-origin,poly=[[lo,z0],[hi,z0],[hi,z1],[lo,z1],[lo,z0]];
+  e.geometry.object_details=[...(e.geometry.object_details||[]).filter(p=>p.id!==c.id),{id:c.id,name:o.name,kind:'furniture',rings:[poly],facade_parts:[{role:'worktop_edge',ring:poly}],status:c.status}];
+ }
+ w.geometry_status='working_uncut_outer_envelope_cutouts_pending';
+ w.worktop_object_id=c.id;w.worktop_area_mm2=area;
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreOwnerLivingCeiling(db);
@@ -6776,6 +6803,7 @@ function openDatabase(D,db){
  auditBedroomEndWindowDatum(db);
  reconstructSmallCupboardPhoto(db);
  reconstructKitchenCabinetry(db);
+ reconstructKitchenWorktop(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);
