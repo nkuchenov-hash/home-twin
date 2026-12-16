@@ -4401,6 +4401,38 @@ function fitEntranceDoorSection(r,f,door,obj,trim,lining,stops){
 // A frame envelope is not evidence of concealed masonry. Preserve the
 // existing compatibility cut, but expose its provenance and the conflicting
 // archive evidence separately; never change a measured leaf to fit the archive.
+// Retain the portions of the original corridor-side wall skins outside the
+// installed frame cut. The suppressed archive faces remain as provenance;
+// the concealed masonry aperture and world placement remain unverified.
+function retainOfficeCorridorWallSkins(r){
+ const prefix='office-corridor-retained-skin-';
+ r.architecture=r.architecture.filter(q=>!q.id.startsWith(prefix));
+ const e=r.door_aperture_evidence.find(q=>q.entity_id==='office-detail-door');
+ if(!e)return;
+ const cut=ext(e.plan_cut.ring,0),wallY=ext(e.plan_cut.ring,1)[0];
+ for(const [side,sourceId,limit,sign] of [['left','face-3438935',cut[0],-1],['right','face-3438863',cut[1],1]]){
+  const source=r.architecture.find(q=>q.id===sourceId);
+  assert(source?.render_suppressed_by==='office-detail-door','Office corridor archive skin '+sourceId);
+  const pts=source.triangles.flat(),ys=ext(pts,1);
+  // Only restore existing, coplanar surface material; never extrapolate.
+  if(ys[1]-ys[0]>1e-8||Math.abs(ys[0]-wallY)>.01)continue;
+  const triangles=[];
+  for(const tri of source.triangles){
+   const poly=[];
+   for(let i=0;i<3;i++){
+    const a=tri[i],b=tri[(i+1)%3],u=sign*(a[0]-limit),v=sign*(b[0]-limit);
+    if(u>=0)poly.push(a.slice());
+    if((u>=0)!==(v>=0)){const k=u/(u-v);poly.push(a.map((x,j)=>x+(b[j]-x)*k));}
+   }
+   for(let i=1;i+1<poly.length;i++){
+    const [a,b,c]=[poly[0],poly[i],poly[i+1]];
+    if(Math.abs((b[0]-a[0])*(c[2]-a[2])-(b[2]-a[2])*(c[0]-a[0]))>1e-8)triangles.push([a,b,c]);
+   }
+  }
+  if(triangles.length)r.architecture.push({id:prefix+side,kind:source.kind,color:source.color,triangles,source_refs:[sourceId,...e.installed_frame.source_ids,'wall-section-12'],source_status:'clipped_archive_finished_skin_outside_working_frame_cut',field_verified:false});
+ }
+}
+
 function resolveDoorApertureEvidence(r){
  const specs=[
   {id:'bathroom-door-63',axis:1,refs:['face-3436946','face-3438171'],candidate_wall_ids:['wall-section-11','wall-section-5'],archive_side:'bathroom_finished_returns',clear_status:'calculated_archive_not_measured'},
@@ -6112,6 +6144,7 @@ function openDatabase(D,db){
  conformLivingCornerEdge(db);
  classifyLivingCornerContacts(db);
  removeCupboardEdgeFacetDuplicates(db);
+ retainOfficeCorridorWallSkins(db.records);
  deriveBalconyPartitionEvidence(db.records);
  completeKitchenCheckerboard(db);
  completeKitchenBaseboard(db);

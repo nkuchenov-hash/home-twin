@@ -1103,6 +1103,38 @@ function verifyOwnerJunctionMeasurements(db,view){
 report.owner_junction_measurements=verifyOwnerJunctionMeasurements(db,view);
 assert.deepEqual(verifyOwnerJunctionMeasurements(reopened,reopenedView),report.owner_junction_measurements);
 
+// CORE-P54: independent section of the surviving source face outside the
+// opening, not an assertion that the archived jamb corner is field measured.
+function verifyRetainedOfficeCorridorSkins(db,view){
+ const r=db.records,e=r.door_aperture_evidence.find(q=>q.entity_id==='office-detail-door');
+ const xs=e.plan_cut.ring.map(p=>p[0]),cut=[Math.min(...xs),Math.max(...xs)];
+ const prefix='office-corridor-retained-skin-',rows=[];
+ for(const [side,sourceId,limit,sign] of [['left','face-3438935',cut[0],-1],['right','face-3438863',cut[1],1]]){
+  const source=r.architecture.find(q=>q.id===sourceId),id=prefix+side;
+  const face=r.architecture.find(q=>q.id===id);
+  assert.ok(source?.render_suppressed_by==='office-detail-door'&&face&&!face.field_verified&&face.source_refs.includes(sourceId));
+  const active=view.working.surfaces.filter(q=>q.entity_id===id);
+  assert.ok(active.length&&!view.working.surfaces.some(q=>q.entity_id===sourceId));
+  assert.ok(active.every(q=>q.pts.every(p=>sign*(p[0]-limit)>=-EPS)),'Restored skin inside frame cut '+side);
+  for(const z of [100,500,1000,1500,2000]){
+   const archive=meshSection(source.triangles.map(pts=>({pts,kind:source.kind,entity_id:sourceId})),z).edges;
+   const values=archive.flatMap(q=>[q.a[0],q.b[0]]),lo=Math.min(...values),hi=Math.max(...values);
+   const y=archive[0].a[1],expected={a:[sign<0?lo:Math.max(lo,limit),y],b:[sign<0?Math.min(hi,limit):hi,y]};
+   const n=length(expected),edges=meshSection(active,z).edges;
+   assert.ok(n>0&&Math.abs(coverage(expected,edges,1e-6).matched_mm-n)<1e-6,'Missing retained skin '+side+' at '+z);
+   assert.ok(Math.abs(edges.reduce((s,q)=>s+length(q),0)-n)<1e-6,'Duplicate retained skin '+side+' at '+z);
+   const others=meshSection(view.working.surfaces.filter(q=>q.entity_id!==id),z).edges;
+   assert.ok(coverage(expected,others,1e-6).matched_mm<1e-6,'Duplicate active structural skin '+side+' at '+z);
+   rows.push({id,z_mm:z,length_mm:n});
+  }
+ }
+ return rows;
+}
+report.office_corridor_retained_skins=verifyRetainedOfficeCorridorSkins(db,view);
+assert.deepEqual(verifyRetainedOfficeCorridorSkins(reopened,reopenedView),report.office_corridor_retained_skins);
+const noRetainedOfficeSkins={working:{...view.working,surfaces:view.working.surfaces.filter(q=>!q.entity_id.startsWith('office-corridor-retained-skin-'))}};
+assert.throws(()=>verifyRetainedOfficeCorridorSkins(db,noRetainedOfficeSkins));
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
