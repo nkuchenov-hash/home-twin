@@ -44,3 +44,6 @@
 
 ## Owner-directed large corridor cupboard louvers (2026-12-15)
 - The six white louvered doors of the large built-in corridor cupboard (canonical facade 13101) must slope down towards the corridor: lower edge outward, upper edge inward. The cupboard interior is +Y, so the existing louver renderer requires a negative angle. Preserve all frames, slat spacing, dimensions and the estimated angle magnitude until measured. Do not reverse this orientation on reload or change unrelated cabinets.
+
+## Owner-directed bathroom sill continuity (2026-12-15)
+- Bathroom wooden windowsill (room 2, object 1022) must be a single uninterrupted wooden surface from frame to front edge, with the same material across the full stepped footprint. Derive the whole shape from the shared window geometry and existing provisional projection; do not generate a second architectural sill or internal contact faces. Actual sill dimensions remain unmeasured.

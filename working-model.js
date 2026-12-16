@@ -2882,11 +2882,15 @@ function syncSharedExteriorWalls(db){
   put(base+'-glazing','glass',quad(P(lo,D+F/2,bottom),P(hi,D+F/2,bottom),P(hi,D+F/2,top),P(lo,D+F/2,top)),glassColor,{...common,plane_status:'window_depth_visual_estimate_not_measured'});
   const proj=t.default_sill_projection_mm,th=s.sill_object_id?42:t.default_sill_thickness_mm,profile=db.survey.window_sill_profile;
   if(s.sill_object_id){
-   const o=r.photo_objects.find(q=>q.id===s.sill_object_id),old=o.parts[0],sillLo=old[1],sillHi=old[1]+old[4],x=inside+.1;
-   o.parts=[[x,sillLo,bottom-th,proj-.1,sillHi-sillLo,th,old[6],...old.slice(7)]];
-   o.preview_bounds=[[x,sillLo,bottom-th],[inside+proj,sillHi,bottom]];o.plan_rings=rectangleOutline(o.parts.map(([x,y,z,w,d])=>[x,y,x+w,y+d]));
-   o.window_sill={parent_window_id:s.id,source_status:status,working_projection_mm:proj,working_reveal_depth_mm:D,actual_dimensions_mm:null};
-   put(base+'-sill','sill',box(P,lo,hi,0,D,bottom-th,bottom),[73,54,42,255],common);
+   const o=r.photo_objects.find(q=>q.id===s.sill_object_id),old=o.parts[0],sillLo=old[1],sillHi=old[1]+old[4];
+   // One stepped wooden sill, from the frame to the front edge. The two
+   // rectangles describe one solid; the renderer emits only its union boundary.
+   assert(axis===0&&sign===-1&&sillLo<=lo&&sillHi>=hi,'bathroom sill footprint');
+   o.parts=[[inside,sillLo,bottom-th,proj,sillHi-sillLo,th,old[6],...old.slice(7)],[at(D),lo,bottom-th,D,hi-lo,th,old[6],...old.slice(7)]];
+   o.part_shapes=['box','box'];
+   o.preview_bounds=[[at(D),sillLo,bottom-th],[inside+proj,sillHi,bottom]];o.plan_rings=rectangleOutline(o.parts.map(([x,y,z,w,d])=>[x,y,x+w,y+d]));
+   o.window_sill={parent_window_id:s.id,source_status:status,working_projection_mm:proj,working_reveal_depth_mm:D,actual_dimensions_mm:null,continuous_wooden_solid:true};
+   // No separate architecture sill: object 1022 owns the entire visible board.
   }else{
    if(profile){
     const ring=[[lo-22,-proj],[hi+22,-proj],[hi+22,0],[hi,0],[hi,D],[lo,D],[lo,0],[lo-22,0]].map(([u,v])=>P(u,v,0).slice(0,2));
