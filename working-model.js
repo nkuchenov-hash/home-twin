@@ -4068,6 +4068,45 @@ function visiblePvcSillContacts(surfaces,r){
  return surfaces;
 }
 
+// Diagnostic seated adult, not a physical fixture or owner measurement.
+// Median male seated height and shoulder height: US civilian anthropometry
+// (NCBI Bookshelf NBK216490 table 6.2); shoulder breadth 465 and
+// buttock-knee length 595: Pheasant British adults, median.
+// The rounded segment depths and relaxed joint pose are working estimates.
+function bathroomSeatedAdultDiagnostic(r){
+ const toilet=r.photo_objects.find(q=>q.id===1018&&Number(q.room)===2),extension=r.photo_objects.find(q=>q.id===1020&&Number(q.room)===2),vanity=r.photo_objects.find(q=>q.id===1015&&Number(q.room)===2);
+ if(!toilet||!extension||!vanity)return null;
+ const seat=toilet.parts[2],lid=toilet.parts[4],cx=seat[0]+seat[3]/2,sz=seat[2]+seat[5],back=lid[1]-15;
+ const z0=r.rooms.find(q=>q.id===2).geometry.ceiling.world_z_mm-r.rooms.find(q=>q.id===2).geometry.ceiling.height_mm;
+ const profile={stature_mm:1736,sitting_height_mm:906,sitting_shoulder_height_mm:594,shoulder_breadth_mm:465,buttock_knee_length_mm:595,knee_height_mm:543,source_status:'representative_adult_male_median_not_owner_measurement',sources:['https://www.ncbi.nlm.nih.gov/books/NBK216490/','Pheasant British adult anthropometry median']};
+ const parts=[],roles=[],ell=(role,x,y,z,w,d,h,color='#527c9c')=>{roles.push(role);parts.push([x-w/2,y-d/2,z-h/2,w,d,h,color,{shape:'ellipsoid'}]);};
+ ell('pelvis',cx,back-120,sz+85,360,240,170);
+ ell('abdomen',cx,back-135,sz+255,350,260,340);
+ ell('chest',cx,back-145,sz+445,410,270,330);
+ ell('shoulders',cx,back-150,sz+profile.sitting_shoulder_height_mm,profile.shoulder_breadth_mm,245,145);
+ ell('neck',cx,back-155,sz+690,110,110,135);
+ ell('head',cx,back-155,sz+791,158,200,230,'#86a6b8');
+ for(const sign of [-1,1]){
+  const side=sign<0?'left':'right',kx=cx+sign*118,ky=back-profile.buttock_knee_length_mm+65;
+  ell(side+'_thigh',kx,(back-115+ky)/2,sz+55,155,back-ky-60,155);
+  ell(side+'_knee',kx,ky,z0+profile.knee_height_mm-55,145,145,110);
+  ell(side+'_shin',kx,ky-18,z0+245,110,115,390);
+  ell(side+'_foot',kx,ky-65,z0+43,110,255,86);
+  ell(side+'_upper_arm',cx+sign*192,back-155,sz+420,95,115,310);
+  ell(side+'_forearm',cx+sign*182,back-310,sz+240,92,265,90);
+  ell(side+'_hand',cx+sign*172,back-455,sz+225,88,120,72);
+ }
+ // Test the actual ellipsoids against measured countertop slab and local
+ // shaft/vanity geometry, not only overlaps between furniture envelopes.
+ const shaft=r.walls.find(q=>q.id==='bathroom-window-toilet-shaft'),ring=shaft?.rings?.[0],shaftBox=ring?[Math.min(...ring.map(p=>p[0])),Math.min(...ring.map(p=>p[1])),z0,Math.max(...ring.map(p=>p[0]))-Math.min(...ring.map(p=>p[0])),Math.max(...ring.map(p=>p[1]))-Math.min(...ring.map(p=>p[1])),r.rooms.find(q=>q.id===2).geometry.ceiling.height_mm]:null;
+ const targets=[['countertop_over_toilet',extension.parts[0]],['vanity_body',vanity.parts[0]],['vanity_countertop',vanity.parts[1]],['vanity_countertop',vanity.parts[2]],['vanity_countertop',vanity.parts[3]],['vanity_countertop',vanity.parts[4]],...(shaftBox?[['shaft_outer_envelope',shaftBox]]:[])];
+ const contacts=[];for(let i=0;i<parts.length;i++){const p=parts[i],c=p.slice(0,3).map((v,j)=>v+p[j+3]/2),h=p.slice(3,6).map(v=>v/2);for(const [target,b] of targets){const dist=c.reduce((sum,v,j)=>{const near=Math.max(b[j],Math.min(v,b[j]+b[j+3]));return sum+((near-v)/h[j])**2},0);if(dist<1-1e-8){contacts.push({body_part:roles[i],target,ellipsoid_intersection:true});p[6]='#d24b32';}}}
+ const slab=extension.parts[0],slabFront=slab[1];let needed=0;
+ for(let i=0;i<parts.length;i++){const p=parts[i],c=p.slice(0,3).map((v,j)=>v+p[j+3]/2),h=p.slice(3,6).map(v=>v/2),z=Math.max(slab[2],Math.min(c[2],slab[2]+slab[5])),x=Math.max(slab[0],Math.min(c[0],slab[0]+slab[3])),f=1-((z-c[2])/h[2])**2-((x-c[0])/h[0])**2;if(f>0)needed=Math.max(needed,c[1]+h[1]*Math.sqrt(f)-slabFront);}
+ const id=190018,preview_bounds=[0,1].map(side=>[0,1,2].map(j=>(side?Math.max:Math.min)(...parts.map(p=>p[j]+(side?p[j+3]:0)))));
+ return {id,room:2,name:'Диагностика посадки — взрослый 1736 мм (красное: контакт)',category:'diagnostic',plan_role:'visual_only',visibility_role:'furniture',status:'diagnostic_not_physical_inventory',field_verified:false,parts,part_roles:roles,preview_bounds,profile,diagnostic:{seat_top_world_z_mm:sz,seat_center_x_mm:cx,back_reference_y_mm:back,contacts,estimated_forward_clearance_needed_mm:Math.max(0,Math.ceil(needed)),shaft_check_status:'outer_envelope_conservative',pose_status:'representative_upright_seated_pose_not_owner_body_measurement'}};
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  // Runtime derived bodies must be rebuilt from source on every load.
@@ -4144,6 +4183,8 @@ function openDatabase(D,db){
  const planned=o=>o.status==='planned_not_delivered'||o.status==='design_option'||o.current_model===false||o.physical_delivery_status==='future';
  const ownerVisiblePlanned=o=>o.id===15006&&Number(o.room)===5&&o.status==='planned_not_delivered'&&o.current_model!==false;
  D.photo_layer={...m.photo,objects:r.photo_objects.filter(o=>!planned(o)||ownerVisiblePlanned(o)),planned_objects:r.photo_objects.filter(planned)};
+ const seatedDiagnostic=bathroomSeatedAdultDiagnostic(r);
+ if(seatedDiagnostic)D.photo_layer.objects.push(seatedDiagnostic);
  D.room_measurements=room_measurements;
  D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
  // A migrated body may not be independently changed by a legacy transform.
@@ -4154,6 +4195,7 @@ function openDatabase(D,db){
  }
  D.working.surfaces=uniqueRenderTriangles(visiblePvcSillContacts(D.working.surfaces,r));
  D.working.architectural_plan=architecturalPlan(r);
+ D.working.bathroom_seated_adult_diagnostic=seatedDiagnostic?.diagnostic??null;
  r.wall_floor_intersection_audit=auditWallFloorIntersections(r);
  D.source_records=m.source_records;D.canonical=db;D.root_faces_2018=[];
  const translations=new Map(r.objects.map(o=>[o.id,o.asset_translation_mm||[0,0,0]]));
