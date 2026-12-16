@@ -1875,6 +1875,42 @@ for(const [i,row] of report.active_wood_floor_coverage.entries()){
 const droppedWoodCells={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='shared-wood-floor-3-joints'||Math.abs(cross(sub(q.pts[1],q.pts[0]),sub(q.pts[2],q.pts[0])))>=0.02)}};
 assert.throws(()=>verifyActiveWoodFloorCoverage(db,droppedWoodCells),/Active floor finish gap room 3/);
 
+// CORE-P65: include the four rooms outside the shared parquet scope.
+// Bathroom tile relief has a lower continuous base; kitchen entry and
+// balcony sill are separate doorway entities, not part of clear floor.
+function verifyRemainingActiveFloorCoverage(db,view){
+ const r=db.records,eps=1e-4;
+ const select={
+  2:q=>q.entity_id==='floor-room-2'||q.entity_id.startsWith('bathroom-photo-floor-'),
+  6:q=>q.entity_id==='face-3439688',
+  7:q=>q.entity_id.startsWith('kitchen-checkerboard-')&&!q.entity_id.includes('-entry-')&&!q.entity_id.includes('-balcony-sill-'),
+  8:q=>q.entity_id==='face-3439549'
+ };
+ return r.rooms.filter(room=>select[room.id]).map(room=>{
+  const f=r.floors.find(q=>q.id===room.geometry.floor_id);
+  const surfaces=view.working.surfaces.filter(select[room.id]);
+  assert.ok(surfaces.length&&surfaces.every(q=>q.pts.every(p=>Math.abs(p[2]-q.pts[0][2])<EPS)),'Nonplanar or missing remaining floor '+room.id);
+  const calc=ss=>wallFloorUnionArea(f,ss.map((q,i)=>({id:i,rings:[q.pts.map(p=>p.slice(0,2))]})),[]);
+  const u=calc(surfaces),missing=u.floor_area_mm2-u.raw_union_overlap_mm2;
+  assert.ok(Math.abs(missing)<eps,'Active remaining floor gap room '+room.id+': '+missing);
+  const levels=[...new Set(surfaces.map(q=>q.pts[0][2]))].sort((a,b)=>a-b).map(z=>{
+   const v=calc(surfaces.filter(q=>q.pts[0][2]===z));
+   assert.ok(v.multiple_wall_coverage_mm2<eps,'Active remaining floor overlap room '+room.id);
+   return {z_mm:z,coverage_mm2:v.raw_union_overlap_mm2,coplanar_overlap_mm2:v.multiple_wall_coverage_mm2};
+  });
+  return {room_id:room.id,triangle_count:surfaces.length,missing_mm2:missing,levels};
+ });
+}
+report.remaining_active_floor_coverage=verifyRemainingActiveFloorCoverage(db,view);
+const reopenedRemainingCoverage=verifyRemainingActiveFloorCoverage(reopened,reopenedView);
+for(const [i,row] of report.remaining_active_floor_coverage.entries()){
+ const next=reopenedRemainingCoverage[i];assert.equal(row.room_id,next.room_id);assert.equal(row.triangle_count,next.triangle_count);
+ assert.ok(Math.abs(row.missing_mm2-next.missing_mm2)<1e-4,'Active remaining floor coverage changes on reopen');
+}
+const missingKitchenFinish={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='kitchen-checkerboard-black')}};
+assert.throws(()=>verifyRemainingActiveFloorCoverage(db,missingKitchenFinish),/Active remaining floor gap room 7/);
+assert.deepEqual([...report.active_wood_floor_coverage,...report.remaining_active_floor_coverage].map(q=>q.room_id).sort((a,b)=>a-b),db.records.rooms.map(q=>q.id).sort((a,b)=>a-b),'Incomplete active floor coverage scope');
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
