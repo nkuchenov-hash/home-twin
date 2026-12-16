@@ -414,7 +414,25 @@ if(shard==='structure'){
   const photo=records.small_cupboard_photo_audit?.source_id==='HT-Z6-C06-PHOTO-01';
   const finishRecess=surfaces.filter(s=>s.entity_id===ids[0]&&s.pts.some(p=>p[1]<start-1e-6));
   const insideCupboard=s=>s.pts.every(p=>p[0]>=minX-.001&&p[0]<=maxX+.001&&p[1]>=front-.001&&p[1]<=rearY+.001);
-  assert.ok(finishRecess.some(insideCupboard)&&finishRecess.some(s=>!insideCupboard(s)),'Zone 7/C06 finish boundary not tested');
+  assert.ok(finishRecess.some(insideCupboard),'Zone 7/C06 cupboard finish boundary not tested');
+  const contact=oldFace.living_height_internal_contact;
+  if(contact){
+   // The former outside-cupboard sample is now a buried archive contact.
+   // Require its unchanged provenance, exclusion from the active mesh,
+   // AND test the adjacent actual room-facing perpendicular finish.
+   assert.equal(contact.triangle_indices.length,2);
+   assert.equal(contact.field_verified,false);
+   const archive=contact.triangle_indices.map(i=>oldFace.triangles[i]);
+   for(const i of contact.triangle_indices)assert.deepEqual(oldFace.triangle_colors[i],oldFace.color,'Archive contact finish changed');
+   assert.ok(archive.every(t=>!insideCupboard({pts:t})),'Buried contact is not cupboard lining');
+   const keys=new Set(archive.map(t=>JSON.stringify(t)));
+   assert.ok(!finishRecess.some(s=>keys.has(JSON.stringify(s.pts))),'Buried contact exposed');
+   assert.ok(finishRecess.every(insideCupboard),'Unexpected outside-cupboard recess surface');
+   const adjacent=records.architecture.find(q=>q.id==='face-3437215');
+   const adjacentSkin=face(adjacent.id).filter(s=>s.pts.every(p=>Math.abs(p[1]-start)<1e-8)&&s.pts.some(p=>Math.abs(p[0]-x)<1e-8));
+   assert.ok(adjacentSkin.length>=2,'Adjacent room-side finish boundary not tested');
+   for(const s of adjacentSkin)assert.deepEqual(s.color,adjacent.color,'Unrelated corridor/recess finish changed');
+  }else assert.ok(finishRecess.some(s=>!insideCupboard(s)),'Zone 7/C06 finish boundary not tested');
   for(const s of finishRecess)assert.deepEqual(s.color,photo&&insideCupboard(s)?dark:oldFace.color,'Unrelated corridor/recess finish changed');
   const e=records.elevations.find(q=>q.id==='living-left-wall').geometry,width=Math.max(...floor.rings.flat().map(p=>p[1]))-start;
   assert.ok(Math.abs(e.width-width)<1e-8&&Math.abs(e.rings[0][0][1][0]-width)<1e-8,'Living left elevation omits physical return');
@@ -438,8 +456,13 @@ if(shard==='structure'){
   const oldFace=r.architecture.find(q=>q.id==='face-3438770'),dark=r.architecture.find(q=>q.id==='entry-cupboard-lining-rear').color;
   const restoreWhite=view.working.surfaces.map(s=>s.entity_id===oldFace.id&&inside(s)?{...s,color:oldFace.color}:s);
   assert.throws(()=>check(r,{...view.working,surfaces:restoreWhite}),/Unrelated corridor\/recess finish changed/);
-  const spreadDark=view.working.surfaces.map(s=>s.entity_id===oldFace.id&&s.pts.some(p=>p[1]<before.start-1e-6)&&!inside(s)?{...s,color:dark}:s);
+  const contact=oldFace.living_height_internal_contact;
+  const spreadDark=view.working.surfaces.map(s=>(contact?s.entity_id==='face-3437215'&&s.pts.every(p=>Math.abs(p[1]-before.start)<1e-8)&&s.pts.some(p=>Math.abs(p[0]-before.x)<1e-8):s.entity_id===oldFace.id&&s.pts.some(p=>p[1]<before.start-1e-6)&&!inside(s))?{...s,color:dark}:s);
   assert.throws(()=>check(r,{...view.working,surfaces:spreadDark}),/Unrelated corridor\/recess finish changed/);
+  if(contact){
+   const leaked=contact.triangle_indices.map(i=>({entity_id:oldFace.id,pts:oldFace.triangles[i],color:oldFace.triangle_colors[i],kind:oldFace.kind}));
+   assert.throws(()=>check(r,{...view.working,surfaces:[...view.working.surfaces,...leaked]}),/Buried contact exposed/);
+  }
  }
  console.log('Zone 7: continuous finish, consistent normals, shared edge vertices and full left elevation verified');
  console.log('Zone 7: 319 height/length samples, no protruding vertical surface, clear floor and separate recess preserved; independent depth mutation and two negative fixtures passed');
