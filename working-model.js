@@ -1962,6 +1962,43 @@ function completeCupboardJunction(db){
 // above the left cupboard back wall. Preserve the cupboard below that plane.
 // The corridor clear-floor boundary and wall cuts share the actual finished
 // face chains, including measured-return junctions and intermediate vertices.
+// The small corridor cupboard shares the large cupboard's owner-confirmed clear depth.
+// Retain the living-facing wall plane; the intervening assembly is not a measured material thickness.
+function reconcileSmallCupboardDepth(db){
+ const s=db.survey.corridor_cupboard_clear_depth;if(!s)return;
+ const r=db.records,face=id=>r.architecture.find(q=>q.id===id),rear=face('face-3437056'),door=r.objects.find(q=>q.id===62);
+ const depth=r.rooms.find(q=>q.id===9).measurement.entry_cupboard_wall.cupboard_internal_depth_mm;
+ const big=r.living_wardrobe_geometry_audit.entry_cupboard,front=big.working_closed_frame_plane_y_mm;
+ const inner=Math.max(...door.outline.flat().map(p=>p[1])),old=rear.triangles[0][0][1],target=inner+depth;
+ const [x,,X]=bounds(rear.triangles.flat()),outside=Math.min(...face('face-3437215').triangles.flat().filter(p=>p[0]>=x-.05&&p[0]<=X+.05&&p[1]>target).map(p=>p[1]));
+ assert(Math.abs(Math.min(...door.outline.flat().map(p=>p[1]))-front)<.02&&depth>0&&Number.isFinite(outside)&&target<outside,'small cupboard depth planes');
+ const near=(a,b)=>Math.abs(a-b)<.05,map=p=>{
+  if(p[0]<x-.05||p[0]>X+.05)return p;
+  if(near(p[1],old))return [p[0],target,...p.slice(2)];
+  // The archived shelf/side-wall junction follows the rear plane without changing its offset.
+  if(p[1]<old&&p[1]>old-30&&p[1]>inner)return [p[0],p[1]+target-old,...p.slice(2)];
+  return p;
+ };
+ if(!near(old,target)){
+  for(const id of ['face-3437056','face-3437072','face-3437199','face-3438770','face-3438647','face-3438941']){const q=face(id);q.triangles=q.triangles.map(tr=>tr.map(map));}
+  for(const q of r.walls.filter(q=>['wall-section-1','wall-section-12'].includes(q.id)))q.rings=q.rings.map(ring=>ring.map(map));
+  for(const q of r.segments.filter(q=>[3437056,3437072,3438770,3438647,3438941].includes(q.id))){q.a=map(q.a);q.b=map(q.b);q.length=Math.hypot(...q.a.map((v,i)=>v-q.b[i]));}
+  const hall=r.rooms.find(q=>q.id===3),f=r.floors.find(q=>q.id===hall.geometry.floor_id),mesh=face('face-'+f.id);
+  f.rings=f.rings.map(q=>q.map(map));f.area=f.rings.reduce((n,q,i)=>n+(i?-1:1)*area(q)/1e6,0);hall.geometry.area_m2=f.area;
+  if(mesh){const z=mesh.triangles[0][0][2];mesh.triangles=triangulateFace(f.rings.map(q=>q.map(p=>[...p,z])),[0,0,1]);}
+  const ev=r.elevations.find(q=>q.geometry?.faces?.includes(3437056));if(ev)ev.geometry.plane_offset=target;
+ }
+ const largeRear=face('entry-cupboard-lining-rear'),largeFrame=r.photo_objects.find(q=>q.id===13101).parts.find(p=>p[3]===35&&p[4]===26&&p[5]>400);
+ const bigInner=largeFrame[1]+largeFrame[4],bigRear=largeRear.triangles[0][0][1],smallRear=rear.triangles[0][0][1];
+ assert(Math.abs(bigRear-bigInner-depth)<.01&&Math.abs(smallRear-inner-depth)<.01,'both corridor cupboard clear depths');
+ const largeX=bounds(largeRear.triangles.flat()),z=rear.triangles[0][0][2];
+ r.corridor_cupboard_depth_audit={owner_depth_mm:depth,small:{front_y_mm:front,inner_y_mm:inner,rear_y_mm:smallRear,depth_mm:smallRear-inner,back_assembly_working_depth_mm:outside-target,back_assembly_material_status:'unknown_not_measured',source_refs:[62,'face-3437056']},large:{inner_y_mm:bigInner,rear_y_mm:bigRear,depth_mm:bigRear-bigInner,source_refs:[13101,'entry-cupboard-lining-rear']},field_verified:false};
+ for(const [id,label,mid,a,b] of [[-98201,'Чистая глубина малого встроенного шкафа',(x+X)/2,inner,smallRear],[-98202,'Чистая глубина большого встроенного шкафа',(largeX[0]+largeX[2])/2,bigInner,bigRear]]){
+  const item={id,room_id:3,label,a:[mid,a,z],b:[mid,b,z],length_mm:b-a,observed_mm:depth,source_status:'measured',offset_mm:0,overview_eligible:false,dimension_kind:'cupboard_clear_depth'};
+  const i=r.measurements.findIndex(q=>q.id===id);if(i<0)r.measurements.push(item);else r.measurements[i]=item;
+ }
+}
+
 function reconcileCorridorFaceChains(db){
  const r=db.records,hall=r.rooms.find(q=>q.id===3),floor=r.floors.find(q=>q.id===hall.geometry.floor_id),mesh=r.architecture.find(q=>q.id==='face-'+floor.id);
  const face=id=>r.architecture.find(q=>q.id===id);
@@ -3492,7 +3529,7 @@ function architecturalPlan(r){
    const e=rec?.entrance_zone;
    if(e?.working_transition_x_mm!=null&&Number.isFinite(e.entry_width_mm)){
     const cut=e.working_transition_x_mm,near=e.working_world_anchor_mm?.[1];
-    if(Number.isFinite(near))return [{id:'corridor-measured-cross-section',room_id:3,a:[cut,near],b:[cut,near+e.entry_width_mm],length_mm:e.entry_width_mm,source_status:'calculated_working',axis:1}];
+    if(Number.isFinite(near))return [{id:'corridor-measured-cross-section',room_id:3,a:[cut,near],b:[cut,near+e.entry_width_mm],length_mm:e.entry_width_mm,source_status:'calculated_working',axis:1},...r.measurements.filter(d=>d.dimension_kind==='cupboard_clear_depth').map(d=>({...d,axis:1,overview_eligible:false}))];
    }
   }
   if(room.id===4||room.id===9){const labels=room.id===4?['Ширина у входа','Ширина у окна','Длина']:['Ширина','Длина'];const known=r.measurements.filter(d=>d.room_id===room.id&&labels.includes(d.label)&&d.a&&d.b);if(known.length===labels.length)return known.map(d=>({...d,overview_eligible:room.id!==9||d.label==='Ширина',axis:Math.abs(d.b[0]-d.a[0])>=Math.abs(d.b[1]-d.a[1])?0:1}));}
@@ -3715,6 +3752,7 @@ function openDatabase(D,db){
  deriveRemainingArchiveFloorPlanes(db);
  reconcileLivingNorthPartition(db);
  reconcileLivingStraightCorner(db);
+ reconcileSmallCupboardDepth(db);
  reconcileCorridorFaceChains(db);
  reconcileArchiveSharedFloorNodes(db);
  completeSharedWoodFloor(db);
