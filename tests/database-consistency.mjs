@@ -238,6 +238,22 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
   report('shower-clear-door',Math.min(...ys[1])-Math.max(...ys[0]),m.clear_door_mm,p.linear_tolerance_mm,'mm');
  }
 }
+
+ // SH-Q02: independent physical wall/casing measurements.
+ {
+  const m=r.rooms.find(q=>q.id===6).measurement.entry_observations;
+  if(m){
+   const pts=id=>r.architecture.find(q=>q.id===id).triangles.flat();
+   const plane=(id,axis)=>{const a=pts(id);assert.ok(a.every(p=>Math.abs(p[axis]-a[0][axis])<.001));return a[0][axis];};
+   const [hall,wet]=m.depth_reference.map(id=>plane(id,0));
+   const parts=r.architecture.filter(q=>q.id.startsWith('shower-entry-shared-frame-trim-')&&q.id.endsWith('-right-edges')).map(q=>q.triangles.flat()).sort((a,b)=>Math.max(...a.map(p=>p[0]))-Math.max(...b.map(p=>p[0])));
+   assert.equal(parts.length,2);
+   assert.ok(Math.max(...parts[0].map(p=>p[0]))<=hall+.001&&Math.min(...parts[1].map(p=>p[0]))>=wet-.001);
+   report('shower-entry-depth',wet-hall,m.depth_mm,p.linear_tolerance_mm,'mm');
+   report('shower-room-corner-to-casing',plane(m.room_corner_reference,1)-Math.max(...parts[1].map(p=>p[1])),m.room_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
+   report('shower-corridor-corner-to-casing',plane(m.corridor_corner_reference,1)-Math.max(...parts[0].map(p=>p[1])),m.corridor_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
+  }
+ }
 // Owner-confirmed local door junction measurements are release constraints,
 // not merely informational rows in the independent section diagnostic.
 {
