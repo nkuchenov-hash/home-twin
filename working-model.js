@@ -4732,6 +4732,23 @@ function fitDoorCasingsAndLeafSections(r,ownerJunction=null){
    }
   }
  }
+ // CORE-P57: the measured narrow bathroom casing no longer covers
+ // the full end of its existing jamb. Restore that part of the jamb's
+ // own boundary below the header, never add a filler or extend the body.
+ if(ownerJunction?.bathroom?.room_side_left_casing_width_mm!=null){
+  const prefix='bath-door-shared-frame-',part=id=>r.architecture.find(q=>q.id===prefix+id+'-edges');
+  const jamb=part('jamb-right'),casing=part('trim-room-right'),head=part('trim-room-head');
+  const jp=jamb.triangles.flat(),cp=casing.triangles.flat(),hp=head.triangles.flat();
+  const x=ext(jp,0)[0],z=ext(jp,2)[0],top=ext(hp,2)[0],j=ext(jp,1),c=ext(cp,1);
+  assert(Math.abs(ext(cp,0)[1]-x)<1e-7&&Math.abs(ext(hp,0)[1]-x)<1e-7,'Bathroom narrow casing contacts existing jamb end');
+  assert(top>=z&&top<=ext(jp,2)[1]+1e-7,'Bathroom head lies within existing jamb height');
+  assert(c[0]<=j[0]+1e-7,'Bathroom narrow casing inner edge no longer covers jamb inner edge');
+  const lo=Math.max(j[0],Math.min(j[1],c[1])),hi=j[1];
+  if(hi-lo>1e-7){
+   const A=[x,lo,z],B=[x,lo,top],C=[x,hi,top],D=[x,hi,z];
+   jamb.triangles.push([A,B,C],[A,C,D]);
+  }
+ }
  r.door_casing_mitre_audit=miters;
  const bed=r.bedroom_door_survey_audit;
  if(bed){

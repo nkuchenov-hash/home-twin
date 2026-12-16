@@ -1216,6 +1216,42 @@ const removedLength=report.aperture_contact_classification.rows.filter(q=>q.fram
 assert.ok(removedLength>0&&Math.abs(report.aperture_contact_classification.installed_jamb_contact_mm-removedContact.installed_jamb_contact_mm-removedLength)<1e-6,'Missing active frame must restore unexplained length');
 console.error('APERTURE_CONTACT_CLASSIFICATION '+JSON.stringify((({structural_unmatched_mm,installed_jamb_contact_mm,unexplained_mm})=>({structural_unmatched_mm,installed_jamb_contact_mm,unexplained_mm}))(report.aperture_contact_classification)));
 
+// CORE-P57: independent section of the modeled bathroom jamb end after
+// fitting the measured narrow casing. The hidden wall remains unverified.
+function verifyBathNarrowCasingJambEnd(db,view){
+ const id='bath-door-shared-frame-jamb-right-edges',casingId='bath-door-shared-frame-trim-room-right-edges';
+ const arch=db.records.architecture,pts=id=>arch.find(q=>q.id===id).triangles.flat();
+ const jp=pts(id),cp=pts(casingId),head=pts('bath-door-shared-frame-trim-room-head-edges');
+ const min=(p,k)=>Math.min(...p.map(v=>v[k])),max=(p,k)=>Math.max(...p.map(v=>v[k]));
+ const x=min(jp,0),z0=min(jp,2),z1=min(head,2),lo=max(cp,1),hi=max(jp,1);
+ assert.ok(Math.abs(max(cp,0)-x)<EPS&&lo>=min(jp,1)&&hi>lo&&z1>z0);
+ const e={a:[x,lo],b:[x,hi]},n=length(e),active=view.working.surfaces.filter(q=>q.entity_id===id);
+ const others=view.working.surfaces.filter(q=>q.entity_id!==id);
+ const rows=[100,500,1000,1500,2000].filter(z=>z>z0&&z<z1).map(z=>{
+  const mesh=meshSection(active,z,['frame']).edges,cover=coverage(e,mesh,1e-6);
+  assert.ok(Math.abs(cover.matched_mm-n)<1e-6,'Missing jamb end at '+z);
+  // Individual collinear segments must not overlap and double-draw the end.
+  const raw=mesh.reduce((sum,q)=>sum+coverage(e,[q],1e-6).matched_mm,0);
+  assert.ok(Math.abs(raw-n)<1e-6,'Duplicate jamb end at '+z);
+  assert.ok(coverage(e,meshSection(others,z,['frame','trim','wall','architecture','reveal']).edges,1e-6).matched_mm<EPS,'Duplicate other boundary at '+z);
+  return {z_mm:z,length_mm:n};
+ });
+ assert.ok(rows.length===5);
+ const cap=active.filter(q=>q.pts.every(p=>Math.abs(p[0]-x)<EPS&&p[1]>=lo-EPS&&p[1]<=hi+EPS));
+ assert.equal(cap.length,2,'Only two restored triangles');
+ assert.ok(cap.every(q=>q.pts.every(p=>p[2]>=z0-EPS&&p[2]<=z1+EPS)));
+ return {jamb_id:id,casing_id:casingId,edge:[e.a,e.b],length_mm:n,z_range_mm:[z0,z1],samples:rows,field_verified:false};
+}
+report.bath_narrow_casing_jamb_end=verifyBathNarrowCasingJambEnd(db,view);
+assert.deepEqual(verifyBathNarrowCasingJambEnd(reopened,reopenedView),report.bath_narrow_casing_jamb_end);
+const bathCasingMutation=JSON.parse(read('apartment-db.json')),bathCasingMutationView={};
+bathCasingMutation.survey.p0_junction_owner_measurements.bathroom.room_side_left_casing_width_mm-=2;
+win.HomeTwinWorking.openDatabase(bathCasingMutationView,bathCasingMutation);
+const changedBathEnd=verifyBathNarrowCasingJambEnd(bathCasingMutation,bathCasingMutationView);
+assert.ok(Math.abs(changedBathEnd.length_mm-report.bath_narrow_casing_jamb_end.length_mm-2)<1e-6,'Casing width must change actual jamb end');
+const noBathEnd={working:{...view.working,surfaces:view.working.surfaces.filter(q=>!(q.entity_id===report.bath_narrow_casing_jamb_end.jamb_id&&q.pts.every(p=>Math.abs(p[0]-report.bath_narrow_casing_jamb_end.edge[0][0])<EPS)))}};
+assert.throws(()=>verifyBathNarrowCasingJambEnd(db,noBathEnd));
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
