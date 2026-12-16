@@ -3924,7 +3924,9 @@ function reconcileFinalRoomAreas(db){
    if(room.working)room.working.clear_floor_area_m2=clear;
   }else g.area_m2=clear;
   const mesh=meshArea(structural),ceilingArea=meshArea(ceiling);
-  records.push({room_id:room.id,floor_id:f.id,plan_m2:clear,floor_mesh_m2:mesh,ceiling_mesh_m2:ceilingArea,mesh_minus_plan_m2:mesh==null?null:mesh-clear,ceiling_minus_plan_m2:ceilingArea==null?null:ceilingArea-clear,source_status:'calculated_from_final_geometry_not_field_verified'});
+  // Final ceiling mesh excludes physical openings; gross projected coverage is distinct.
+  const aperture=ceilingArea==null?null:(ceiling.openings||[]).reduce((n,o)=>n+o.area_mm2/1e6,0),gross=ceilingArea==null?null:ceilingArea+aperture;
+  records.push({room_id:room.id,floor_id:f.id,plan_m2:clear,floor_mesh_m2:mesh,ceiling_mesh_m2:ceilingArea,ceiling_openings_m2:aperture,ceiling_gross_projected_m2:gross,ceiling_gross_minus_plan_m2:gross==null?null:gross-clear,mesh_minus_plan_m2:mesh==null?null:mesh-clear,ceiling_minus_plan_m2:ceilingArea==null?null:ceilingArea-clear,source_status:'calculated_from_final_geometry_not_field_verified'});
  }
  r.final_room_area_audit=records;
  const audit=r.living_wardrobe_geometry_audit;
@@ -4221,12 +4223,12 @@ function openDatabase(D,db){
  fitDoorCasingsAndLeafSections(db.records);
  auditLivingDoorSwing(db.records);
  completeCommonBaseboards(db);
- reconcileFinalRoomAreas(db);
  syncFinalLivingDimensions(db);
  syncWardrobeCabinetDepth(db);
  syncFinalElevationSchedules(db);
  syncLivingCeilingCornice(db);
  syncLivingCeilingPowerOpening(db);
+ reconcileFinalRoomAreas(db);
  applyArchiveExclusions(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);

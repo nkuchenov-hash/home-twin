@@ -4,6 +4,35 @@ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const win={};new Function('window',read('working-model.js'))(win);
 const db=JSON.parse(read('apartment-db.json')),view={};win.HomeTwinWorking.openDatabase(view,db);
 const p=view.working.architectural_plan,r=db.records;
+
+{
+ // Independent integration of the final projected ceiling and recessed aperture.
+ const projected=ts=>ts.reduce((n,[a,b,c])=>n+Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2e6,0);
+ const close=(a,b)=>{if(!Number.isFinite(a)||!Number.isFinite(b)||Math.abs(a-b)>1e-8)throw Error('Final ceiling projection differs: '+a+' / '+b);};
+ const check=(records,working,diameter)=>{
+  const q=records.final_room_area_audit.find(x=>x.room_id===5),ceiling=records.architecture.find(x=>x.id==='ceiling-room-5'),recess=records.architecture.find(x=>x.id==='living-ceiling-power-opening-recess');
+  const N=recess.triangles.length+2,expected=N*(diameter/2)**2*Math.sin(2*Math.PI/N)/2e6;
+  const physical=projected(working.surfaces.filter(x=>x.entity_id===ceiling.id).map(x=>x.pts));
+  close(ceiling.openings[0].diameter_mm,diameter);close(projected(recess.triangles),expected);
+  close(q.ceiling_mesh_m2,projected(ceiling.triangles));close(q.ceiling_mesh_m2,physical);
+  close(q.ceiling_openings_m2,expected);close(q.ceiling_minus_plan_m2,-expected);
+  close(q.ceiling_gross_projected_m2,q.plan_m2);close(q.ceiling_gross_minus_plan_m2,0);
+  close(records.living_wardrobe_geometry_audit.area_checks.living_ceiling_3d_m2,physical);
+  return q;
+ };
+ const original=check(r,view.working,db.survey.living_lighting.existing_power_opening.diameter_mm);
+ const changed=JSON.parse(read('apartment-db.json')),changedView={};
+ changed.survey.living_lighting.existing_power_opening.diameter_mm+=20;
+ const source=JSON.stringify(changed);
+ win.HomeTwinWorking.openDatabase(changedView,changed);
+ const next=check(changed.records,changedView.working,changed.survey.living_lighting.existing_power_opening.diameter_mm);
+ close(original.plan_m2,next.plan_m2);
+ if(!(next.ceiling_mesh_m2<original.ceiling_mesh_m2))throw Error('Power opening mutation must reduce net ceiling area');
+ const fresh=JSON.parse(source),freshView={};
+ win.HomeTwinWorking.openDatabase(freshView,fresh);
+ check(fresh.records,freshView.working,fresh.survey.living_lighting.existing_power_opening.diameter_mm);
+}
+console.log('Final net/gross ceiling areas match rendered mesh, aperture and recess; mutation and source reload passed');
 assert.equal(p.source,'canonical_runtime_geometry');
 assert.equal(p.wall_sections.length,r.walls.length+r.uncertain_walls.length);
 assert.equal(p.openings.length,r.windows.length+8);
