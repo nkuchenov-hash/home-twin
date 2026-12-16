@@ -285,10 +285,31 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
   if(office.corridor_side_inner_casing_span_mm!=null)report('office-corridor-inner-casing-span',cr.span[0]-cl.span[1],office.corridor_side_inner_casing_span_mm,p.linear_tolerance_mm,'mm');
  }
 }
-const known=new Map(p.known_conflicts.map(q=>[q.id,q]));for(const q of issues){console.log('OPEN',JSON.stringify(q));const k=known.get(q.id);assert.ok(k,'New contradiction: '+q.id);assert.ok(q.unit==='mm'&&q.residual<=k.maximum_residual_mm+0.001,'Worsened contradiction: '+q.id)}
-for(const k of known.keys())assert.ok(issues.some(q=>q.id===k),'Resolved exception must be removed: '+k);
-// Known conflicts are diagnostics, never a successful release check.
+// Enumerate every measured conflict before rejecting a release. A new
+// contradiction must not hide previously known ones from the owner.
+function consistencyFailures(issues, knownConflicts, diagnosticOnly) {
+ const known=new Map(knownConflicts.map(q=>[q.id,q])), failures=[];
+ for(const q of issues){
+  const k=known.get(q.id);
+  if(!k) failures.push('New contradiction: '+q.id);
+  else if(q.unit!=='mm'||!(q.residual<=k.maximum_residual_mm+0.001)) failures.push('Worsened contradiction: '+q.id);
+ }
+ for(const id of known.keys())if(!issues.some(q=>q.id===id))failures.push('Resolved exception must be removed: '+id);
+ if(!diagnosticOnly&&issues.length)failures.push('Apartment is not fully reconciled: '+issues.length+' open contradiction(s)');
+ return failures;
+}
+// Negative fixtures prove that reporting more conflicts never relaxes the gate.
+{
+ const a={id:'known',unit:'mm',residual:10}, b={id:'new',unit:'mm',residual:2}, c={id:'worse',unit:'mm',residual:11};
+ const baseline=[{id:'known',maximum_residual_mm:10},{id:'worse',maximum_residual_mm:10},{id:'resolved',maximum_residual_mm:1}];
+ assert.deepEqual(consistencyFailures([b,a,c],baseline,true),['New contradiction: new','Worsened contradiction: worse','Resolved exception must be removed: resolved']);
+ assert.deepEqual(consistencyFailures([a],baseline.slice(0,1),true),[]);
+ assert.deepEqual(consistencyFailures([a],baseline.slice(0,1),false),['Apartment is not fully reconciled: 1 open contradiction(s)']);
+ assert.deepEqual(consistencyFailures([],[],false),[]);
+}
 const diagnosticOnly=process.argv.includes('--allow-known-conflicts');
 assert.ok(!(diagnosticOnly&&process.argv.includes('--strict')),'Conflicting audit modes');
-if(!diagnosticOnly)assert.equal(issues.length,0,'Apartment is not fully reconciled');
+for(const q of issues)console.log('OPEN',JSON.stringify(q));
+const failures=consistencyFailures(issues,p.known_conflicts,diagnosticOnly);
 console.log('Consistency audit: '+r.rooms.length+' rooms, '+r.measurements.filter(q=>q.observed_mm!=null).length+' coordinate measurements, '+issues.length+' explicitly open contradiction(s).');
+assert.equal(failures.length,0,failures.join('\n'));
