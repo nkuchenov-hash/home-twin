@@ -120,6 +120,19 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
  }
 }
 
+// The owner measured along the green wall; the current casing is not on that wall.
+{
+ const s=db.survey.small_corridor_cupboard_photo;
+ if(s?.green_wall_corner_to_casing_observation){
+  const a=r.small_cupboard_green_wall_span_audit,floor=r.floors.find(q=>q.id===a.source_ids[0]),x=Math.min(...floor.rings.flat().map(p=>p[0])),y=Math.min(...floor.rings.flat().map(p=>p[1]));
+  const pts=id=>measuredView.working.surfaces.filter(q=>q.entity_id===id).flatMap(q=>q.pts),green=pts(a.source_ids[1]),trim=pts(a.source_ids[2]);
+  assert.ok(green.some(q=>Math.abs(q[0]-x)<.001&&Math.abs(q[1]-y)<.001)&&trim.length,'Missing green wall measurement candidate');
+  assert.ok(a.plan_matches_mesh);
+  // A projection is not a verified physical distance; expose its mismatch, not a closed constraint.
+  report('small-cupboard-green-wall-casing-projected-span',Math.min(...trim.map(q=>q[0]))-x,s.actual_dimensions_mm.green_wall_corner_to_casing,p.linear_tolerance_mm,'mm');
+ }
+}
+
 // Owner-measured living casing constraints, checked against installed geometry.
 {
  const q=r.living_measured_casing_audit;

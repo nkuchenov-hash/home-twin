@@ -5991,6 +5991,18 @@ function syncBedroomShelfChain(db){
 
 /* HT-Z6-C06-PHOTO-01: preserve archive records and physical depth; replace
  * the two inaccurate archive meshes with photo-based leaves in the working envelope. */
+function auditSmallCupboardGreenWallSpan(db){
+ const s=db.survey.small_corridor_cupboard_photo,o=s?.green_wall_corner_to_casing_observation;if(!o)return;
+ const r=db.records,observed=s.actual_dimensions_mm.green_wall_corner_to_casing,greenId='face-3437215',trimId='living-entry-shared-frame-trim-hall-left-edges';
+ const floor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===5).geometry.floor_id),face=id=>r.architecture.find(q=>q.id===id).triangles.flat();
+ const [x0]=ext(floor.rings.flat(),0),[y0]=ext(floor.rings.flat(),1),green=face(greenId),trim=face(trimId),[x1]=ext(trim,0),[,y1]=ext(trim,1);
+ assert(Number.isFinite(observed)&&observed>0&&green.some(p=>Math.abs(p[0]-x0)<.001&&Math.abs(p[1]-y0)<.001)&&floor.rings.flat().some(p=>Math.abs(p[0]-x0)<.001&&Math.abs(p[1]-y0)<.001),'Small cupboard green wall physical corner');
+ const symbol=r.plan_features.find(q=>q.kind==='door_opening_symbol'&&q.entity_id==='living-entry'),casing=symbol.casings.find(q=>q.entity_id===trimId).points;
+ const [planX]=ext(casing,0),[,planY]=ext(casing,1);
+ const projected=x1-x0,normalGap=y0-y1;
+ r.small_cupboard_green_wall_span_audit={observation_id:o.id,source_ids:[floor.id,greenId,trimId],observed_mm:observed,projected_candidate_mm:projected,projected_residual_mm:projected-observed,normal_separation_mm:normalGap,corner_xy_mm:[x0,y0],casing_candidate_xy_mm:[x1,y1],target_casing_x_if_corner_fixed_mm:x0+observed,plan_matches_mesh:Math.abs(planX-x1)<.001&&Math.abs(planY-y1)<.001,physical_endpoint_verified:false,concealed_assembly_verified:false,status:'projected_candidate_not_same_wall_endpoint'};
+}
+
 function reconstructSmallCupboardPhoto(db){
  const s=db.survey.small_corridor_cupboard_photo;if(!s)return;
  const r=db.records,a=r.corridor_cupboard_depth_audit.small,face=id=>r.architecture.find(q=>q.id===id);
@@ -6239,6 +6251,7 @@ function openDatabase(D,db){
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);
  auditLivingMeasuredCasingPlanes(db);
+ auditSmallCupboardGreenWallSpan(db);
  resolveOfficeLivingPartition(db);
  normalizeLivingStraightCornerSkin(db);
  conformLivingCornerEdge(db);

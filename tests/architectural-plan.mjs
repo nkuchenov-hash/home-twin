@@ -250,6 +250,28 @@ if(shard==='structure'){
   console.log('HT-Z6-C06-Q02-CD measured separator matches actual facade faces; mutation, negative fixtures and reopen PASS');
  }
 
+ const verifyGreenWallSpan=(d,v)=>{
+  const o=d.survey.small_corridor_cupboard_photo?.green_wall_corner_to_casing_observation;if(!o)return null;
+  const r=d.records,a=r.small_cupboard_green_wall_span_audit;
+  assert.equal(a.observation_id,o.id);assert.equal(o.source_status,'owner_measured');
+  assert.equal(a.physical_endpoint_verified,false);assert.equal(a.concealed_assembly_verified,false);
+  const floor=r.floors.find(q=>q.id===a.source_ids[0]),x=Math.min(...floor.rings.flat().map(p=>p[0])),y=Math.min(...floor.rings.flat().map(p=>p[1]));
+  const pts=id=>v.working.surfaces.filter(q=>q.entity_id===id).flatMap(q=>q.pts),green=pts(a.source_ids[1]),trim=pts(a.source_ids[2]);
+  assert.ok(green.some(p=>Math.abs(p[0]-x)<.001&&Math.abs(p[1]-y)<.001),'Zone 6 missing green wall corner');assert.ok(trim.length,'Zone 6 missing room-facing casing candidate');
+  const X=Math.min(...trim.map(p=>p[0])),Y=Math.max(...trim.map(p=>p[1]));
+  assert.ok(Math.abs(a.projected_candidate_mm-(X-x))<.001&&Math.abs(a.normal_separation_mm-(y-Y))<.001,'Zone 6 green wall span audit mismatch');
+  assert.ok(a.plan_matches_mesh);assert.equal(a.observed_mm,d.survey.small_corridor_cupboard_photo.actual_dimensions_mm.green_wall_corner_to_casing);
+  return a;
+ };
+ if(db.survey.small_corridor_cupboard_photo?.green_wall_corner_to_casing_observation){
+  const a=verifyGreenWallSpan(db,view);assert.deepEqual(verifyGreenWallSpan(fixture,changed),a);
+  const bad={...view,working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!==a.source_ids[2])}};
+  assert.throws(()=>verifyGreenWallSpan(db,bad),/Zone 6 missing room-facing casing candidate/);
+  const shifted={...view,working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id===a.source_ids[2]?{...q,pts:q.pts.map(p=>[p[0]+2,p[1],p[2]])}:q)}};
+  assert.throws(()=>verifyGreenWallSpan(db,shifted),/Zone 6 green wall span audit mismatch/);
+  console.log('HT-Z6-C06-Q02-632: projected physical candidate, plane separation, negative fixtures and independent mutation PASS; not acceptance');
+ }
+
  console.log('Zone 6: 1870 multi-height samples including retained recess and door header, three negative fixtures and independent depth mutation passed');
 }
 
