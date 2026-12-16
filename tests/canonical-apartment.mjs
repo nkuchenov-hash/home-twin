@@ -76,9 +76,18 @@ const r = db.records;
    assert.equal(gap.observed_mm,entrance.entry_trim_to_shower_trim_mm);
    assert.ok(Math.abs(gap.actual_mm-actual)<1e-7);
    assert.ok(Math.abs(gap.conditional_outer_casing_y_mm[0]-(front[1]+front[4]+gap.observed_mm))<1e-7);
-   assert.equal(gap.working_casing_span_status,'not_owner_measured');
+   assert.equal(gap.working_casing_span_status,m.junction_observations?'compared_with_owner_measurement':'not_owner_measured');
    const symbol=r.plan_features.find(q=>q.entity_id==='entrance-main-door'&&q.kind==='door_opening_symbol');
    assert.ok(Math.abs(Math.max(...symbol.casings.flatMap(q=>q.points.map(p=>p[1])))-(front[1]+front[4]))<1e-7);
+  }
+  if(m.junction_observations){
+   const j=m.junction_observations,ja=ea.junction;
+   assert.equal(ja.corridor_width.observed_mm,j.corridor_clear_width_mm);
+   assert.equal(ja.outer_casing_span.observed_mm,j.corridor_outer_casing_span_mm);
+   assert.equal(ja.target_inner_casing_span_mm,j.corridor_outer_casing_span_mm-2*m.casing_observations.corridor_casing_width_mm);
+   assert.ok(Math.abs(ja.outer_casing_span.actual_mm-ea.entrance_gap.working_outer_casing_span_mm)<1e-7);
+   assert.ok(Math.abs(ja.outer_casing_span.residual_mm)<1e-7);
+   assert.ok(Math.abs(ea.entrance_gap.residual_mm)<1e-7);
   }
   assert.equal(ea.field_verified,false);
  }
@@ -1363,7 +1372,7 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
  assert.equal(template.instances.length,6);const sh=r.rooms.find(x=>x.id===6).geometry.openings.find(x=>x.id==='shower-entry');assert.equal(sh.kind,'door');assert.equal(sh.actual_leaf_dimensions_mm,null);assert.ok(Math.abs(sh.working_opening_bounds_mm[4]-sh.working_opening_bounds_mm[1]-645)<.01);assert.ok(sh.element_ids.every(id=>view.working.surfaces.some(s=>s.entity_id===id)));
  const kitchen=r.rooms.find(x=>x.id===7).geometry.openings.find(x=>x.id==='kitchen-entry');assert.equal(kitchen.kind,'door');assert.equal(kitchen.actual_door_presence,true);assert.ok(kitchen.element_ids.every(id=>view.working.surfaces.some(s=>s.entity_id===id)));const arc=r.plan_features.find(f=>f.entity_id==='shower-entry'&&f.kind==='door_swing');assert.ok(arc&&arc.points[2][0]<arc.points[0][0]&&arc.points[1][1]>arc.points[0][1]);assert.equal(sh.actual_opening_direction,'outward');assert.equal(sh.actual_hinge_side,'left_from_inside_shower');
  console.log('PASS: identical shared door leaf materials and construction in six instances; confirmed kitchen and shower doors');
- const frameSignature=(room)=>r.architecture.filter(a=>a.room_id===room&&a.material_id===template.id&&['frame','trim'].includes(a.kind)&&!a.id.includes('-leaf-')&&!a.id.startsWith('office-detail-door-shared-')).map(a=>[a.id.replace(/^(bedroom-entry-detail-|bath-door-shared-frame-|living-entry-shared-frame-|office-entry-shared-frame-|shower-entry-shared-frame-|kitchen-entry-shared-frame-)/,''),a.kind,a.color,a.triangles.length]).sort((a,b)=>a[0].localeCompare(b[0]));
+ const frameSignature=(room)=>r.architecture.filter(a=>a.room_id===room&&a.material_id===template.id&&['frame','trim'].includes(a.kind)&&!a.id.includes('-leaf-')&&!a.id.startsWith('office-detail-door-shared-')).map(a=>[a.id.replace(/^(bedroom-entry-detail-|bath-door-shared-frame-|living-entry-shared-frame-|office-entry-shared-frame-|shower-entry-shared-frame-|kitchen-entry-shared-frame-)/,''),a.kind,a.color,a.id.startsWith('shower-entry-shared-frame-jamb-')&&a.id!=='shower-entry-shared-frame-jamb-head-edges'?a.triangles.filter(tr=>!tr.every(p=>Math.abs(p[0]-Math.min(...a.triangles.flat().map(v=>v[0])))<1e-7)).length:a.triangles.length]).sort((a,b)=>a[0].localeCompare(b[0]));
  const fsig=frameSignature(1);assert.ok(fsig.length>12);
  const casing=template.frame_profile.visible_casing_width_mm;assert.equal(casing,r.rooms.find(x=>x.id===4).measurement.entrance.trim_width_mm);
  for(const room of [1,2,4,5,6,7]){

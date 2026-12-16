@@ -260,6 +260,13 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
     assert.ok(Math.max(...left[0].map(p=>p[0]))<=hall+.001);
     report('shower-entrance-casing-gap',Math.min(...left[0].map(p=>p[1]))-(fixed[1]+fixed[4]),entrance.entry_trim_to_shower_trim_mm,p.linear_tolerance_mm,'mm');
    }
+   const joint=r.rooms.find(q=>q.id===6).measurement.junction_observations;
+   if(joint){
+    const [west,east]=joint.corridor_width_reference.map(id=>plane(id,0));
+    const left=pts('shower-entry-shared-frame-trim-room-left-edges');
+    report('shower-corridor-clear-width',east-west,joint.corridor_clear_width_mm,p.linear_tolerance_mm,'mm');
+    report('shower-corridor-outer-casing-span',Math.max(...parts[0].map(p=>p[1]))-Math.min(...left.map(p=>p[1])),joint.corridor_outer_casing_span_mm,p.linear_tolerance_mm,'mm');
+   }
    const cw=r.rooms.find(q=>q.id===6).measurement.casing_observations;
    if(cw){
     const symbol=r.plan_features.find(q=>q.entity_id==='shower-entry'&&q.kind==='door_opening_symbol');
