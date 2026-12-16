@@ -1427,7 +1427,7 @@ function verifyFinalCeilingRegistry(db,view){
 }
 report.final_ceiling_registry=verifyFinalCeilingRegistry(db,view);
 assert.deepEqual(verifyFinalCeilingRegistry(reopened,reopenedView),report.final_ceiling_registry);
-for(const id of [1,2,4,5,6,7,9])assert.ok(report.final_ceiling_registry.find(q=>q.room_id===id).mesh_m2>0,'Known primary ceiling omitted '+id);
+for(const id of [1,2,3,4,5,6,7,9])assert.ok(report.final_ceiling_registry.find(q=>q.room_id===id).mesh_m2>0,'Known primary ceiling omitted '+id);
 const staleCeilingRegistry={...db,records:{...db.records,final_room_area_audit:db.records.final_room_area_audit.map(q=>q.room_id===1?{...q,ceiling_mesh_m2:null}:q)}};
 assert.throws(()=>verifyFinalCeilingRegistry(staleCeilingRegistry,view),/Final ceiling registry differs/);
 
@@ -1472,6 +1472,31 @@ report.kitchen_upper_contact=verifyKitchenUpperContact(db,view);
 assert.deepEqual(verifyKitchenUpperContact(reopened,reopenedView),report.kitchen_upper_contact);
 const missingKitchenWestUpper={working:{...view.working,surfaces:view.working.surfaces.filter(q=>!(q.entity_id==='wall-living-right-core'&&q.pts.every(p=>p[0]===db.records.rooms.find(r=>r.id===7).geometry.bounds[0])&&q.pts.some(p=>p[2]>2514.070033)))}};
 assert.throws(()=>verifyKitchenUpperContact(db,missingKitchenWestUpper),/Kitchen upper finished perimeter is open/);
+
+
+// CORE-P61d: independent measurement of the emitted corridor ceiling,
+// including the upper recess; retain historical height and datum residuals.
+function verifyCorridorCeiling(db,view){
+ const r=db.records,room=r.rooms.find(q=>q.id===3),f=r.floors.find(q=>q.id===room.geometry.floor_id),base=r.architecture.find(q=>q.id==='face-'+f.id),m=room.measurement;
+ const z=base.triangles[0][0][2],Z=z+db.survey.uniform_finished_ceiling.height_mm;
+ const mesh=view.working.surfaces.filter(q=>q.entity_id==='ceiling-room-3');
+ assert.ok(mesh.length&&mesh.every(q=>q.pts.every(p=>Math.abs(p[2]-Z)<EPS)),'Corridor ceiling absent or wrong working height');
+ const projected=ts=>ts.reduce((n,t)=>n+Math.abs(cross(sub(t[1],t[0]),sub(t[2],t[0])))/2/1e6,0);
+ const outline=m.upper_entrance_recess.upper_recess_geometry.upper_outline_xy_mm;
+ const extra=projected([[outline[0],outline[1],outline[2]],[outline[0],outline[2],outline[3]]]);
+ const actual=projected(mesh.map(q=>q.pts)),floor=projected(base.triangles);
+ assert.ok(Math.abs(actual-floor-extra)<1e-8,'Corridor ceiling does not cover existing upper recess');
+ const q=r.corridor_ceiling_datum_audit;
+ assert.equal(q.legacy_anchor_minus_current_floor_mm,m.entrance_zone.working_world_anchor_mm[2]-z);
+ assert.equal(q.prior_entry_height_chain_mm,m.upper_entrance_recess.temporary_board.top_z_mm+m.upper_entrance_recess.temporary_board.top_to_ceiling_mm);
+ assert.equal(q.physical_floor_level_difference_mm,null);
+ assert.equal(room.geometry.ceiling.actual_height_mm,null);
+ return {floor_z_mm:z,ceiling_z_mm:Z,area_m2:actual,recess_m2:extra,legacy_anchor_minus_current_floor_mm:q.legacy_anchor_minus_current_floor_mm,prior_chain_minus_working_height_mm:q.prior_chain_minus_working_height_mm,field_verified:false};
+}
+report.corridor_ceiling=verifyCorridorCeiling(db,view);
+assert.deepEqual(verifyCorridorCeiling(reopened,reopenedView),report.corridor_ceiling);
+const missingCorridorCeiling={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='ceiling-room-3')}};
+assert.throws(()=>verifyCorridorCeiling(db,missingCorridorCeiling),/Corridor ceiling absent/);
 
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));

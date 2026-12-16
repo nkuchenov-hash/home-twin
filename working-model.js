@@ -5500,6 +5500,39 @@ function reconcileKitchenCeilingWallFaces(db){
  r.kitchen_ceiling_wall_contact_audit={ceiling_id:'ceiling-room-7',contacts,hidden_construction_verified:false,field_verified:false};
 }
 
+// CORE-P61d: primary corridor ceiling uses the current structural floor
+// datum and the existing upper recess wall outline, not the stale furniture
+// anchor or an independent rectangular ceiling estimate.
+function syncCorridorWorkingCeiling(db){
+ const r=db.records,obs=db.survey.uniform_finished_ceiling;
+ if(!obs)return;
+ const room=r.rooms.find(q=>q.id===3),floor=r.floors.find(q=>q.id===room.geometry.floor_id),base=r.architecture.find(q=>q.id==='face-'+floor.id);
+ const entry=room.measurement.upper_entrance_recess,rec=entry.upper_recess_geometry,outline=rec.upper_outline_xy_mm;
+ assert(base?.triangles.length&&Number.isFinite(obs.height_mm)&&obs.height_mm>0&&outline?.length===4,'Corridor ceiling source datum');
+ const z=base.triangles[0][0][2],Z=z+obs.height_mm;
+ assert(base.triangles.flat().every(p=>Math.abs(p[2]-z)<1e-6),'Corridor structural floor datum not level');
+ const [D,C,B,A]=outline,eq=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+ const outer=floor.rings[0],i=outer.findIndex((q,i)=>eq(q,A)&&outer[i+1]&&eq(outer[i+1],D));
+ assert(i>=0,'Corridor ceiling recess does not share floor boundary');
+ // The room-facing rear wall is split at an existing corner; retain its
+ // exact node rather than extrapolating or independently rounding it.
+ const rear=r.architecture.find(q=>q.id==='face-3435117'),returnFace=r.architecture.find(q=>q.id==='face-3435868');
+ assert(rear?.triangles.length&&returnFace?.triangles.length,'Corridor recess back-wall sources');
+ const rp=rear.triangles.flat(),top=Math.max(...rp.map(p=>p[2])),ends=rp.filter(p=>Math.abs(p[2]-top)<1e-6).map(p=>p.slice(0,2));
+ const mid=ends.reduce((a,b)=>b[0]>a[0]?b:a);
+ assert(ends.some(q=>eq(q,C))&&mid[0]>C[0]&&mid[0]<B[0]&&returnFace.triangles.flat().some(p=>eq(p,mid))&&returnFace.triangles.flat().some(p=>eq(p,B)),'Corridor exact recess back-wall contact');
+ const perimeter=outer.slice();perimeter.splice(i+1,0,B,mid,C);
+ const rings=[perimeter,...floor.rings.slice(1)],id='ceiling-room-3',triangles=triangulateFace(rings.map(ring=>ring.map(p=>[...p,Z])),[0,0,-1]);
+ const A2=triangles.reduce((n,t)=>n+area(t)/1e6,0),extra=area([A,B,mid,C,D])/1e6;
+ assert(Math.abs(A2-floor.area-extra)<1e-6,'Corridor ceiling footprint adds only existing upper recess');
+ const refs=[obs.id,base.id,'face-3435117','face-3435868','face-3435178','face-3435854'],status='owner_directed_uniform_working_height_existing_upper_recess_extent_not_field_verified';
+ r.architecture=r.architecture.filter(q=>q.id!==id);
+ r.architecture.push({id,room_id:3,kind:'ceiling',source_status:status,field_verified:false,source_refs:refs,color:[241,240,236,255],triangles});
+ room.geometry.ceiling={height_mm:obs.height_mm,actual_height_mm:null,world_z_mm:Z,area_m2:A2,source_status:status,source_refs:refs,layout_verified:false,construction_type:null,wall_contacts_verified:false};
+ const old=room.measurement.entrance_zone.working_world_anchor_mm[2],chain=entry.temporary_board.top_z_mm+entry.temporary_board.top_to_ceiling_mm;
+ r.corridor_ceiling_datum_audit={ceiling_id:id,source_floor_id:base.id,working_floor_world_z_mm:z,working_ceiling_world_z_mm:Z,legacy_entry_anchor_world_z_mm:old,legacy_anchor_minus_current_floor_mm:old-z,prior_entry_height_chain_mm:chain,prior_chain_minus_working_height_mm:chain-obs.height_mm,prior_chain_world_z_on_legacy_anchor_mm:old+chain,prior_chain_world_minus_working_ceiling_mm:old+chain-Z,upper_recess_added_area_m2:extra,perimeter_xy_mm:perimeter,field_verified:false,physical_floor_level_difference_mm:null};
+}
+
 function reconcileFinalRoomAreas(db){
  const r=db.records,records=[];
  const net=f=>f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);
@@ -6671,6 +6704,7 @@ function openDatabase(D,db){
  syncBedroomMeasuredCeiling(db);
  syncKitchenWorkingCeiling(db);
  reconcileKitchenCeilingWallFaces(db);
+ syncCorridorWorkingCeiling(db);
  reconcileFinalRoomAreas(db);
  auditBedroomEndWindowDatum(db);
  reconstructSmallCupboardPhoto(db);
