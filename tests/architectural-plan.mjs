@@ -1427,19 +1427,7 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
 }
 
 
-// K03 photo atlas: real source bytes, exact material scope and geometry-driven UV.
-{
- const f=r.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor'),m=f.photo_texture;
- const {createHash}=await import('node:crypto');
- const uri=read(f.texture_asset).trim();assert.ok(uri.startsWith('data:image/jpeg;base64,'));
- assert.equal(createHash('sha256').update(Buffer.from(uri.split(',')[1],'base64')).digest('hex'),m.decoded_jpeg_sha256);
- assert.deepEqual(m.atlas_size_px,[128,256]);assert.deepEqual(m.source_refs,['K-material-05','K-material-06']);assert.equal(m.field_verified,false);
- const walkWin={};new Function('window',read('walk-camera.js'))(walkWin);const group=walkWin.HomeTwinWalk.surfaceGroup;
- const tiles=view.working.surfaces.filter(q=>q.material_id===f.id);assert.ok(tiles.length);
- assert.deepEqual(new Set(tiles.map(group)),new Set(['kitchen-tile-black','kitchen-tile-white','kitchen-tile-joints']));
- assert.ok(view.working.surfaces.filter(q=>q.material_id!==f.id).every(q=>!group(q).startsWith('kitchen-tile-')));
- console.log('Kitchen photo atlas: verified source bytes, canonical material grouping, measured UV grid and joint exclusion');
-}
+
 
 // BR-03: photo-supported orientation, not a measured furniture envelope.
 {

@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const win={};new Function('window',read('working-model.js'))(win);
+const db=JSON.parse(read('apartment-db.json')),view={};win.HomeTwinWorking.openDatabase(view,db);
+const r=db.records;
+// K03 photo atlas: real source bytes, exact material scope and geometry-driven UV.
+{
+ const f=r.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor'),m=f.photo_texture;
+ const {createHash}=await import('node:crypto');
+ const uri=read(f.texture_asset).trim();assert.ok(uri.startsWith('data:image/jpeg;base64,'));
+ assert.equal(createHash('sha256').update(Buffer.from(uri.split(',')[1],'base64')).digest('hex'),m.decoded_jpeg_sha256);
+ assert.deepEqual(m.atlas_size_px,[128,256]);assert.deepEqual(m.source_refs,['K-material-05','K-material-06']);assert.equal(m.field_verified,false);
+ const walkWin={};new Function('window',read('walk-camera.js'))(walkWin);const group=walkWin.HomeTwinWalk.surfaceGroup;
+ const tiles=view.working.surfaces.filter(q=>q.material_id===f.id);assert.ok(tiles.length);
+ assert.deepEqual(new Set(tiles.map(group)),new Set(['kitchen-tile-black','kitchen-tile-white','kitchen-tile-joints']));
+ assert.ok(view.working.surfaces.filter(q=>q.material_id!==f.id).every(q=>!group(q).startsWith('kitchen-tile-')));
+ console.log('Kitchen photo atlas: verified source bytes, canonical material grouping, measured UV grid and joint exclusion');
+}
+const f=r.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor');
+assert.deepEqual(f.runtime_texture_grid.grid_mm.slice(2),[318,318]);assert.equal(f.runtime_texture_grid.joint_mm,3);
+const changed=JSON.parse(read('apartment-db.json')),v={};
+changed.records.floor_finishes.find(q=>q.id===f.id).actual_dimensions_mm=[335,335];
+win.HomeTwinWorking.openDatabase(v,changed);
+assert.deepEqual(changed.records.floor_finishes.find(q=>q.id===f.id).runtime_texture_grid.grid_mm.slice(2),[338,338]);
+// Texture source must not modify the geometric mesh or the canonical drawing.
+const fallback=JSON.parse(read('apartment-db.json')),v0={};
+const f0=fallback.records.floor_finishes.find(q=>q.id===f.id);delete f0.texture_asset;delete f0.photo_texture;
+win.HomeTwinWorking.openDatabase(v0,fallback);
+assert.deepEqual(v0.working.surfaces,view.working.surfaces);
+assert.deepEqual(v0.working.architectural_plan,view.working.architectural_plan);
+assert.deepEqual(fallback.records.floors,r.floors);
+console.log('K03 texture module mutation and unchanged physical geometry PASS');

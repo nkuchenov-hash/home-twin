@@ -42,3 +42,11 @@ jobs:
           name: geometry-section-audit
           path: geometry-section-audit.json
           if-no-files-found: warn
+
+  kitchen-photo-material:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate K03 photo atlas in independent Node process
+        run: node tests/kitchen-photo-material.mjs
