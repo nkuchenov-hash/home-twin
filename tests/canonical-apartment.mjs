@@ -1473,6 +1473,23 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
  // The common jamb body has eight side triangles. SH-Q04/05 add only
  // exposed end faces, which have their own physical coverage/area checks.
  const sharedFrameTriangleCount=a=>{
+
+  if(/^office-entry-shared-frame-jamb-(left|right)-edges$/.test(a.id)){
+   const obs=raw.survey.p0_junction_owner_measurements?.office;
+   const bounds=(pts,k)=>[Math.min(...pts.map(p=>p[k])),Math.max(...pts.map(p=>p[k]))],pts=a.triangles.flat(),y=bounds(pts,1)[0],z=bounds(pts,2)[0],j=bounds(pts,0),left=a.id.includes('-left-'),side=left?'left':'right';
+   const trim=r.architecture.find(q=>q.id==='office-entry-shared-frame-trim-room-'+side+'-edges'),head=r.architecture.find(q=>q.id==='office-entry-shared-frame-trim-room-head-edges');
+   const c=bounds(trim.triangles.flat(),0),top=bounds(head.triangles.flat(),2)[0];
+   const lo=left?Math.max(j[0],Math.min(j[1],c[1])):j[0],hi=left?j[1]:Math.max(j[0],Math.min(j[1],c[0]));
+   const caps=a.triangles.filter(tr=>tr.every(p=>Math.abs(p[1]-y)<1e-7));
+   const expected=obs?.corridor_side_left_leaf_to_casing_mm!=null?(hi-lo)*(top-z):0;
+   assert.equal(caps.length,expected>1e-7?2:0,'Office exposed corridor jamb face count '+side);
+   assert.ok(caps.flat().every(p=>p[0]>=lo-1e-7&&p[0]<=hi+1e-7&&p[2]>=z-1e-7&&p[2]<=top+1e-7));
+   const signed=caps.reduce((sum,[A,B,C])=>sum+((B[2]-A[2])*(C[0]-A[0])-(B[0]-A[0])*(C[2]-A[2]))/2,0);
+   assert.ok(Math.abs(signed+expected)<1e-6,'Office exposed jamb area and outward normal '+side);
+   const active=view.working.surfaces.filter(v=>v.entity_id===a.id&&v.pts.every(p=>Math.abs(p[1]-y)<1e-7));
+   assert.deepEqual(active.map(q=>q.pts),caps,'Office exposed jamb is in active 3D '+side);
+   return a.triangles.length-caps.length;
+  }
   if(!/^shower-entry-shared-frame-jamb-(left|right)-edges$/.test(a.id))return a.triangles.length;
   const x=a.triangles.flat().map(p=>p[0]),ends=[Math.min(...x),Math.max(...x)];
   const side=a.id.includes('-left-')?'left':'right';

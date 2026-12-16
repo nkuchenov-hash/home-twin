@@ -4634,6 +4634,28 @@ function fitDoorCasingsAndLeafSections(r,ownerJunction=null){
    }
   }
  }
+
+ // The owner-confirmed office corridor casing offsets expose the existing
+ // jamb ends just as in the shower. The previous fully covered end faces
+ // were omitted by the common frame generator. Restore only uncovered
+ // boundary faces, without adding material or moving any body or casing.
+ if(office?.corridor_side_left_leaf_to_casing_mm!=null){
+  const f=r.plan_features.find(q=>q.entity_id==='office-detail-door'&&q.kind==='door_opening_symbol');
+  const head=r.architecture.find(q=>q.id==='office-entry-shared-frame-trim-room-head-edges');
+  const top=ext(head.triangles.flat(),2)[0];
+  const js=f.frame_section_source_ids.map(id=>r.architecture.find(q=>q.id===id)).sort((a,b)=>ext(a.triangles.flat(),0)[0]-ext(b.triangles.flat(),0)[0]);
+  for(const [k,jamb] of js.entries()){
+   const side=k===0?'left':'right',pts=jamb.triangles.flat(),y=ext(pts,1)[0],z=ext(pts,2)[0],j=ext(pts,0);
+   const casing=r.architecture.find(q=>q.id==='office-entry-shared-frame-trim-room-'+side+'-edges'),cp=casing.triangles.flat(),c=ext(cp,0);
+   assert(Math.abs(ext(cp,1)[1]-y)<1e-7&&Math.abs(ext(head.triangles.flat(),1)[1]-y)<1e-7,'Office corridor casing contacts original jamb end');
+   assert(top>=z&&top<=ext(pts,2)[1]+1e-7,'Office head lies within existing jamb height');
+   const lo=k===0?Math.max(j[0],Math.min(j[1],c[1])):j[0],hi=k===0?j[1]:Math.max(j[0],Math.min(j[1],c[0]));
+   if(hi-lo>1e-7){
+    const A=[lo,y,z],B=[hi,y,z],C=[hi,y,top],D=[lo,y,top];
+    jamb.triangles.push([A,B,C],[A,C,D]);
+   }
+  }
+ }
  r.door_casing_mitre_audit=miters;
  const bed=r.bedroom_door_survey_audit;
  if(bed){
