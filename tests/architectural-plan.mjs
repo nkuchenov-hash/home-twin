@@ -32,7 +32,25 @@ if(shard==='structure'){
   assert.equal(a.working_cupboard_depth_mm,595);assert.equal(a.actual_assembly_thickness_mm,null);assert.equal(a.material_boundary_verified,false);
   assert.equal(p.dimensions.measured_thickness_mm,null);assert.deepEqual(p.dimensions.owner_approximate_thickness_range_mm,[lo,hi]);
   assert.deepEqual(b.materials.assembly_nominal_estimate_range_mm,o.nominal_assembly_estimate_range_mm);
-  console.log('C05 assembly: physical section and finished planes checked, range conflict remains explicit');
+  const liningId='entry-cupboard-rear-plywood-section',section=r.uncertain_walls.find(q=>q.id===liningId),plan=p0=>p0.working.architectural_plan.wall_sections.find(q=>q.id===liningId);
+  assert.ok(section&&section.field_verified===false&&section.dimensions.measured_thickness_mm===null);
+  assert.deepEqual(section.rings,plan(view).rings);
+  assert.equal(f.material_section_id,liningId);
+  assert.ok(Math.abs(B-rear-section.dimensions.model_thickness_mm)<1e-7&&B-rear>=lo-1e-7&&B-rear<=hi+1e-7);
+  assert.equal(a.cupboard_lining_shortfall_to_range_mm,0);
+  assert.ok(section.rings.flat().every(q=>q[1]===rear||q[1]===B));
+  assert.equal(section.materials.substrate_wall_id,b.id);
+  const fixture=JSON.parse(read('apartment-db.json')),changed={};
+  fixture.survey.large_cupboard_foam_block_topology.assembly_observation.plywood_each_side_range_mm[0]=lo+2;
+  win.HomeTwinWorking.openDatabase(changed,fixture);
+  const c=fixture.records.large_cupboard_assembly_audit;
+  assert.ok(Math.abs(c.working_cupboard_lining_candidate_mm-(lo+2))<1e-7&&Math.abs(c.working_block_mm-a.working_block_mm)<1e-7);
+  assert.equal(c.working_cupboard_depth_mm,a.working_cupboard_depth_mm);
+  assert.equal(fixture.records.living_measured_depth_audit.calculated_mm,db.survey.living_main_zone_depth.value_mm);
+  assert.ok(Math.abs(fixture.records.rooms.find(q=>q.id===9).geometry.cabinet_reconstruction.internal_length_model_mm-(r.rooms.find(q=>q.id===9).geometry.cabinet_reconstruction.internal_length_model_mm-2))<1e-7);
+  const again={};win.HomeTwinWorking.openDatabase(again,fixture);
+  assert.deepEqual(plan(again).rings,plan(changed).rings);
+  console.log('C05 assembly: actual working plywood section in owner range, measured depth preserved, mutation and reopen PASS; exact thickness remains unmeasured');
  }
 }
 {

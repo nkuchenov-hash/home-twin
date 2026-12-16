@@ -1671,6 +1671,23 @@ function auditLargeCupboardFoamBlockTopology(db){
  r.large_cupboard_foam_block_topology_audit={observation_id:s.id,source_refs:[back.id,ret.id,main.id,door.id],plan_shape:s.plan_shape,perpendicular_candidates:horizontal&&vertical&&mainVertical,corner_overlap_xy_mm:overlap,corner_connected:overlap.every(n=>n>=-0.001),door_return_edge_x_mm:u,door_archive_opening_edge_x_mm:door.working_detail.working_opening_bounds_mm[3],door_edge_residual_mm:u-door.working_detail.working_opening_bounds_mm[3],candidate_mapping_status:s.candidate_mapping_status,vertical_continuity_behind_separator:s.vertical_continuity_behind_separator,material_boundary_verified:false,full_height_verified:false,field_verified:false};
 }
 // C05: derive the assembly from actual section and finish planes, not the nominal estimate.
+// The plywood is a real layer, not a hollow interval. Its visible front is
+// the existing lining face; the back directly contacts the foam-block section.
+// Derive the plan section from these same two planes without emitting a duplicate skin.
+function syncLargeCupboardRearLining(db){
+ const r=db.records,o=db.survey.large_cupboard_foam_block_topology?.assembly_observation;
+ if(!o)return;
+ const id='entry-cupboard-rear-plywood-section',f=r.architecture.find(q=>q.id==='entry-cupboard-lining-rear'),b=r.walls.find(q=>q.id==='wall-section-14'),p=r.uncertain_walls.find(q=>q.id==='wardrobe-cupboard-adjacent-plywood');
+ const [x,y,X]=bounds(f.triangles.flat()),B=bounds(b.rings.flat())[1],D=bounds(p.rings.flat())[3],z=ext(f.triangles.flat(),2),[lo,hi]=o.plywood_each_side_range_mm;
+ assert(B-y>=lo-1e-7&&B-y<=hi+1e-7,'Cupboard lining must respect owner range');
+ assert(f.triangles.flat().every(q=>Math.abs(q[1]-y)<1e-7),'Cupboard lining finished plane');
+ const ring=[[x,y],[X,y],[X,B],[x,B],[x,y]];
+ r.uncertain_walls=r.uncertain_walls.filter(q=>q.id!==id);
+ r.uncertain_walls.push({id,rings:[ring],room_ids:[3,9],feature_id:'entry-cupboard-right',name:'Задняя фанерная облицовка большого шкафа',source_refs:[f.id,b.id,o.id],source_status:'working_minimal_adjustment_within_owner_range_not_measured',field_verified:false,vertical_range_mm:z,dimensions:{model_thickness_mm:B-y,measured_thickness_mm:null,owner_approximate_thickness_range_mm:[lo,hi]},materials:{description:'Фанера',working_thickness_mm:B-y,actual_thickness_mm:null,substrate_wall_id:b.id,attachment:'direct_to_foam_block'}});
+ b.materials.assembly_model_thickness_mm=D-y;b.materials.assembly_model_includes_cupboard_lining=true;b.materials.cupboard_interior_lining.working_thickness_mm=B-y;
+ f.source_status='visible_finish_of_owner_range_working_plywood_section';f.material_section_id=id;
+}
+
 function auditLargeCupboardAssembly(db){
  const r=db.records,o=db.survey.large_cupboard_foam_block_topology?.assembly_observation;if(!o)return;
  const b=r.walls.find(q=>q.id==='wall-section-14'),p=r.uncertain_walls.find(q=>q.id==='wardrobe-cupboard-adjacent-plywood'),f=r.architecture.find(q=>q.id==='entry-cupboard-lining-rear'),g=r.architecture.find(q=>q.id===p.id);
@@ -2431,14 +2448,24 @@ function reconcileEntryCupboard(db){
  const audit=r.living_wardrobe_geometry_audit,a=audit.entry_cupboard,face=id=>r.architecture.find(q=>q.id===id),obj=id=>r.photo_objects.find(q=>q.id===id),byId=(list,id)=>list.find(q=>q.id===id);
  const pier=face(spec.reference_face_id),fac=obj(spec.object_id),frame=fac.parts.filter(p=>p[3]===35&&p[4]===26&&p[5]>400),block=byId(r.walls,a.foam_block_wall_id),ply=byId(r.uncertain_walls,a.plywood_wall_id);
  const c=entryConstraints(db),target=c.measured_target_wall_points[1][1],front=frame[0][1],pierY=pier.triangles[0][0][1],lining=face('entry-cupboard-lining-rear'),rear=lining.triangles[0][0][1],oldBlock=Math.min(...block.rings[0].map(p=>p[1])),oldBack=Math.max(...block.rings[0].map(p=>p[1])),oldFinish=Math.max(...ply.rings[0].map(p=>p[1]));
- const depth=ward.measurement.entry_cupboard_wall.cupboard_internal_depth_mm,doorT=frame[0][4],newFront=target-spec.offset_mm,newRear=newFront+doorT+depth,newBlock=newRear+(oldBlock-rear),newBack=newBlock+(oldBack-oldBlock),newFinish=newBack+(oldFinish-oldBack);
+ // A reported plywood interval is a constraint, not an exact measurement.
+ // Choose the closest admissible working thickness to the archive, keeping
+ // the measured clear cupboard depth and the independently archived block width.
+ const assembly=db.survey.large_cupboard_foam_block_topology?.assembly_observation,range=assembly?.plywood_each_side_range_mm;
+ if(range)assert(range.length===2&&range[0]>0&&range[1]>=range[0],'Owner cupboard lining range');
+ const liningThickness=range?clamp(oldBlock-rear,range[0],range[1]):oldBlock-rear;
+ const depth=ward.measurement.entry_cupboard_wall.cupboard_internal_depth_mm,doorT=frame[0][4],newFront=target-spec.offset_mm,newRear=newFront+doorT+depth,newBlock=newRear+liningThickness,newBack=newBlock+(oldBack-oldBlock),newFinish=newBack+(oldFinish-oldBack);
  const near=(a,b)=>Math.abs(a-b)<.03,delta=newFront-front,dr=newRear-rear,dp=target-pierY,df=newFinish-oldFinish;
  assert(frame.length===12&&frame.every(p=>near(p[1],front))&&pier.triangles.flat().every(p=>near(p[1],pierY))&&depth>0,'cupboard planes');
  const pierX=pier.triangles.flat().map(p=>p[0]);
  assert(c.cut>Math.min(...pierX)&&c.cut<Math.max(...pierX),'threshold must cross the photographed pier; recheck topology if moved outside');
  if([delta,dr,dp,df,c.residual].every(v=>Math.abs(v)<1e-7))return;
  const oldNom=a.facade_bounds_mm[1],newNom=newFront+(oldNom-front),shift=(p,dy)=>[p[0],p[1]+dy,...p.slice(2)];
- const mapY=y=>Math.abs(y-rear)<1e-6?newRear:y<=oldNom?y+(newNom-oldNom):y<oldBlock?newNom+(y-oldNom)*(newBlock-newNom)/(oldBlock-oldNom):y+dr;
+ // Use a continuous mapping through the actual finished rear plane and
+ // substrate plane; the visible interior depth must not expand with plywood.
+ const dbk=newBlock-oldBlock,liningChanged=Math.abs(dbk-dr)>1e-8;
+ if(liningChanged)assert(oldNom<rear&&rear<oldBlock,'Cupboard lining source planes must be ordered');
+ const mapY=y=>Math.abs(y-rear)<1e-6?newRear:y<=oldNom?y+(newNom-oldNom):!liningChanged?(y<oldBlock?newNom+(y-oldNom)*(newBlock-newNom)/(oldBlock-oldNom):y+dr):y<=rear?mix(newNom,newRear,(y-oldNom)/(rear-oldNom)):y<oldBlock?mix(newRear,newBlock,(y-rear)/(oldBlock-rear)):y+dbk;
  const cupboardPoint=p=>[p[0],mapY(p[1]),...p.slice(2)],archMap=(q,fn)=>{if(q)q.triangles=q.triangles.map(tr=>tr.map(fn))},ringMap=(q,fn)=>{if(q?.rings)q.rings=q.rings.map(ring=>ring.map(fn))};
  const areaOf=f=>f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0),oldWardArea=wf.area;
  const edgeX=[ward.working.anchor[0],ward.geometry.bounds[2],6785.475316,6937.46],ring=hf.rings[0],idx=ring.findIndex((p,i)=>near(p[0],edgeX[0])&&i>0&&near(ring[i-1][0],edgeX[0]));
@@ -2455,20 +2482,20 @@ function reconcileEntryCupboard(db){
  for(const id of ['face-3437240','face-3438955','face-3438971','face-3438983','face-3439901','face-3439908'])archMap(face(id),pierPoint);
  const left=face('face-3439833');left.triangles=left.triangles.map(tr=>tr.every(p=>p[0]>=5169.124872-.001)?tr.map(p=>shift(p,dp)):tr);
  for(const seg of r.segments.filter(q=>[3437240,3439901,3439833].includes(q.id))){if(seg.id===3439833&&Math.min(seg.a[0],seg.b[0])<5169.124872-.001)continue;seg.a=pierPoint(seg.a);seg.b=pierPoint(seg.b);seg.length=Math.hypot(...seg.a.map((v,i)=>v-seg.b[i]));}
- const rearPoint=p=>near(p[1],oldFinish)?shift(p,df):near(p[1],oldBack)?shift(p,dr):p.slice();
- ringMap(ply,p=>shift(p,dr));archMap(face(ply.id),p=>shift(p,dr));
+ const rearPoint=p=>near(p[1],oldFinish)?shift(p,df):near(p[1],oldBack)?shift(p,dbk):p.slice();
+ ringMap(ply,p=>shift(p,dbk));archMap(face(ply.id),p=>shift(p,dbk));
  const first=byId(r.uncertain_walls,'unverified-section-1');ringMap(first,rearPoint);first.dimensions.length_mm=Math.max(...first.rings[0].map(p=>p[1]))-newBack;
  for(const id of ['wardrobe-working-face-43','wardrobe-working-face-44','wardrobe-working-face-46','wardrobe-working-face-47','wardrobe-working-face-48','wardrobe-existing-right-wall-upper-face'])archMap(face(id),rearPoint);
- const nearWall=byId(r.walls,'wall-living-right-near-door-reference')||byId(r.uncertain_walls,'wall-living-right-near-door-reference'),blockPoint=p=>near(p[1],oldBlock)?shift(p,dr):p.slice();
+ const nearWall=byId(r.walls,'wall-living-right-near-door-reference')||byId(r.uncertain_walls,'wall-living-right-near-door-reference'),blockPoint=p=>near(p[1],oldBlock)?shift(p,dbk):p.slice();
  ringMap(nearWall,blockPoint);archMap(face('wall-living-right-near-door-reference'),blockPoint);
- const ceiling=face('face-3437199');ceiling.triangles=ceiling.triangles.map(tr=>tr.every(p=>p[0]>=5245.224173-.001)?tr.map(p=>shift(p,dr)):tr);
+ const ceiling=face('face-3437199');ceiling.triangles=ceiling.triangles.map(tr=>tr.every(p=>p[0]>=5245.224173-.001)?tr.map(p=>shift(p,dbk)):tr);
  ringMap(wf,rearPoint);wf.area=areaOf(wf);ward.geometry.clear_floor_area_m2=wf.area;ward.working.clear_floor_area_m2=wf.area;ward.working.clear_floor_contour=wf.rings[0].slice(0,-1).map(p=>p.slice());
  const floor3d=face('floor-room-9'),z=floor3d.triangles[0][0][2];floor3d.triangles=triangulateFace(wf.rings.map(ring=>ring.map(p=>[...p,z])),[0,0,1]);
  moveObject(obj(15003),df);
  const g=ward.geometry.cabinet_reconstruction,bodies=g.object_ids.map(id=>obj(id).plan_rings[0].map(p=>p[1])).map(v=>[Math.min(...v),Math.max(...v)]).sort((a,b)=>a[0]-b[0]),jambs=r.segments.filter(q=>q.id===-9101).sort((a,b)=>a.a[1]-b.a[1]);
  g.internal_length_model_mm=Math.max(...wf.rings[0].map(p=>p[1]))-newFinish;g.internal_length_shortfall_to_strict_lower_bound_mm=Math.max(0,1950-g.internal_length_model_mm);
  g.clearance_between_units_mm=bodies[1][0]-bodies[0][1];g.clearance_between_cabinet_projections_mm-=df;
- g.working_recess_mm=[jambs[0].b[1]-bodies[0][1],bodies[1][0]-jambs[1].a[1]];g.working_near_wall_offset_mm+=dr;
+ g.working_recess_mm=[jambs[0].b[1]-bodies[0][1],bodies[1][0]-jambs[1].a[1]];g.working_near_wall_offset_mm+=dbk;
  Object.assign(a,{facade_bounds_mm:[a.facade_bounds_mm[0],newNom,a.facade_bounds_mm[2],newBlock],rear_wall_y_mm:newBack,wardrobe_finish_plane_y_mm:newFinish,working_offset_from_archive_mm:newNom-a.archive_facade_bounds_mm[1],working_offset_status:'derived_from_owner_width_flush_and_internal_depth_archive_anchor_provisional',working_closed_frame_plane_y_mm:newFront,working_inner_door_plane_y_mm:newFront+doorT,working_rear_finished_plane_y_mm:newRear,working_internal_depth_mm:depth});
  ward.working.assumptions.cupboard_offset_from_archive_mm=a.working_offset_from_archive_mm;
  const ev=r.elevations.find(q=>q.id==='wardrobe-near');ev.geometry.plane_offset=newFinish;
@@ -7339,6 +7366,7 @@ function openDatabase(D,db){
  // Elevation schedules consume the final room geometry, not intermediate areas.
  completeLargeCupboardOuterHeight(db);
  auditLargeCupboardFoamBlockTopology(db);
+ syncLargeCupboardRearLining(db);
  auditLargeCupboardAssembly(db);
  syncFinalElevationSchedules(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
