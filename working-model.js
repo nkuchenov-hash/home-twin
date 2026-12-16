@@ -5758,7 +5758,10 @@ function syncShowerMeasuredFinish(db){
 // BR-Q01c: smooth side is -X when viewed from entrance toward end window.
 function auditBedroomEndWindowDatum(db){
  const r=db.records,g=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16')?.geometry_verification,o=g?.window_corner_observation;
- if(!o)return;
+ if(!o){delete r.bedroom_window_datum_audit;return;}
+ // The generated reveal depends on the shared facade template. A deliberately
+ // template-free comparison model has no physical datum for this observation.
+ if(!r.exterior_wall_template){r.bedroom_window_datum_audit={id:o.id,source_refs:o.reference_ids.slice(),observed_mm:o.distance_mm,actual_mm:null,residual_mm:null,datum_status:'unavailable_without_exterior_wall_template',field_verified:false};return;}
  const [west,y]=r.rooms.find(q=>q.id===1).geometry.bounds;
  const wall=r.architecture.find(q=>q.id===o.reference_ids[0]),reveal=r.architecture.find(q=>q.id===o.reference_ids[1]);
  const wp=wall.triangles.flat(),x=wp[0][0],edge=Math.min(...reveal.triangles.flat().filter(p=>Math.abs(p[1]-y)<.001).map(p=>p[0]));
