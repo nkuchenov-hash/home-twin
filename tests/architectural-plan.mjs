@@ -6,6 +6,57 @@ const db=JSON.parse(read('apartment-db.json')),view={};win.HomeTwinWorking.openD
 const p=view.working.architectural_plan,r=db.records;
 
 {
+ // Zone 6: verify both external sides of the repaired cupboard/door pier
+ // and the retained split-height archive recess, not merely plan occupancy.
+ const check=(r,w)=>{
+  const {x_mm:[x,X],y_mm:[y,Y]}=r.living_corner_junction_audit.left_cupboard;
+  const ss=w.surfaces,face=id=>ss.filter(q=>q.entity_id===id),points=id=>face(id).flatMap(q=>q.pts),range=(id,i)=>{const a=points(id).map(p=>p[i]);return [Math.min(...a),Math.max(...a)]};
+  const front=r.living_entrance_front_audit.front_y_mm,[z,Z]=range('face-3439833',2),head=range('face-3438536',2)[1];
+  const backX=range('face-3437056',0)[0],lo=range('face-3438619',2)[0],hi=range('face-3438612',2)[0],shelfY=range('face-3438790',1)[0];
+  const cut=Math.max(...points('face-3437072').filter(p=>Math.abs(p[2]-lo)<1e-8).map(p=>p[1]));
+  const jambEnd=range('face-3438159',0)[1];
+  assert.ok(x<X&&front<cut&&cut<y&&y<Y&&z<lo&&lo<hi&&hi<head&&head<Z,'Zone 6 source intervals invalid');
+  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  const checkRect=(id,axis,plane,ar,br,expected=1)=>{
+   const axes=[0,1,2].filter(i=>i!==axis),ts=face(id).filter(s=>s.pts.every(p=>Math.abs(p[axis]-plane)<1e-8));
+   for(let i=0;i<17;i++)for(let j=0;j<11;j++){
+    const p=[ar[0]+(ar[1]-ar[0])*(i+.37)/17,br[0]+(br[1]-br[0])*(j+.61)/11];
+    const n=ts.filter(s=>{const [a,b,c]=s.pts.map(p=>axes.map(i=>p[i])),v=[cross(a,b,p),cross(b,c,p),cross(c,a,p)];return v.every(v=>v>1e-7)||v.every(v=>v< -1e-7)}).length;
+    assert.equal(n,expected,'Zone 6 physical surface mismatch '+id);
+   }
+  };
+  checkRect('face-3439833',1,front,[x,X],[z,Z]);
+  checkRect('face-3437215',1,Y,[x,X],[z,Z]);
+  checkRect('face-3438536',0,X,[front,Y],[z,head]);
+  checkRect('face-3437199',2,Z,[x,X],[y,Y]);
+  checkRect('face-3437056',1,y,[backX,x],[z,Z]);
+  checkRect('face-3437072',0,x,[front,cut],[z,lo]);
+  checkRect('face-3437072',0,x,[front,cut],[hi,Z]);
+  checkRect('face-3437072',0,x,[cut,y],[z,Z]);
+  checkRect('face-3437072',0,x,[front,cut],[lo,hi],0);
+  checkRect('face-3438159',2,head,[X,jambEnd],[front,Y]);
+  const depth=r.corridor_cupboard_depth_audit;
+  assert.equal(depth.small.depth_mm,depth.owner_depth_mm);
+  assert.equal(depth.large.depth_mm,depth.owner_depth_mm);
+  for(const id of [3,5,9]){
+   assert.ok(Math.abs(r.final_room_area_audit.find(q=>q.room_id===id).mesh_minus_plan_m2)<1e-6,'Zone 6 plan/mesh area mismatch');
+   assert.equal(r.wall_floor_intersection_audit.find(q=>q.room_id===id).section_overlaps.length,0,'Zone 6 floor-wall overlap');
+  }
+  return {x,X,y,Y,front,z,Z,head,lo,hi,cut,shelfY,backX,jambEnd};
+ };
+ const before=check(r,view.working),s=view.working.surfaces;
+ assert.throws(()=>check(r,{...view.working,surfaces:s.filter(q=>q.entity_id!=='face-3439833')}),/Zone 6/);
+ assert.throws(()=>check(r,{...view.working,surfaces:s.filter(q=>q.entity_id!=='face-3437215')}),/Zone 6/);
+ const {x,front,cut,lo,hi}=before,A=[x,front,lo],B=[x,cut,lo],C=[x,cut,hi],D=[x,front,hi];
+ assert.throws(()=>check(r,{...view.working,surfaces:[...s,...[[A,B,C],[A,C,D]].map(pts=>({entity_id:'face-3437072',pts}))]}),/Zone 6 physical surface mismatch/);
+ const fixture=JSON.parse(read('apartment-db.json')),changed={};
+ fixture.survey.living_main_zone_depth.value_mm+=20;
+ win.HomeTwinWorking.openDatabase(changed,fixture);
+ assert.deepEqual(check(fixture.records,changed.working),before,'Zone 6 depends on unverified wardrobe datum');
+ console.log('Zone 6: 1870 multi-height samples including retained recess and door header, three negative fixtures and independent depth mutation passed');
+}
+
+{
  // Zone 1: the source balcony skin and the derived right wall share one
  // external physical surface, not two coincident polygons.
  const check=(r,w)=>{
