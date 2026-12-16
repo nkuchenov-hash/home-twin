@@ -138,6 +138,21 @@ const r = db.records;
     assert.equal(a.rebate_contact_side,o.rebate_contact_side??null);assert.equal(a.seal_thickness_mm,o.seal_thickness_mm??null);assert.equal(a.field_verified,false);
     if(o.status==='owner_confirmed_dimension_roles'){assert.ok(!Object.hasOwn(o.depth_from_casing_plane_mm,'B'));assert.ok(Number.isFinite(o.rebate_width_including_seal_mm)&&o.rebate_width_including_seal_mm>0);assert.equal(o.rebate_contact_side,'corridor');}
    }
+   const target=g.corridor_main_target,qp=ea.casing_to_passage?.target_profile;
+   if(qp&&f.clearance_observations&&[f.opposite_corridor_rebate_projection_mm,f.high_y_corridor_rebate_projection_mm,f.corridor_main_jamb_clear_span_mm].every(Number.isFinite)){
+    assert.ok(target,'SH-Q06b conditional corridor main-jamb edge range');
+    const [lo,hi]=qp.clear_mm,L=f.opposite_corridor_rebate_projection_mm,R=f.high_y_corridor_rebate_projection_mm;
+    const total=f.corridor_main_jamb_clear_span_mm-L-R-(hi-lo);
+    assert.equal(target.total_seal_projection_mm,total);assert.equal(target.field_verified,false);
+    if(total>=0){
+     assert.deepEqual(target.low_y_main_edge_range_mm,[lo-L-total,lo-L]);
+     assert.deepEqual(target.high_y_main_edge_range_mm,[hi+R,hi+R+total]);
+     for(const i of [0,1])assert.ok(Math.abs(target.high_y_main_edge_range_mm[i]-target.low_y_main_edge_range_mm[i]-f.corridor_main_jamb_clear_span_mm)<1e-7);
+     const meshes=r.plan_features.find(q=>q.entity_id==='shower-entry'&&q.kind==='door_opening_symbol').frame_section_source_ids.map(id=>r.architecture.find(q=>q.id===id).triangles.flat().map(p=>p[1])).map(ys=>[Math.min(...ys),Math.max(...ys)]).sort((a,b)=>a[0]-b[0]);
+     assert.deepEqual(target.working_jamb_y_ranges_mm,meshes);
+     assert.equal(target.minimum_extension_beyond_working_high_jamb_mm,Math.max(0,hi+R-meshes[1][1]));
+    }else{assert.equal(target.low_y_main_edge_range_mm,null);assert.equal(target.high_y_main_edge_range_mm,null);assert.equal(target.status,'incompatible_nonnegative_seal_projections');}
+   }
    const audit=g.owner_section_clearance_audit;
    const clear=(main,right,left)=>[main,right,left].every(Number.isFinite)?main-right-left:null;
    const expected=[clear(f.wet_main_jamb_clear_span_mm,f.high_y_wet_rebate_projection_mm,f.opposite_wet_rebate_projection_mm),clear(f.corridor_main_jamb_clear_span_mm,f.high_y_corridor_rebate_projection_mm,f.opposite_corridor_rebate_projection_mm)];
