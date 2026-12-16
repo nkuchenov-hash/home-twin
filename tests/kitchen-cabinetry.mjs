@@ -125,3 +125,27 @@ console.log('K09 basin inward normals PASS');
 for(const tap of sinkProfile.faucets){const f=by(tap.id),m=appMesh(f.parts[0],f,0,rgb);check(m.length>600&&m.every(x=>x.slice(0,6).every(Number.isFinite))&&f.actual_dimensions_mm===null,'K09 curved tap geometry '+tap.id);for(let i=0;i<3;i++){check(Math.abs(Math.min(...m.map(v=>v[i]))-f.preview_bounds[0][i])<1e-8&&Math.abs(Math.max(...m.map(v=>v[i]))-f.preview_bounds[1][i])<1e-8,'K09 tap bounds '+tap.id);}}
 check(eq(by(17103),repeat.d.records.photo_objects.find(x=>x.id===17103))&&eq(by(17104),repeat.d.records.photo_objects.find(x=>x.id===17104)),'K09 deterministic faucet identities');
 console.log('K09 rounded bowl and two separate curved taps PASS');
+
+ 
+// K09: independent outward-normal audit of the actual spout tube triangles.
+// The old ordering failed on the straight riser as well as the curved arc.
+{
+ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],minus=(a,b)=>a.map((v,i)=>v-b[i]),dot=(a,b)=>a.reduce((n,v,i)=>n+v*b[i],0),avg=ps=>[0,1,2].map(j=>ps.reduce((n,p)=>n+p[j],0)/ps.length);
+ const outward=(block,upperIndex,id)=>{const even=block.filter((_,i)=>i%2===0),c0=avg(even.map(f=>f.vertices[0])),c1=avg(even.map(f=>f.vertices[upperIndex])),axis=minus(c1,c0);
+  for(const f of block){const [A,B,C]=f.vertices,n=cross(minus(B,A),minus(C,A)),m=avg(f.vertices),v=minus(m,c0),u=dot(v,axis)/dot(axis,axis),rad=v.map((x,j)=>x-u*axis[j]);check(dot(n,rad)>0,'K09 exterior tube normal '+id);}};
+ for(const p of sinkProfile.faucets){
+  const faces=by(p.id).kitchen_appliance_faces,start=96,segments=26,steps=20;
+  for(let i=0;i<segments;i++)outward(faces.slice(start+i*steps*2,start+(i+1)*steps*2),1,p.id);
+  const lever=faces.slice(start+segments*steps*2+steps);
+  check(lever.length===112&&p.working_side_lever.status==='photo_observed_shape_working_dimensions_not_measured','K09 separate side-control profile '+p.id);
+  for(let i=0;i<3;i++)outward(lever.slice(i*32,(i+1)*32),2,p.id);
+ }
+ const m=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.worktop_reconstruction.working_appliance_profile.sink.faucets[0].working_side_lever.rise_mm+=5;});
+ check(!eq(by(17103).kitchen_appliance_faces,m.d.records.photo_objects.find(p=>p.id===17103).kitchen_appliance_faces)&&eq(by(17104),m.d.records.photo_objects.find(p=>p.id===17104)),'K09 source lever mutation isolated');
+ const ribFaces=sinkRim.kitchen_appliance_faces.filter(f=>f.color===sinkProfile.rib_css),rimTop=shell.z1+sinkProfile.rim_height_mm;
+ check(ribFaces.length===sinkProfile.working_drainboard_ribs.count*14,'K09 connected drainboard ridges');
+ const rx=ribFaces.flatMap(f=>f.vertices);check(Math.abs(Math.min(...rx.map(v=>v[2]))-rimTop)<1e-8&&Math.abs(Math.max(...rx.map(v=>v[2]))-rimTop-sinkProfile.rib_height_mm)<1e-8,'K09 no floating ribs');
+ check(ribFaces.every(f=>{const [A,B,C]=f.vertices;return Math.hypot(...cross(minus(B,A),minus(C,A)))>1e-8;}),'K09 nondegenerate ridges');
+ check(rx.every(p=>p[0]>sinkBounds[0]+(sinkBounds[2]-sinkBounds[0])*sinkProfile.bowl_width_fraction&&p[0]<sinkBounds[2]),'K09 ribs remain on wing');
+ console.log('K09 exterior tube normals, side levers, attached cross-wing relief and isolated mutation PASS');
+}

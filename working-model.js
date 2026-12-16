@@ -7014,13 +7014,38 @@ function reconstructKitchenInsetAppliances(r,s,c,w,o){
     const dx=(q[0]+q[2])/2-fx,dy=(q[1]+q[3])/2-fy,len=Math.hypot(dx,dy),u=[dx/len,dy/len,0],v=[-u[1],u[0],0],rad=reach/2,peak=top+h-tap.pipe_radius_mm,arcBase=peak-rad;
     const path=[[fx,fy,top+tap.base_height_mm],...Array.from({length:25},(_,i)=>{const a=Math.PI-i*Math.PI/24;return [fx+u[0]*rad*(1+Math.cos(a)),fy+u[1]*rad*(1+Math.cos(a)),arcBase+rad*Math.sin(a)];}),[fx+u[0]*reach,fy+u[1]*reach,arcBase-18]];
     const sections=path.map((C,i)=>{const A=path[Math.max(0,i-1)],B=path[Math.min(path.length-1,i+1)],T=B.map((x,j)=>x-A[j]),n=Math.hypot(...T),t=T.map(x=>x/n),N=[v[1]*t[2],-v[0]*t[2],v[0]*t[1]-v[1]*t[0]];return Array.from({length:20},(_,j)=>{const a=j*Math.PI/10;return C.map((x,k)=>x+tap.pipe_radius_mm*(v[k]*Math.cos(a)+N[k]*Math.sin(a)));});});
-    for(let i=0;i<sections.length-1;i++)for(let j=0;j<20;j++){const k=(j+1)%20;tq(sections[i][j],sections[i][k],sections[i+1][k],sections[i+1][j]);}
-    const last=sections.at(-1),tip=path.at(-1);for(let j=0;j<20;j++)tf.push({vertices:[tip,last[j],last[(j+1)%20]],color});
+    for(let i=0;i<sections.length-1;i++)for(let j=0;j<20;j++){const k=(j+1)%20;tq(sections[i][j],sections[i+1][j],sections[i+1][k],sections[i][k]);}
+    const last=sections.at(-1),tip=path.at(-1);for(let j=0;j<20;j++)tf.push({vertices:[tip,last[(j+1)%20],last[j]],color});
+    // The local (v,N) frame winds opposite the path tangent. Emit the outer shell.
+    // Two side controls are visible in K-photo-04, on opposite sides in world X.
+    const lev=tap.working_side_lever;
+    if(lev){
+     const dir=lev.side_world_x, rr=lev.radius_mm, baseZ=top+lev.axis_height_mm;
+     assert(Math.abs(dir)===1&&rr>0&&lev.projection_mm>rr&&lev.rise_mm>rr&&lev.axis_height_mm>rr&&lev.axis_height_mm<tap.base_height_mm,'K09 valid working lever');
+     const centers=[[fx+dir*(R-rr),fy,baseZ],[fx+dir*(R+lev.projection_mm-rr),fy,baseZ],[fx+dir*(R+lev.projection_mm),fy,baseZ+rr],[fx+dir*(R+lev.projection_mm),fy,baseZ+lev.rise_mm]];
+     const rings=centers.map((C,i)=>{const A=centers[Math.max(0,i-1)],B=centers[Math.min(centers.length-1,i+1)],dx=B[0]-A[0],dz=B[2]-A[2],len=Math.hypot(dx,dz);return Array.from({length:16},(_,j)=>{const a=j*Math.PI/8;return [C[0]-rr*dz/len*Math.sin(a),C[1]+rr*Math.cos(a),C[2]+rr*dx/len*Math.sin(a)];});});
+     for(let i=0;i<rings.length-1;i++)for(let j=0;j<16;j++){const h=(j+1)%16;tq(rings[i][j],rings[i][h],rings[i+1][h],rings[i+1][j]);}
+     const end=rings.at(-1),C=centers.at(-1);for(let j=0;j<16;j++)tf.push({vertices:[C,end[j],end[(j+1)%16]],color});
+    }
     const verts=tf.flatMap(f=>f.vertices),bounds=[0,1,2].map(j=>[Math.min(...verts.map(x=>x[j])),Math.max(...verts.map(x=>x[j]))]),min=bounds.map(x=>x[0]),max=bounds.map(x=>x[1]),foot=ring([min[0],min[1],max[0],max[1]]),name=tap.kind==='main_gooseneck'?'Основной смеситель':'Дополнительный кран';
     made.push({id:tap.id,room:7,name,category:'furniture',feature_id:'K07-inset-appliance',source_refs:['K-photo-04'],photos:[3],status:'photo_reference_reconstruction',geometry_status:'working_photo_shape_not_measured',dimension_status:'calculated_unverified',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'furniture',plan_rings:[[...foot,foot[0]]],preview_bounds:[min,max],parts:[[...min,...max.map((x,i)=>x-min[i]),color]],part_roles:['curved_spout'],kitchen_appliance_faces:tf});
     for(const e of r.elevations){if(!e.geometry?.faces?.includes(Number(s.wall_face_ids.sink.slice(5))))continue;const pts=(e.geometry.faces||[]).flatMap(id=>r.architecture.find(q=>q.id==='face-'+id)?.triangles.flat()||[]);if(!pts.length)continue;const origin=Math.min(...pts.map(v=>v[0])),poly=[[min[0]-origin,min[2]],[max[0]-origin,min[2]],[max[0]-origin,max[2]],[min[0]-origin,max[2]],[min[0]-origin,min[2]]];e.geometry.object_details=[...(e.geometry.object_details||[]).filter(q=>q.id!==tap.id),{id:tap.id,name,kind:'furniture',rings:[poly],facade_parts:[{role:'working_spout_envelope',ring:poly}],status:'working_photo_shape_not_measured'}];}
    }
-   const span=b[2]-q[2];for(let i=1;i<=5;i++){const x=q[2]+span*i/6;flat([x-1.5,b[1]+36,x+1.5,b[3]-36],top+p.rib_height_mm,p.rib_css);}
+   // K-photo-04: pressed ridges across the wing toward the bowl, not detached strips.
+   const rib=p.working_drainboard_ribs;
+   if(rib){
+    const L=q[2]+rib.edge_margin_mm,R=b[2]-rib.edge_margin_mm,lo=b[1]+rib.rear_clearance_mm,hi=b[3]-rib.edge_margin_mm;
+    assert(R>L&&hi>lo&&rib.count>0&&rib.width_mm<(hi-lo)/(rib.count+1),'K09 working drainboard relief');
+    for(let i=1;i<=rib.count;i++){
+     const y=lo+(hi-lo)*i/(rib.count+1),Y=[y-rib.width_mm/2,y-rib.width_mm/6,y+rib.width_mm/6,y+rib.width_mm/2],Z=[top,top+p.rib_height_mm,top+p.rib_height_mm,top];
+     for(let j=0;j<3;j++)quad([L,Y[j],Z[j]],[R,Y[j],Z[j]],[R,Y[j+1],Z[j+1]],[L,Y[j+1],Z[j+1]],p.rib_css);
+     for(const X of [L,R])for(let j=0;j<3;j++)if(Z[j]>top||Z[j+1]>top){
+      const A=[X,Y[j],top],B=[X,Y[j+1],top],C=[X,Y[j+1],Z[j+1]],D=[X,Y[j],Z[j]];
+      if(X===R){if(Z[j+1]>top)tri(A,B,C,p.rib_css);if(Z[j]>top)tri(A,C,D,p.rib_css);}
+      else{if(Z[j+1]>top)tri(A,C,B,p.rib_css);if(Z[j]>top)tri(A,D,C,p.rib_css);}
+     }
+    }
+   }
   }
   voids.push({bounds_xy_mm:hole,z_min_mm:bottom,z_max_mm:loZ});
   const name=arm==='sink'?'Мойка (нержавеющая сталь, крыло слева)':'Варочная панель (чёрное стекло)';
