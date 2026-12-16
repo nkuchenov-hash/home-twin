@@ -278,6 +278,17 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
     report('shower-corridor-clear-width',east-west,joint.corridor_clear_width_mm,p.linear_tolerance_mm,'mm');
     report('shower-corridor-outer-casing-span',Math.max(...parts[0].map(p=>p[1]))-Math.min(...left.map(p=>p[1])),joint.corridor_outer_casing_span_mm,p.linear_tolerance_mm,'mm');
    }
+   const q05=r.rooms.find(q=>q.id===6).measurement.casing_to_passage_observations;
+   if(q05){
+    const edge=Math.min(...pts('local-door-rebate-shower-entry-jamb-right-edges').map(p=>p[1]));
+    const wetLeft=pts('shower-entry-shared-frame-trim-hall-left-edges');
+    const high=parts.map(part=>Math.max(...part.map(p=>p[1])));
+    for(const [id,actual,target] of [
+     ['shower-corridor-casing-to-passage',high[0]-edge,q05.corridor_outer_to_clear_edge_mm],
+     ['shower-room-casing-to-passage',high[1]-edge,q05.room_outer_to_clear_edge_mm],
+     ['shower-room-outer-casing-span',high[1]-Math.min(...wetLeft.map(p=>p[1])),q05.room_outer_casing_span_mm]
+    ])if(target!=null)report(id,actual,target,p.linear_tolerance_mm,'mm');
+   }
    const cw=r.rooms.find(q=>q.id===6).measurement.casing_observations;
    if(cw){
     const symbol=r.plan_features.find(q=>q.entity_id==='shower-entry'&&q.kind==='door_opening_symbol');

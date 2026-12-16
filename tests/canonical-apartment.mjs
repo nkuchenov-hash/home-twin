@@ -67,6 +67,26 @@ const r = db.records;
    assert.ok(wall.rings.some(ring=>ring.some(p=>p[0]===x&&p[1]>y)),'SH-Q03 exact shared corridor face replaces rounded polygon');
 
   }
+  const q05=ea.casing_to_passage;
+  if(m.casing_observations&&m.contour_observations.clear_door_mm!=null){
+   assert.ok(q05,'SH-Q05 physical audit');
+   const pts=id=>r.architecture.find(q=>q.id===id).triangles.flat();
+   const edge=Math.min(...pts('local-door-rebate-shower-entry-jamb-right-edges').map(p=>p[1]));
+   const high=id=>Math.max(...pts(id).map(p=>p[1])),low=id=>Math.min(...pts(id).map(p=>p[1]));
+   for(const [key,actual,field] of [
+    ['K',high('shower-entry-shared-frame-trim-room-right-edges')-edge,'corridor_outer_to_clear_edge_mm'],
+    ['L',high('shower-entry-shared-frame-trim-hall-right-edges')-edge,'room_outer_to_clear_edge_mm'],
+    ['M',high('shower-entry-shared-frame-trim-hall-right-edges')-low('shower-entry-shared-frame-trim-hall-left-edges'),'room_outer_casing_span_mm']]){
+    const q=q05[key],observed=m.casing_to_passage_observations?.[field]??null;
+    assert.ok(Math.abs(q.actual_mm-actual)<1e-7,'SH-Q05 independent physical '+key);
+    assert.equal(q.observed_mm,observed);assert.equal(q.residual_mm,observed==null?null:q.actual_mm-observed);
+   }
+   assert.equal(q05.actual_wet_minus_corridor_outer_edge_mm,q05.L.actual_mm-q05.K.actual_mm);
+   if(q05.K.observed_mm==null||q05.L.observed_mm==null){
+    assert.equal(q05.target_wet_minus_corridor_outer_edge_mm,null);
+    if(ea.entrance_gap)assert.equal(ea.entrance_gap.conditional_room_corner_y_mm,null);
+   }
+  }
   const gap=ea.entrance_gap;
   if(gap){
    const entrance=r.rooms.find(q=>q.id===3).measurement.upper_entrance_recess.entry_door.owner_survey;
