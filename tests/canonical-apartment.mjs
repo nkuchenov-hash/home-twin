@@ -1424,7 +1424,18 @@ if(r.kitchen_geometry_audit){
  const k=r.kitchen_geometry_audit, room=r.rooms.find(x=>x.id===k.room_id);
  const f=r.floors.find(x=>x.id===k.source_floor_id);
  assert.equal(room.geometry.floor_id,f.id);
- assert.ok(Math.abs(polygonArea(f.rings[0])/1e6-k.clear_floor_area_m2)<.001);
+ // The raw audit is the archived rectangular envelope; the measured return
+ // deliberately removes the space behind its exposed faces from the clear floor.
+ const ret=r.kitchen_graphite_return_audit;
+ if(ret){
+  const archive=r.kitchen_graphite_return_source.records.floors[f.id];
+  assert.ok(Math.abs(polygonArea(archive.rings[0])/1e6-k.clear_floor_area_m2)<.001,'Kitchen archive floor evidence changed');
+  const g=r.architecture.find(q=>q.id==='face-3440051').triangles.flat(),v=r.architecture.find(q=>q.id==='face-3440091').triangles.flat();
+  const span=Math.max(...g.map(p=>p[0]))-Math.min(...g.map(p=>p[0])),depth=Math.max(...v.map(p=>p[1]))-Math.min(...v.map(p=>p[1]));
+  assert.equal(span,k.cabinet_reconstruction.owner_request.sink_wall_span_observation.actual_finished_wall_span_mm);
+  assert.ok(Math.abs(polygonArea(f.rings[0])/1e6-(k.clear_floor_area_m2-span*depth/1e6))<1e-8,'Kitchen clear floor must exclude the actual return');
+  assert.ok(Math.abs(f.area-room.geometry.area_m2)<1e-8&&Math.abs(room.geometry.ceiling.area_m2-f.area)<1e-8,'Kitchen clear plan/floor/ceiling areas diverge');
+ }else assert.ok(Math.abs(polygonArea(f.rings[0])/1e6-k.clear_floor_area_m2)<.001);
  const bounds=poly=>[0,1].map(n=>[Math.min(...poly.map(p=>p[n])),Math.max(...poly.map(p=>p[n]))]);
  const extent=bounds(f.rings[0]).map(b=>b[1]-b[0]);
  assert.deepEqual(extent,k.clear_floor_extents_mm);
