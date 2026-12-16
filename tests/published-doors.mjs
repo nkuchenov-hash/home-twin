@@ -11,23 +11,45 @@ const page=await browser.newPage({viewport:{width:1440,height:1000}});
 try {
  // Verify the exact deployed inputs, not merely a working page from an
  // earlier revision. A bounded retry accommodates GitHub Pages propagation.
- const assets=['working-model.js','office-update-loader.js','apartment-db.json','walk-camera.js'];
+ const assets=['index.html','working-model.js','office-update-loader.js','apartment-db.json','walk-camera.js'];
+ const entryURL=new URL(base);
+ const assetName=url=>{
+  const u=new URL(url);
+  if(u.origin!==entryURL.origin)return null;
+  if(u.pathname===entryURL.pathname)return 'index.html';
+  return assets.find(n=>u.pathname===entryURL.pathname+n)??null;
+ };
+ // Check both the entry document and the actual same-origin runtime assets.
+ assert.equal(assetName(base+'?door-check=1'),'index.html');
+ assert.equal(assetName(base+'index.html?x=1'),'index.html');
+ assert.equal(assetName(base+'working-model.js?x=1'),'working-model.js');
+ assert.equal(assetName('https://example.invalid/home-twin/working-model.js'),null);
+ assert.equal(assetName(base+'other/working-model.js'),null);
  const hash=b=>createHash('sha256').update(b).digest('hex');
  const expectedHashes=Object.fromEntries(assets.map(n=>[n,hash(fs.readFileSync(n))]));
+ const publication={commit:process.env.GITHUB_SHA||null,expectedHashes,attempts:[],browserHashes:null,status:'checking'};
+ const savePublication=()=>fs.writeFileSync(out+'/publication-version.json',JSON.stringify(publication,null,2));
+ savePublication();
  let deployed={};
  for(let attempt=0;attempt<12;attempt++){
   deployed=Object.fromEntries(await Promise.all(assets.map(async n=>{
-   const response=await page.request.get(base+n+'?release-check='+Date.now(),{headers:{'Cache-Control':'no-cache'},timeout:20000});
-   return [n,response.ok()?hash(await response.body()):'HTTP '+response.status()];
+   try{
+    const response=await page.request.get(base+(n==='index.html'?'':n)+'?release-check='+Date.now(),{headers:{'Cache-Control':'no-cache'},timeout:20000});
+    return [n,response.ok()?hash(await response.body()):'HTTP '+response.status()];
+   }catch(error){return [n,'REQUEST ERROR: '+String(error.message).slice(0,200)];}
   })));
+  publication.attempts.push({attempt:attempt+1,hashes:deployed,mismatched:assets.filter(n=>deployed[n]!==expectedHashes[n])});
+  savePublication();
   if(assets.every(n=>deployed[n]===expectedHashes[n]))break;
   if(attempt<11)await new Promise(r=>setTimeout(r,10000));
  }
+ publication.status=assets.every(n=>deployed[n]===expectedHashes[n])?'preflight-matched':'preflight-mismatch';
+ savePublication();
  assert.deepEqual(deployed,expectedHashes,'Published assets do not match checkout');
  const loaded={};
  page.on('response',response=>{
-  const n=new URL(response.url()).pathname.split('/').pop();
-  if(assets.includes(n)&&response.ok())loaded[n]=response.body().then(hash);
+  const n=assetName(response.url());
+  if(n&&response.ok())loaded[n]=response.body().then(hash).catch(error=>'BODY ERROR: '+String(error.message).slice(0,200));
  });
  await page.goto(base+'?door-check='+Date.now(),{waitUntil:'domcontentloaded'});
  await page.locator('#password').fill(process.env.HOME_TWIN_PASSWORD);
@@ -404,6 +426,9 @@ try {
  result.zone7ContactDiagnostic=diagnostic;
  result.balconyRailing=railing;
  const browserHashes=Object.fromEntries(await Promise.all(assets.map(async n=>[n,loaded[n]?await loaded[n]:'not loaded'])));
+ publication.browserHashes=browserHashes;
+ publication.status=assets.every(n=>browserHashes[n]===expectedHashes[n])?'browser-matched':'browser-mismatch';
+ savePublication();
  assert.deepEqual(browserHashes,expectedHashes,'Browser actually loaded a different revision');
  result.assetSha256=browserHashes;
  result.commit=process.env.GITHUB_SHA||null;
