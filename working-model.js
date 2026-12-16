@@ -680,6 +680,29 @@ function joinCorridorBaseboardCorners(items,z){
  }
 }
 
+// Retriangulate only edge-connected, coplanar joint patches; preserve their outer
+// boundary, material, and area. Never discard a valid cell to satisfy the mesh gate.
+function repairFloorJointTriangles(input){
+ const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+ if(input.every(t=>Math.abs(cross(...t))>=.02))return input;
+ const key=p=>p.map(x=>Math.round(x*1e7)).join(','),ek=(a,b)=>[key(a),key(b)].sort().join(';');
+ const map=new Map(),dead=new Set(),replacement=[],tris=input.map(t=>cross(...t)<0?[t[0],t[2],t[1]]:t);
+ for(let i=0;i<tris.length;i++)for(let j=0;j<3;j++){const k=ek(tris[i][j],tris[i][(j+1)%3]);if(!map.has(k))map.set(k,[]);map.get(k).push(i);}
+ function attempt(ids){
+  const edges=new Map();
+  for(const i of ids)for(let j=0;j<3;j++){const a=tris[i][j],b=tris[i][(j+1)%3],k=ek(a,b);if(edges.has(k)){const e=edges.get(k);if(key(e[0])!==key(b)||key(e[1])!==key(a))return null;edges.delete(k);}else edges.set(k,[a,b]);}
+  const next=new Map();for(const [a,b] of edges.values()){if(next.has(key(a)))return null;next.set(key(a),[a,b]);}
+  const start=next.keys().next().value;let at=start,ring=[];do{const e=next.get(at);if(!e||ring.length>=edges.size)return null;ring.push(e[0]);at=key(e[1]);}while(at!==start);
+  if(ring.length!==edges.size)return null;
+  let changed=true;while(changed&&ring.length>3){changed=false;for(let i=0;i<ring.length;i++){const a=ring[(i+ring.length-1)%ring.length],b=ring[i],c=ring[(i+1)%ring.length];if(Math.abs(cross(a,b,c))<1e-8&&(b[0]-a[0])*(b[0]-c[0])+(b[1]-a[1])*(b[1]-c[1])<=1e-12){ring.splice(i,1);changed=true;break;}}}
+  const out=[];while(ring.length>3){let best=-1,score=.02;for(let i=0;i<ring.length;i++){const a=ring[(i+ring.length-1)%ring.length],b=ring[i],c=ring[(i+1)%ring.length],A=cross(a,b,c);if(A<=score)continue;if(ring.some((p,j)=>j!==i&&j!==(i+ring.length-1)%ring.length&&j!==(i+1)%ring.length&&cross(a,b,p)>=-1e-9&&cross(b,c,p)>=-1e-9&&cross(c,a,p)>=-1e-9))continue;best=i;score=A;}if(best<0)return null;out.push([ring[(best+ring.length-1)%ring.length],ring[best],ring[(best+1)%ring.length]]);ring.splice(best,1);}
+  if(cross(...ring)<.02)return null;out.push(ring);
+  const old=[...ids].reduce((n,i)=>n+cross(...tris[i]),0),now=out.reduce((n,t)=>n+cross(...t),0);return Math.abs(old-now)<1e-7?out:null;
+ }
+ for(let i=0;i<tris.length;i++){if(dead.has(i)||cross(...tris[i])>=.02)continue;let ids=new Set([i]),found=false;for(let k=0;k<8;k++){let out=attempt(ids);if(out){ids.forEach(j=>dead.add(j));replacement.push(...out);found=true;break;}let more=new Set(ids);for(const j of ids)for(let q=0;q<3;q++)for(const n of map.get(ek(tris[j][q],tris[j][(q+1)%3]))||[])if(!dead.has(n))more.add(n);if(more.size===ids.size||more.size>150)break;ids=more;}if(!found)throw Error('Floor joint sliver cannot be retriangulated without changing the boundary: '+i);}
+ return [...input.filter((_,i)=>!dead.has(i)),...replacement];
+}
+
 function completeSharedWoodFloor(db){
  const r=db.records,prefix='shared-wood-floor-',f=(r.floor_finishes||[]).find(q=>q.id==='apartment-shared-wood-floor');
  if(!f)return;
@@ -756,7 +779,7 @@ function completeSharedWoodFloor(db){
     emitRect(rect,groups[mod(i*7+j*11,groups.length)]);
    }
   }
-  if(joints.length)r.architecture.push({id:prefix+room.id+'-joints',room_id:room.id,kind:'finish',parent_floor_id:floor.id,material_id:f.id,source_status:f.source_status,source_refs:f.source_refs,field_verified:false,render_only:true,color:f.joint_color,triangles:joints});
+  if(joints.length)r.architecture.push({id:prefix+room.id+'-joints',room_id:room.id,kind:'finish',parent_floor_id:floor.id,material_id:f.id,source_status:f.source_status,source_refs:f.source_refs,field_verified:false,render_only:true,color:f.joint_color,triangles:repairFloorJointTriangles(joints)});
   for(let i=0;i<groups.length;i++)if(groups[i].length)r.architecture.push({id:prefix+room.id+'-'+i,room_id:room.id,kind:'finish',parent_floor_id:floor.id,material_id:f.id,source_status:f.source_status,source_refs:f.source_refs,field_verified:false,render_only:true,color:f.colors[i],triangles:groups[i]});
  }
 }

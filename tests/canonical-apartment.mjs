@@ -1274,6 +1274,13 @@ function signature() {
   let area=0;for(const p of a.ts)for(const q of b.ts)area+=intersect(p,q);
   assert.ok(area<1,'Overlapping room floor footprints (mm²): '+a.id+'/'+b.id+' '+area);
  }
+ // Exact same-material joint patches must survive the render gate without holes.
+ for(const a of r.architecture.filter(x=>/^shared-wood-floor-\\d+-joints$/.test(x.id))){
+  const active=result.working.surfaces.filter(x=>x.entity_id===a.id);
+  const twice=t=>Math.abs((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[1][1]-t[0][1])*(t[2][0]-t[0][0]));
+  assert.ok(active.length&&active.every(x=>twice(x.pts)>=.02),'Joint mesh sliver '+a.id);
+  assert.ok(Math.abs(active.reduce((n,x)=>n+twice(x.pts),0)-a.triangles.reduce((n,t)=>n+twice(t),0))<1e-7,'Joint render coverage loss '+a.id);
+ }
  const finish=r.floor_finishes.find(x=>x.id==='apartment-shared-wood-floor');
  assert.equal(finish.material,'wood_effect_planks');
  assert.deepEqual(finish.room_ids,[1,3,4,5,9]);
