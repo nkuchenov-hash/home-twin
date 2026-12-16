@@ -638,6 +638,32 @@ function verifyKitchenInwardAssembly(db,view){
 report.kitchen_inward_assembly=verifyKitchenInwardAssembly(db,view);
 assert.deepEqual(verifyKitchenInwardAssembly(reopened,reopenedView),report.kitchen_inward_assembly);
 console.error('KITCHEN_INWARD_ASSEMBLY '+JSON.stringify(report.kitchen_inward_assembly));
+function verifyBathroomOutwardAssembly(db,view){
+ const r=db.records,id='bathroom-door-63',f=r.plan_features.find(q=>q.entity_id===id&&q.kind==='door_opening_symbol'),d=r.rooms.find(q=>q.id===2).geometry.openings.find(q=>q.kind==='door'&&q.side==='entrance'),k=d.working_kinematic_reference;
+ const range=(p,j)=>[Math.min(...p.map(q=>q[j])),Math.max(...p.map(q=>q[j]))];
+ const [h,c,o]=f.swing.points,w=k.leaf_width_mm,t=k.leaf_thickness_mm,closed=f.closed_leaf;
+ assert.equal(d.swing.direction,'outward_to_corridor');assert.equal(d.swing.hinge_side_from_bathroom,'left');
+ assert.equal(k.actual_hinge_xy_mm,null);assert.equal(k.field_verified,false);
+ assert.ok(Math.abs(h[0]-range(closed,0)[1])<1e-8,'Bathroom working hinge must lie on outward face');
+ assert.ok(Math.abs(c[0]-h[0])<1e-8&&o[0]>h[0]&&Math.abs(o[1]-h[1])<1e-8);
+ assert.deepEqual(f.swing.points,k.points);
+ const left=range(f.jambs[0],1)[1],right=range(f.jambs[1],1)[0],frame=range(f.jambs.flat(),0);
+ const stile=view.working.surfaces.filter(q=>q.entity_id.startsWith('bath-door-photo-leaf-')&&/(hinge|handle)-stile-edges$/.test(q.entity_id)).flatMap(q=>q.pts);
+ for(const axis of [0,1])assert.ok(range(stile,axis).every((v,i)=>Math.abs(v-range(closed,axis)[i])<1e-8),'Actual 3D bathroom closed leaf differs from plan');
+ const stops=['left','right','head'].map(side=>view.working.surfaces.filter(q=>q.entity_id==='local-door-rebate-bathroom-door-63-jamb-'+side+'-edges').flatMap(q=>q.pts));
+ assert.ok(stops.every(q=>q.length&&Math.abs(range(q,0)[0]-frame[0])<1e-8),'Bathroom stop must seat against existing frame');
+ const stopX=Math.max(...stops.flat().map(q=>q[0]));
+ // Continuous analytical bound: same geometry as kitchen, axes exchanged.
+ const gaps={left_mm:h[1]-Math.hypot(w,t)-left,right_mm:right-h[1],stop_mm:h[0]-t-stopX};
+ assert.ok(Object.values(gaps).every(q=>q>0),'Continuous bathroom leaf/jamb or stop collision');
+ assert.ok(h[1]+t>right,'Negative control: former opposite-face hinge must collide');
+ assert.equal(r.interior_door_swing_audit.find(q=>q.entity_id===id).max_sampled_overlap_mm2,0);
+ assert.equal(d.swing.actual_open_angle_deg,null);
+ return {width_mm:w,thickness_mm:t,gaps,field_verified:false,scope:'continuous_rectangular_leaf_body_vs_side_jambs_and_stop; not hardware or whole-room swept volume'};
+}
+report.bathroom_outward_assembly=verifyBathroomOutwardAssembly(db,view);
+assert.deepEqual(verifyBathroomOutwardAssembly(reopened,reopenedView),report.bathroom_outward_assembly);
+console.error('BATHROOM_OUTWARD_ASSEMBLY '+JSON.stringify(report.bathroom_outward_assembly));
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));

@@ -433,14 +433,22 @@ assert.equal(bathroomArc.status,'owner_confirmed_direction_hinge_schematic_angle
 assert.equal(bathroomArc.sweep,1,'Door arc must sweep clockwise from the closed leaf toward the outward corridor');
 assert.equal(r.plan_features.filter(q=>q.entity_id==='bathroom-door-63'&&q.kind==='door_swing').length,1,'Duplicate bathroom swing');
 const [bathHinge,bathClosed,bathOpen]=bathroomArc.points;
-assert.ok(Math.hypot(...bathHinge.map((v,i)=>v-floorRing[3][i]))<.001,'Bathroom hinge not on left jamb from inside');
-assert.ok(Math.hypot(...bathClosed.map((v,i)=>v-floorRing[2][i]))<.001,'Bathroom closed door does not line up with real opening');
+// Keep the full archived opening observation and the fitted leaf distinct.
+assert.ok(Math.hypot(...bathroomDoorSwing.hinge_world_xy_mm.map((v,i)=>v-floorRing[3][i]))<.001,'Bathroom archive hinge-side return moved');
+assert.ok(Math.hypot(...bathroomDoorSwing.free_edge_closed_world_xy_mm.map((v,i)=>v-floorRing[2][i]))<.001,'Bathroom archive opposite return moved');
+assert.ok(Math.abs(Math.hypot(...bathroomDoorSwing.hinge_world_xy_mm.map((v,i)=>v-bathroomDoorSwing.free_edge_closed_world_xy_mm[i]))-(bathroomDoorOpening.end_mm-bathroomDoorOpening.start_mm))<.001,'Bathroom archive opening and elevation widths diverged');
+assert.ok(Math.abs(bathroomDoorSwing.schematic_open_end_world_xy_mm[0]-bathroomDoorSwing.hinge_world_xy_mm[0]-(bathroomDoorOpening.end_mm-bathroomDoorOpening.start_mm))<.001);
+assert.equal(bathroomDoorSwing.schematic_open_end_world_xy_mm[1],bathroomDoorSwing.hinge_world_xy_mm[1]);
+const bathPose=bathroomDoorOpening.working_kinematic_reference;
+assert.equal(bathPose.actual_hinge_xy_mm,null);assert.equal(bathPose.field_verified,false);
+assert.deepEqual(bathroomArc.points,bathPose.points,'Active plan and fitted leaf use different pivots');
 assert.ok(bathOpen[0]>bathHinge[0]+600&&Math.abs(bathOpen[1]-bathHinge[1])<.001,'Bathroom door must swing outward into corridor (+X)');
-assert.ok(Math.abs(bathroomArc.radius_mm-(bathroomDoorOpening.end_mm-bathroomDoorOpening.start_mm))<.001,'Bathroom plan arc and wall elevation widths diverged');
-assert.deepEqual(bathroomDoorSwing.schematic_open_end_world_xy_mm,bathOpen,'3D door metadata and plan disagree on opening direction');
+assert.ok(Math.abs(bathroomArc.radius_mm-bathPose.leaf_width_mm)<.001,'Active arc must describe leaf, not archived opening width');
+assert.ok(bathHinge[1]>bathClosed[1],'Working pivot must stay on owner-confirmed hinge side');
 const bathroomDoorElevation=r.elevations.find(q=>q.id==='bathroom-elevation-entrance');
 assert.ok(bathroomDoorElevation,'Bathroom door wall drawing missing');
 assert.deepEqual(bathroomDoorElevation.geometry.opening.swing,bathroomDoorSwing,'Door wall elevation and canonical room opening disagree');
+assert.deepEqual(bathroomDoorElevation.geometry.opening.working_kinematic_reference,bathPose,'Elevation must retain the fitted assembly reference separately');
 assert.ok(bathroomDoorElevation.measurements.some(q=>q[0]==='Открывание'&&q[1]==='Наружу в коридор; петли слева из ванной'&&q[2]==='подтверждено владельцем'),'Bathroom door confirmation absent from wall drawing');
 
 const wallSpecs=[['bath',0,1],['entrance',1,3],['step',3,4],['vanity_right',4,5],['vanity_back',5,6],['window',8,0],['shaft_long',6,7],['shaft_return',7,8]];
