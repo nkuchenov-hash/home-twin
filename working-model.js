@@ -4754,6 +4754,53 @@ function bathroomSeatedAdultDiagnostic(r){
  return {id,room:2,name:'Диагностика посадки — взрослый 1736 мм (красное: контакт)',category:'diagnostic',plan_role:'visual_only',visibility_role:'furniture',status:'diagnostic_not_physical_inventory',field_verified:false,parts,part_roles:roles,preview_bounds,profile,diagnostic:{seat_top_world_z_mm:sz,seat_center_x_mm:cx,back_reference_y_mm:back,contacts,estimated_forward_clearance_needed_mm:Math.max(0,Math.ceil(needed)),shaft_check_status:'outer_envelope_conservative',pose_status:'representative_upright_seated_pose_not_owner_body_measurement'}};
 }
 
+// Rebuild the existing entry furniture from the owner survey; never certify an inferred internal dimension.
+function syncMeasuredEntryCoatRack(db){
+ const r=db.records,s=db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone')?.existing_furniture_and_lighting?.coat_rack_owner_measurements,o=r.photo_objects.find(q=>q.id===13128);
+ if(!s||!o)return;
+ const m=s.values,{rear_world_x:x,start_world_y:y,floor_world_z:z}=s.placement,t=m.divider_thickness,W=m.width,H=m.height,S=m.seat_height,D=m.seat_depth;
+ const right=W-4*t-m.clear_left-m.clear_center,ws=[m.clear_left,m.clear_center,right],depthOffset=m.divider_depth_from_wall_reported-m.divider_clear_depth_reported,topBottom=H-m.top_thickness,seatBottom=S-m.seat_thickness,boardBottom=topBottom-m.hook_board_height;
+ assert(right>0&&depthOffset>=m.back_thickness,'entry rack working measurement chain');
+ const parts=[],roles=[],add=(role,X,Y,Z,d,w,h,c,meta)=>{parts.push([x+X,y+Y,z+Z,d,w,h,c,...(meta?[meta]:[])]);roles.push(role);};
+ const white='#eeeae2',back='#995421',board='#a65d25',seat='#a45b25',rib='#a05028';
+ const plinth=75,frontThickness=17,ribDepth=9,frontX=D-frontThickness-ribDepth,drawerTop=seatBottom-5;
+ add('plinth',0,0,0,D,W,plinth,white);
+ add('seat',0,0,seatBottom,D,W,m.seat_thickness,seat);
+ add('top_shelf',depthOffset,0,topBottom,m.top_depth,W,m.top_thickness,white);
+ let pos=0;
+ for(let i=0;i<4;i++){
+  add(i===0||i===3?'side':'divider',depthOffset,pos,S,m.divider_clear_depth_reported,t,topBottom-S,white);
+  add('lower_carcass_partition',0,pos,plinth,frontX,t,seatBottom-plinth,white);
+  if(i===3)break;
+  const a=pos+t,w=ws[i];
+  add('vertical_grain_back',0,a,S,m.back_thickness,w,topBottom-S,back);
+  add('horizontal_grain_hook_board',m.back_thickness,a,boardBottom,m.hook_board_thickness,w,m.hook_board_height,board);
+  // Only closed drawer fronts are surveyed visually; internal drawer hardware is not invented.
+  add('drawer_front',frontX,a+2,plinth+3,frontThickness,w-4,drawerTop-plinth-3,'#78391f');
+  const n=Math.max(1,Math.round((w-10)/21)),pitch=(w-10)/n;
+  for(let j=0;j<n;j++)add('rounded_door_rib',frontX+frontThickness-1,a+5+j*pitch,plinth+3,ribDepth+1,Math.min(10,pitch*.68),drawerTop-plinth-3,rib,{shape:'cylinder',axis:'z'});
+  const hz=boardBottom+45,f=m.back_thickness+m.hook_board_thickness;
+  for(let j=1;j<=3;j++){
+   const cy=a+w*j/4;
+   add('hook_mount',f,cy-7,hz-9,3,14,54,'#a5a29d');
+   add('upper_hook',f,cy-6,hz+25,64,12,126,'#a09a94',{shape:'tube_path',radius_mm:4.5,points:[[.08,.5,.05],[.23,.5,.27],[.44,.5,.53],[.68,.5,.77],[.90,.5,.94]]});
+   add('lower_hook',f,cy-6,hz-24,43,12,58,'#a09a94',{shape:'tube_path',radius_mm:4.5,points:[[.09,.5,.82],[.29,.5,.38],[.49,.5,.12],[.73,.5,.12],[.89,.5,.43]]});
+  }
+  pos+=t+w;
+ }
+ o.parts=parts;o.part_roles=roles;o.preview_bounds=[[x,y,z],[x+D,y+W,z+H]];
+ o.plan_rings=[[[x,y],[x+D,y],[x+D,y+W],[x,y+W],[x,y]]];
+ o.actual_dimensions_mm=[D,W,H];o.working_dimensions_mm=[W,D,H];
+ o.owner_measurements_mm={width:W,depth:D,overall_height:H,seat_height:S,top_thickness:m.top_thickness,seat_thickness:m.seat_thickness,divider_thickness:t,hook_board_height:m.hook_board_height,hook_board_thickness:m.hook_board_thickness,back_thickness:m.back_thickness};
+ o.working_dimensions_status='owner_measured_outer_envelope_internal_width_and_depth_reference_unresolved';
+ o.geometry_status='owner_measured_envelope_photo_detail_partial_internal_chain';
+ o.actual_coordinates_mm=null;o.placement_status='previous_working_anchor_rear_contact_and_right_gap_reported';
+ o.anchor='Previous working wall anchor retained; owner reports rear flush and right gap, exact gap and longitudinal datum unmeasured.';
+ o.photo_detail_profile={...o.photo_detail_profile,status:'owner_measured_envelope_detail_partial',hook_counts_by_local_y:[3,3,3],left_section_count_status:'owner_confirmed',working_upper_board_height_mm:m.hook_board_height,working_upper_board_projection_mm:m.hook_board_thickness};
+ o.section_layout={clear_widths_mm:ws,right_width_reported_mm:m.clear_right_reported,right_width_status:'derived_working_not_owner_confirmed',assumption:'no width overhang; four full-thickness dividers',depth_rear_offset_mm:depthOffset,depth_offset_status:'working_interpretation_not_confirmed'};
+ o.drawer_type=m.drawer_type;o.drawer_geometry_status='closed_fronts_only_internal_hardware_unmeasured';
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  // Runtime derived bodies must be rebuilt from source on every load.
@@ -4818,6 +4865,7 @@ function openDatabase(D,db){
  reconcileFinalRoomAreas(db);
  syncFinalElevationSchedules(db);
  applyArchiveExclusions(db);
+ syncMeasuredEntryCoatRack(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  resolveOfficeLivingPartition(db);

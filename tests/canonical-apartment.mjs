@@ -1227,12 +1227,18 @@ assert.ok(Math.abs(Math.max(...thresholdY)-Math.min(...thresholdY)-1315)<.01,'Th
 for(const id of [65,66,67,68,85]){assert.ok(!r.objects.some(q=>q.id===id),'Obsolete hall wall lamp '+id);assert.ok(geometry.skipObjects.has(id),'Obsolete hall mesh '+id);}
 const hallRack=r.photo_objects.find(q=>q.id===13128);
 assert.ok(hallRack?.parts.length>30&&engine.isHideableFurniture(hallRack),'Existing hall tree missing from furniture');
-assert.equal(hallRack.actual_dimensions_mm,null,'Do not certify photo-estimated rack dimensions');
+assert.deepEqual(hallRack.actual_dimensions_mm,[374,1780,1813]);
+assert.equal(hallRack.section_layout.right_width_reported_mm,50);
+assert.equal(hallRack.section_layout.right_width_status,'derived_working_not_owner_confirmed');
+assert.deepEqual(hallRack.section_layout.clear_widths_mm,[547,567,558]);
+assert.equal(hallRack.drawer_type,'pull_out');
+assert.equal(hallRack.part_roles.filter(x=>x==='drawer_front').length,3);
+assert.equal(hallRack.owner_measurements_mm.seat_height,386);
 assert.equal(hallRack.part_roles.filter(x=>x==='horizontal_grain_hook_board').length,3);
-assert.equal(hallRack.part_roles.filter(x=>x==='upper_hook').length,8);
-assert.equal(hallRack.part_roles.filter(x=>x==='lower_hook').length,8);
+assert.equal(hallRack.part_roles.filter(x=>x==='upper_hook').length,9);
+assert.equal(hallRack.part_roles.filter(x=>x==='lower_hook').length,9);
 assert.ok(hallRack.parts.every((p,i)=>!['upper_hook','lower_hook'].includes(hallRack.part_roles[i])||p[7]?.shape==='tube_path'));
-assert.deepEqual(hallRack.working_dimensions_mm,[1560,339,2020]);
+assert.deepEqual(hallRack.working_dimensions_mm,[1780,374,1813]);
 assert.ok(read('office-update-loader.js').includes('col=htRackFinish(col,color.rgb,world,nn,objectId)'),'Hall rack grain not wired to renderer');
 
 assert.ok(r.architecture.some(q=>q.id==='entry-kitchen-globe-preview'&&q.room_id===3),'Second hall globe missing');
