@@ -1290,6 +1290,30 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
  }
 }
 console.log('Photo-identified wardrobe reference checked against installed casing triangles');
+{
+ const q=r.living_measured_casing_audit;
+ if(q){
+  const check=(R,V)=>{
+   const a=R.living_measured_casing_audit,pts=id=>V.working.surfaces.filter(x=>x.entity_id===id).flatMap(x=>x.pts);
+   const lo=Math.min(...pts(a.source_ids[0]).map(p=>p[1])),hi=Math.max(...pts(a.source_ids[1]).map(p=>p[1]));
+   const frame=R.photo_objects.find(x=>x.id===13101).parts.find(p=>p[3]===35&&p[4]===26&&p[5]>400)[1];
+   const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,'Living casing independent physical plane');
+   near(a.actual_depth_mm,hi-lo);near(a.actual_signed_offset_mm,frame-lo);near(a.depth_residual_mm,hi-lo-a.observed_depth_mm);near(a.offset_residual_mm,frame-lo-a.observed_signed_offset_mm);
+   near(a.remaining_chain_residual_mm,R.living_measured_depth_audit.required_reference_corner_y_mm-frame+a.observed_signed_offset_mm-a.observed_depth_mm);
+   assert.ok(a.plan_matches_mesh);assert.equal(a.field_verified,false);return a;
+  };
+  check(r,view);
+  const fixture=JSON.parse(read('apartment-db.json')),v={};
+  const source=fixture.survey.additional_surveys.find(x=>x.id==='wardrobe').length_reference.corridor_photo_observation;
+  source.casing_outer_to_outer_depth_mm+=10;source.corridor_casing_to_cupboard_frame_signed_offset_mm+=3;
+  win.HomeTwinWorking.openDatabase(v,fixture);const a=check(fixture.records,v);
+  assert.ok(Math.abs(a.remaining_chain_residual_mm-q.remaining_chain_residual_mm+7)<1e-6,'Measured casing target must track both independent observations');
+  const snapshot=JSON.stringify(a);win.HomeTwinWorking.openDatabase(v,fixture);assert.equal(JSON.stringify(check(fixture.records,v)),snapshot,'Measured casing audit must be idempotent');
+  assert.throws(()=>check(r,{working:{...view.working,surfaces:view.working.surfaces.map(x=>x.entity_id===q.source_ids[0]?{...x,pts:x.pts.map(p=>[p[0],p[1]+1,p[2]])}:x)}}),/Living casing independent physical plane/);
+ }
+}
+console.log('Living owner-measured casing depth and cupboard plane audited from actual mesh, mutation/reopen and negative fixture');
+
 
 
 // BR-03: provenance and common floor invariants, not a field survey.

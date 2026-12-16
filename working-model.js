@@ -2559,6 +2559,22 @@ function auditWardrobePhotoDatum(db){
  const [lo,hi]=ext(wall,1),onWall=c.y[0]>=lo-.01&&y<=hi+.01;
  r.wardrobe_photo_datum_audit={observation_id:photo.id,casing_id:c.id,wall_id:side.id,visible_corner_xy_mm:[x,y],casing_depth_interval_mm:c.y,edge_to_wall_gap_mm:gap,plan_matches_mesh:planMatches,edge_on_wall_return:onWall,required_corner_y_mm:d.required_reference_corner_y_mm,physical_wardrobe_length_mm:d.wardrobe_end_y_mm-y,observed_wardrobe_length_mm:s.length_mm,physical_length_residual_mm:res,required_shift_mm:d.required_reference_corner_y_mm-y,closed_leaf_room_face_y_mm:leaf[1],status:Math.abs(res)<.01&&gap<.01&&planMatches&&onWall?'geometry_agrees_with_photo_datum':'unresolved_physical_datum_conflict',field_verified:false};
 }
+// HT-Z2-B01-03: compare owner measurements to the installed casing meshes, not a nominal door plane.
+function auditLivingMeasuredCasingPlanes(db){
+ const r=db.records,s=db.survey.additional_surveys.find(q=>q.id==='wardrobe'),o=s?.length_reference?.corridor_photo_observation;
+ if(o?.measurement_observation?.source_status!=='owner_measured')return;
+ const f=r.plan_features.find(q=>q.kind==='door_opening_symbol'&&q.entity_id==='living-entry');
+ const get=id=>r.architecture.find(q=>q.id===id).triangles.flat();
+ const nearId='living-entry-shared-frame-trim-room-right-edges',farId='living-entry-shared-frame-trim-hall-right-edges';
+ const near=ext(get(nearId),1)[0],far=ext(get(farId),1)[1];
+ const frame=r.photo_objects.find(q=>q.id===13101).parts.filter(q=>q[3]===35&&q[4]===26&&q[5]>400);
+ assert(frame.length===12&&frame.every(q=>Math.abs(q[1]-frame[0][1])<.001),'Measured cupboard frame plane');
+ const F=frame[0][1],A=o.casing_outer_to_outer_depth_mm,B=o.corridor_casing_to_cupboard_frame_signed_offset_mm;
+ assert(Number.isFinite(A)&&A>0&&Number.isFinite(B),'Measured living casing planes');
+ const planNear=ext(f.casings.find(q=>q.entity_id===nearId).points,1)[0],planFar=ext(f.casings.find(q=>q.entity_id===farId).points,1)[1];
+ const required=r.living_measured_depth_audit.required_reference_corner_y_mm,targetNear=F-B,targetFar=targetNear+A;
+ r.living_measured_casing_audit={observation_id:o.measurement_observation.id,source_ids:[nearId,farId,13101],near_y_mm:near,far_y_mm:far,cupboard_frame_y_mm:F,observed_depth_mm:A,actual_depth_mm:far-near,depth_residual_mm:far-near-A,observed_signed_offset_mm:B,actual_signed_offset_mm:F-near,offset_residual_mm:F-near-B,plan_matches_mesh:Math.abs(planNear-near)<.001&&Math.abs(planFar-far)<.001,required_near_y_mm:required-A,required_far_y_mm:required,target_near_from_cupboard_y_mm:targetNear,target_far_from_cupboard_y_mm:targetFar,remaining_chain_residual_mm:required-targetFar,field_verified:false};
+}
 function anchorWardrobeToLivingCorner(db){
  const r=db.records,wardrobe=r.rooms.find(q=>q.id===9),living=r.rooms.find(q=>q.id===5);
  const survey=db.survey.additional_surveys.find(q=>q.id==='wardrobe'),reference=survey?.length_reference;
@@ -5503,6 +5519,7 @@ function openDatabase(D,db){
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);
+ auditLivingMeasuredCasingPlanes(db);
  resolveOfficeLivingPartition(db);
  normalizeLivingStraightCornerSkin(db);
  conformLivingCornerEdge(db);

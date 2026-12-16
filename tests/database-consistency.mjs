@@ -103,6 +103,16 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
  report('living-measured-depth-physical-partition',north-farY,db.survey.living_main_zone_depth.value_mm,p.linear_tolerance_mm,'mm');
 }
 
+// Owner-measured living casing constraints, checked against installed geometry.
+{
+ const q=r.living_measured_casing_audit;
+ if(q){
+  assert.ok(q.plan_matches_mesh,'Living casing plan/mesh mismatch');
+  report('living-casing-outer-depth',q.actual_depth_mm,q.observed_depth_mm,p.linear_tolerance_mm,'mm');
+  report('living-casing-cupboard-flush',q.actual_signed_offset_mm,q.observed_signed_offset_mm,p.linear_tolerance_mm,'mm');
+  report('living-casing-wardrobe-datum',r.wardrobe_photo_datum_audit.physical_wardrobe_length_mm,r.wardrobe_photo_datum_audit.observed_wardrobe_length_mm,p.linear_tolerance_mm,'mm');
+ }
+}
 const a=room.measurement.upper_entrance_recess;
 if(a.upper_recess_geometry){
  const s=a.upper_recess_geometry,y=s.lower_wall_world_y_mm,x=a.design_candidate.anchor.world_x_left-a.width_mm,z=s.bottom_world_z_mm,face=id=>r.architecture.find(q=>q.id===id);
