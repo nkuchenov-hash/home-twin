@@ -3721,6 +3721,13 @@ function applyBedroomDoorSurvey(db){
  const fit=(items,k,a,b)=>{const [l,h]=span(items,k);assert(h>l,'bedroom survey part');map(items,v=>{const q=v.slice();q[k]=mix(a,b,(v[k]-l)/(h-l));return q;});};
  const center=(f.points[0][0]+f.points[1][0])/2,il=center-p.clear_width_mm/2,ir=center+p.clear_width_mm/2,head=z+p.clear_height_mm,top=head+p.top_casing_height_mm;
  const old=d.working_leaf_dimensions_mm.slice(),hinge=f.swing.points[0],leafLeft=center-p.leaf_width_mm/2,leafRight=center+p.leaf_width_mm/2,bottom=z+p.bottom_gap_mm;
+ // Casing opening and clear passage are physically different sections.
+ // Photos show a stepped profile; allocation of the 10 mm difference
+ // between the two sides is unmeasured, so use a symmetric preview only.
+ const frontOpening=p.corridor_outer_width_mm-p.corridor_casing_left_mm-p.corridor_casing_right_mm;
+ const extra=frontOpening-p.clear_width_mm;
+ assert(extra>=0,'Bedroom casing opening smaller than clear passage');
+ const offset=extra/2,frontL=il-offset,frontR=ir+offset;
  // Interpret the measured depth as ending at the corridor-facing leaf face.
  const leafBack=y+p.frame_depth_mm+p.casing_thickness_mm-p.closed_leaf_depth_from_corridor_casing_face_mm,leafFront=leafBack-p.leaf_thickness_mm;
  map(r.architecture.filter(q=>q.id.startsWith(pre+'leaf-')),v=>[leafRight+(v[0]-hinge[0])*p.leaf_width_mm/old[0],leafFront+(v[1]-hinge[1])*p.leaf_thickness_mm/old[1],bottom+(v[2]-z-10)*p.leaf_height_mm/old[2]]);
@@ -3729,10 +3736,22 @@ function applyBedroomDoorSurvey(db){
  for(const q of [left,right])fit(q,2,z,head+th);fit(header,2,head,head+th);
  for(const [side,a,b,dep0,dep1] of [['room',p.bedroom_casing_left_mm,p.bedroom_casing_right_mm,y-p.casing_thickness_mm,y],['hall',p.corridor_casing_right_mm,p.corridor_casing_left_mm,Y,Y+p.casing_thickness_mm]]){
   const ll=part('trim-'+side+'-left'),rr=part('trim-'+side+'-right'),hh=part('trim-'+side+'-head');
-  fit(ll,0,il-a,il);fit(rr,0,ir,ir+b);fit(hh,0,il,ir);
+  const l=side==='hall'?frontL:il,u=side==='hall'?frontR:ir;
+  fit(ll,0,l-a,l);fit(rr,0,u,u+b);fit(hh,0,l,u);
   for(const q of [ll,rr,hh])fit(q,1,dep0,dep1);
   fit(ll,2,z,top);fit(rr,2,z,top);fit(hh,2,head,top);
  }
+ // The old casing mesh covered the end of each lining. Expose only the
+ // narrow wood return between the distinct clear and front inner edges.
+ // These are finish faces, not new structural filler or hidden masonry.
+ r.architecture=r.architecture.filter(q=>!q.id.startsWith('bedroom-entry-casing-reveal-step-'));
+ const ids=[];
+ for(const [name,l,u] of [['right-from-corridor',frontL,il],['left-from-corridor',ir,frontR]]){
+  if(u-l<1e-8)continue;
+  const id='bedroom-entry-casing-reveal-step-'+name,c=[[l,Y,z],[u,Y,z],[u,Y,head],[l,Y,head]];
+  r.architecture.push({id,room_id:1,parent_opening_id:d.id,kind:'door_stop',material_id:'interior-door-common-v1',color:r.interior_door_template.samples.stile.rgb.concat(255),triangles:[[c[0],c[1],c[2]],[c[0],c[2],c[3]]],source_status:'photo_confirmed_step_equal_side_allocation_provisional',field_verified:false,render_only:true});ids.push(id);
+ }
+ d.element_ids=[...d.element_ids.filter(id=>!id.startsWith('bedroom-entry-casing-reveal-step-')),...ids];
  for(const [name,a,b,c,e] of [['left',il,leafLeft+4,z,head],['right',leafRight-4,ir,z,head],['head',leafLeft+4,leafRight-4,bottom+p.leaf_height_mm-4,head]]){
   const items=r.architecture.filter(q=>q.id.startsWith('local-door-rebate-bedroom-entry-jamb-'+name+'-'));
   if(items.length){fit(items,0,a,b);fit(items,2,c,e);const dep=span(items,1),t=dep[1]-dep[0];fit(items,1,leafBack+.5,leafBack+.5+t);}
@@ -3742,7 +3761,7 @@ function applyBedroomDoorSurvey(db){
  Object.assign(f,{points:[[il,y],[ir,y],[ir,Y],[il,Y]],width_mm:p.clear_width_mm,closed_leaf:closed,swing,status:'owner_measured_clear_width_archive_placement_provisional'});
  Object.assign(d,{actual_leaf_dimensions_mm:[p.leaf_width_mm,p.leaf_thickness_mm,p.leaf_height_mm],working_leaf_dimensions_mm:[p.leaf_width_mm,p.leaf_thickness_mm,p.leaf_height_mm],actual_opening_direction:p.opening_direction,actual_hinge_side:p.hinge_side_from_corridor+'_from_corridor',owner_survey_id:p.id,actual_clear_width_mm:p.clear_width_mm,actual_clear_height_mm:p.clear_height_mm,actual_frame_depth_mm:p.frame_depth_mm});
  Object.assign(r.local_door_rebate_audit.find(q=>q.id===d.id),{opening_width_mm:p.clear_width_mm,leaf_width_mm:p.leaf_width_mm,side_gaps_mm:[leafLeft-il,ir-leafRight],head_gap_mm:head-bottom-p.leaf_height_mm});
- r.bedroom_door_survey_audit={id:d.id,survey_id:p.id,field_verified:false,anchor_status:'archive_clear_center_and_bedroom_wall_face_provisional',working_frame_depth_mm:Y-y,measured_frame_depth_mm:p.frame_depth_mm,frame_depth_residual_mm:p.frame_depth_mm-(Y-y),target_corridor_wall_y_mm:y+p.frame_depth_mm,archive_corridor_return_y_mm:Y,clear_width_mm:p.clear_width_mm,clear_height_mm:p.clear_height_mm,outer_trim_height_mm:p.clear_height_mm+p.top_casing_height_mm,measured_corridor_outer_width_mm:p.corridor_outer_width_mm,unallocated_casing_to_clear_width_mm:p.corridor_outer_width_mm-p.clear_width_mm-p.corridor_casing_left_mm-p.corridor_casing_right_mm,leaf_face_reference_status:'corridor_facing_leaf_surface_interpreted_from_measurement',unresolved:['corridor wall return depth and absolute corner anchor','10 mm difference between clear opening and casing inner edges','concealed rough opening and rebate profile'],source_refs:['face-3436129','face-3434623','face-3436164','face-3434118']};
+ r.bedroom_door_survey_audit={id:d.id,survey_id:p.id,field_verified:false,anchor_status:'archive_clear_center_and_bedroom_wall_face_provisional',working_frame_depth_mm:Y-y,measured_frame_depth_mm:p.frame_depth_mm,frame_depth_residual_mm:p.frame_depth_mm-(Y-y),target_corridor_wall_y_mm:y+p.frame_depth_mm,archive_corridor_return_y_mm:Y,clear_width_mm:p.clear_width_mm,clear_height_mm:p.clear_height_mm,outer_trim_height_mm:p.clear_height_mm+p.top_casing_height_mm,measured_corridor_outer_width_mm:p.corridor_outer_width_mm,unallocated_casing_to_clear_width_mm:extra,corridor_casing_inner_width_mm:frontOpening,working_casing_to_clear_side_offsets_mm:[offset,offset],side_offset_status:'equal_preview_split_not_field_measured',leaf_face_reference_status:'corridor_facing_leaf_surface_interpreted_from_measurement',unresolved:['corridor wall return depth and absolute corner anchor','individual side offsets between 840 mm casing opening and 830 mm clear opening','concealed rough opening and rebate profile'],source_refs:['face-3436129','face-3434623','face-3436164','face-3434118']};
 }
 
 function syncDoorConstructionSections(r){
@@ -4092,6 +4111,19 @@ function fitDoorCasingsAndLeafSections(r){
   }
  }
  r.door_casing_mitre_audit=miters;
+ const bed=r.bedroom_door_survey_audit;
+ if(bed){
+  const f=r.plan_features.find(q=>q.entity_id==='bedroom-entry'&&q.kind==='door_opening_symbol'),d=r.rooms.find(q=>q.id===1).geometry.openings.find(q=>q.id==='bedroom-entry');
+  const hall=f.casings.slice(2),L=ext(hall[0].points,0),R=ext(hall[1].points,0),Y=ext(hall.flatMap(q=>q.points),1);
+  const F=ext(f.closed_leaf,1),J=ext(f.jambs.flat(),1);
+  const wall=r.architecture.find(q=>q.id==='face-3435161'),side=r.architecture.find(q=>q.id==='face-3436594');
+  const wallY=ext(wall.triangles.flat(),1)[0],cornerX=ext(side.triangles.flat(),0)[0];
+  Object.assign(bed,{working_casing_inner_width_mm:R[0]-L[1],working_corridor_outer_width_mm:R[1]-L[0],working_corridor_casing_widths_right_left_mm:[L[1]-L[0],R[1]-R[0]],working_leaf_depth_from_casing_face_mm:Y[1]-F[1],working_frame_depth_mm:J[1]-J[0],corridor_main_wall_reference_y_mm:wallY,corridor_main_wall_reference_source:'face-3435161',candidate_wall_depth_if_flush_mm:wallY-J[0],candidate_depth_residual_if_flush_mm:bed.measured_frame_depth_mm-(wallY-J[0]),candidate_right_corner_reference_x_mm:cornerX,candidate_corner_source:'face-3436594',candidate_corner_field_verified:false});
+  // The target local envelope is fully constrained by measured outer,
+  // clear and casing dimensions; the global pose is not yet resolved.
+  const target=bed.measured_corridor_outer_width_mm;
+  bed.target_local_profile_mm={corridor_outer:[0,target],corridor_casing_inner:[30,target-70],clear:[30+bed.working_casing_to_clear_side_offsets_mm[0],target-70-bed.working_casing_to_clear_side_offsets_mm[1]],frame_depth:[0,bed.measured_frame_depth_mm],reference:'world X increases from corridor right to left; equal step split provisional'};
+ }
 }
 
 

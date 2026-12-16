@@ -1335,3 +1335,18 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
  near(bounds(trim,2)[1]-d.working_opening_bounds_mm[2],2094);near(bounds(trim,1)[1]-bounds(trim,1)[0],10);near(q.frame_depth_residual_mm,165);near(q.unallocated_casing_to_clear_width_mm,10);assert.equal(q.field_verified,false);
  console.log('PASS: measured bedroom door geometry, unresolved depth retained');
 }
+
+
+{
+ const q=r.bedroom_door_survey_audit,p=db.survey.photo_surveys.find(x=>x.room_id===1).door_photo_profile.owner_survey_2026_12_16;
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<.001,'Bedroom fitted profile '+a+' != '+b);
+ near(q.working_casing_inner_width_mm,p.corridor_outer_width_mm-p.corridor_casing_left_mm-p.corridor_casing_right_mm);
+ near(q.working_casing_inner_width_mm-q.clear_width_mm,q.unallocated_casing_to_clear_width_mm);
+ const faces=r.architecture.filter(x=>x.id.startsWith('bedroom-entry-casing-reveal-step-'));
+ assert.equal(faces.length,2);
+ for(const face of faces){assert.ok(result.working.surfaces.some(s=>s.entity_id===face.id));assert.equal(face.field_verified,false);}
+ near(q.working_leaf_depth_from_casing_face_mm+q.frame_depth_residual_mm,p.closed_leaf_depth_from_corridor_casing_face_mm);
+ assert.ok(q.working_corridor_outer_width_mm<p.corridor_outer_width_mm,'Existing hall wall conflict unexpectedly disappeared');
+ assert.equal(q.candidate_corner_field_verified,false);
+ console.log('PASS: independent casing and clear widths, physical reveal step, remaining wall-fit errors visible');
+}
