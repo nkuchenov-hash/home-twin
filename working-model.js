@@ -5409,6 +5409,30 @@ function syncShowerMeasuredFinish(db){
   room.geometry.shower_contour_audit={source_id:observations.id,length,width,rectangular_target_area_m2:observations.length_mm*observations.width_mm/1e6,working_inner_area_m2:room.geometry.ceiling.area_m2,door:{observed_mm:observations.clear_door_mm,raw_input:observations.raw_door_input,status:observations.door_input_status,physical_passage:room.geometry.openings?.find(q=>q.id==='shower-entry')?.clear_passage??null},absolute_plane_placement_status:observations.absolute_plane_placement_status,field_verified:false};
  }
 
+ // SH-Q02: D is wall-plane to wall-plane; E/F end at OUTER casing edges.
+ // Determine physical side by world X, not inherited room/hall labels.
+ const entry=m.entry_observations;
+ if(entry){
+  const facePlane=(id,axis)=>{
+   const pts=r.architecture.find(q=>q.id===id)?.triangles.flat()??[];
+   assert(pts.length>0&&pts.every(p=>Math.abs(p[axis]-pts[0][axis])<.001),'SH-Q02 planar reference '+id);
+   return pts[0][axis];
+  };
+  const planes=entry.depth_reference.map(id=>facePlane(id,0));
+  const parts=r.architecture.filter(q=>q.id.startsWith('shower-entry-shared-frame-trim-')&&q.id.endsWith('-right-edges')).map(q=>({id:q.id,pts:q.triangles.flat()})).sort((a,b)=>Math.max(...a.pts.map(p=>p[0]))-Math.max(...b.pts.map(p=>p[0])));
+  assert(parts.length===2&&Math.max(...parts[0].pts.map(p=>p[0]))<=planes[0]+.001&&Math.min(...parts[1].pts.map(p=>p[0]))>=planes[1]-.001,'SH-Q02 physical casing sides');
+  const casing=parts.map(q=>Math.max(...q.pts.map(p=>p[1])));
+  const corners=[facePlane(entry.corridor_corner_reference,1),facePlane(entry.room_corner_reference,1)];
+  const row=(id,actual,observed,refs,points)=>({id,actual_mm:actual,observed_mm:observed,residual_mm:actual-observed,source_refs:refs,points_xy_mm:points,field_verified:Math.abs(actual-observed)<=db.meta.consistency_policy.linear_tolerance_mm});
+  room.geometry.shower_entry_observation_audit={
+   source_id:entry.id,placement_status:entry.placement_status,
+   depth:row('shower-entry-depth',planes[1]-planes[0],entry.depth_mm,entry.depth_reference,planes.map(x=>[x,(casing[0]+casing[1])/2])),
+   room_offset:row('shower-room-corner-to-casing',corners[1]-casing[1],entry.room_corner_to_outer_casing_mm,[entry.room_corner_reference,parts[1].id],[[planes[1],corners[1]],[planes[1],casing[1]]]),
+   corridor_offset:row('shower-corridor-corner-to-casing',corners[0]-casing[0],entry.corridor_corner_to_outer_casing_mm,[entry.corridor_corner_reference,parts[0].id],[[planes[0],corners[0]],[planes[0],casing[0]]]),
+   field_verified:false
+  };
+ }
+
  const previews={};
  const materialize=(a,axes,offset,f,isFloor)=>{
   const list=[];for(const tri of a.triangles){
