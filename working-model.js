@@ -4019,33 +4019,15 @@ function normalizeLivingStraightCornerSkin(db){
   g.q.triangles=[...keep.map(q=>q.t),...triangles];
   g.q.triangle_colors=[...keep.map(q=>q.color),...triangles.map(()=>color.slice())];
  }
- // Exact union of the canonical room-facing rectangles. This is a
- // derived tessellation, not another editable wall or a depth-offset mask.
- // Keep the source triangles available for subsequent geometric rebuilds;
- // the 3D compiler emits each physical boundary exactly once.
- const owner='living-left-wall-continuous-skin',union=[];
- for(let i=0;i<levels.length-1;i++){
-  const z=levels[i],Z=levels[i+1],ranges=[];
-  for(const g of groups.filter(g=>g.zs[0]<=z&&g.zs[1]>=Z)){
-   const tail=ranges.at(-1);
-   if(tail&&Math.abs(tail[1]-g.ys[0])<1e-8)tail[1]=g.ys[1];
-   else ranges.push(g.ys.slice());
-  }
-  for(const [a,b] of ranges)union.push(...quad(a,b,z,Z));
- }
- const originalArea=groups.reduce((sum,g)=>sum+g.A,0),unionArea=union.reduce((sum,t)=>sum+areaYZ(t),0);
- assert(Math.abs(unionArea-originalArea)<1e-6,'living corner exact skin union area');
- const replaced=Object.fromEntries(groups.map(g=>[g.q.id,g.q.triangles.map((t,i)=>t.every(p=>Math.abs(p[0]-x)<1e-8&&p[1]>=start-1e-8)?i:-1).filter(i=>i>=0)]));
- r.living_left_wall_boundary={id:owner,kind:'architecture',room_id:5,color:color.slice(),triangles:union,source_refs:ids.slice(),replaced_triangle_indices:replaced,source_status:'calculated_exact_union_of_existing_room_facing_planes',field_verified:false};
  const room=r.rooms.find(q=>q.id===5),floor=r.floors.find(q=>q.id===room.geometry.floor_id),floorFace=r.architecture.find(q=>q.id==='floor-room-5');
  const y0=groups[0].ys[0],y1=groups.at(-1).ys[1],width=y1-y0,height=room.geometry.ceiling_plane_z_mm-floorFace.triangles[0][0][2];
  assert(Math.abs(Math.max(...floor.rings.flat().map(p=>p[1]))-y1)<1e-6&&height>0,'living corner elevation physical endpoints');
  const e=r.elevations.find(q=>q.id==='living-left-wall'),g=e.geometry;
  g.archive_width_mm??=g.width;g.width=width;g.height=height;g.faces=faces.map(q=>q.source_ref);g.rings=[[[[0,0],[width,0],[width,height],[0,height]]]];
- g.source_status='calculated_from_continuous_room_facing_wall_not_field_measured';g.physical_surface_id=owner;
+ g.source_status='calculated_from_continuous_room_facing_wall_not_field_measured';
  const row=e.measurements.find(q=>q[0]==='Длина основной плоскости');assert(row,'living left elevation measurement');
  row[1]=Math.round(width*1000)/1000;row[2]='расчёт по итоговой геометрии, не обмер';
- r.living_straight_corner_skin_audit={physical_surface_id:owner,source_rectangles:groups.map(g=>({id:g.q.id,y_mm:g.ys,z_mm:g.zs,area_mm2:g.A})),union_area_mm2:unionArea,source_refs:ids,finish_reference:faces[3].id,intervals_mm:groups.map(g=>g.ys),vertical_levels_mm:levels,projected_area_mm2:groups.reduce((sum,g)=>sum+g.A,0),elevation_width_mm:width,source_status:'calculated_from_existing_room_facing_planes',field_verified:false};
+ r.living_straight_corner_skin_audit={source_refs:ids,finish_reference:faces[3].id,intervals_mm:groups.map(g=>g.ys),vertical_levels_mm:levels,projected_area_mm2:groups.reduce((sum,g)=>sum+g.A,0),elevation_width_mm:width,source_status:'calculated_from_existing_room_facing_planes',field_verified:false};
 }
 
 function architecturalPlan(r){
@@ -4507,9 +4489,8 @@ function openDatabase(D,db){
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  resolveOfficeLivingPartition(db);
- delete db.records.living_left_wall_boundary;
  normalizeLivingStraightCornerSkin(db);
- const r=db.records,m=db.meta,skin=r.living_left_wall_boundary;db.derived_dimensions=calculateDatabase(db);
+ const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
  const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));
  const roomWork=Object.fromEntries(r.rooms.filter(x=>x.working).map(x=>[String(x.id),x.working]));
@@ -4526,7 +4507,7 @@ function openDatabase(D,db){
  const seatedDiagnostic=bathroomSeatedAdultDiagnostic(r);
  if(seatedDiagnostic)D.photo_layer.objects.push(seatedDiagnostic);
  D.room_measurements=room_measurements;
- D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.flatMap((pts,i)=>skin?.replaced_triangle_indices[a.id]?.includes(i)?[]:[{pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}])),...(skin?skin.triangles.map(pts=>({pts,color:skin.color,kind:skin.kind,status:skin.source_status,entity_id:skin.id,source_refs:skin.source_refs})):[]),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
+ D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
  // A migrated body may not be independently changed by a legacy transform.
  for(const body of r.resolved_geometry?.solids||[]){
   const mesh=r.architecture.find(q=>q.id===body.id),section=r.walls.find(q=>q.id===body.id),expected=prismWallRecord(body,PLAN_CUT_WORLD_Z_MM);
