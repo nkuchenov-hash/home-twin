@@ -3772,7 +3772,7 @@ function syncWardrobeCabinetDepth(db){
  const x=ext(piers[0].rings.flat(),0)[1];
  // The throat at the jamb plane is distinct from the projected aisle interval
  // further inside the room; a handle behind the jamb cannot narrow the opening.
- const crossing=[...near.parts,...far.parts].filter(p=>p[0]<x-1e-7&&p[0]+p[3]>x+1e-7&&p[1]<J&&p[1]+p[4]>j);
+ const crossing=[...near.parts,...far.parts].filter(p=>p[0]<=x+1e-7&&p[0]+p[3]>x+1e-7&&p[1]<J&&p[1]+p[4]>j);
  const cuts=crossing.map(p=>[Math.max(j,p[1]),Math.min(J,p[1]+p[4])]).sort((a,b)=>a[0]-b[0]);let covered=0,end=j;
  for(const [a,b] of cuts){if(b>end){covered+=b-Math.max(a,end);end=b;}}
  Object.assign(c,{working_depth_mm:depth,actual_depth_mm:depth,clearance_between_units_mm:f-N,clearance_between_cabinet_projections_mm:fp-NP,opening_clear_mm:opening,working_recess_mm:recess,entry_clear_between_cabinet_bodies_mm:clear(N,f),entry_clear_including_estimated_handles_mm:clear(NP,fp),structural_throat_clear_mm:opening-covered,structural_throat_status:'calculated_at_jamb_plane_not_field_verified',cabinet_front_entry_overlap_mm:{south:Math.max(0,-recess[0]),north:Math.max(0,-recess[1])},internal_length_model_mm:F-n});
