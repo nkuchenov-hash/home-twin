@@ -231,9 +231,11 @@ try {
  if(!side||!front||!(a.extension_mm>0))throw Error('Zone 5 upper geometry sources missing');
  const middle=f=>(f.span_mm[0]+f.span_mm[1])/2;
  const S=[side.plane_mm,middle(side),z],F=[middle(front),front.plane_mm,z];
+ const h=a.hall_header,H=[middle(h),h.plane_mm,z];
  return [
   {name:'outer-side-upper',entity:side.id,target:S,pos:[S[0]-600,S[1]-500,a.ceiling_z_mm-60],fov:55},
-  {name:'front-return-upper',entity:front.id,target:F,pos:[F[0]-600,F[1]-1100,a.floor_z_mm+1600],fov:55}
+  {name:'front-return-upper',entity:front.id,target:F,pos:[F[0]-600,F[1]-1100,a.floor_z_mm+1600],fov:55},
+  {name:'hall-header-upper',entity:h.id,target:H,pos:[h.span_mm[0]+400,h.plane_mm-700,a.floor_z_mm+1600],fov:55}
  ];
 };
   const views=makeViews(a),floor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3).geometry.floor_id);
@@ -252,7 +254,16 @@ try {
   assert.ok(v.state.batches>0&&v.capture.png.startsWith('data:image/png;base64,'));
   fs.writeFileSync(out+'/zone-5-'+v.name+'.png',Buffer.from(v.capture.png.split(',')[1],'base64'));
   v.capture={width:v.capture.width,height:v.capture.height,pose:v.capture.pose};
+  if(v.name==='outer-side-upper'){
+   // Preserve the exact old camera for visual comparison. The repaired
+   // hall header must now intercept its ray before the side behind it.
+   const h=await frame.evaluate(()=>window.twinGeometry.database.records.large_cupboard_outer_height_audit.hall_header);
+   const p=v.center?.pointMm,d=v.target.map((x,j)=>x-v.pos[j]),t=(h.plane_mm-v.pos[1])/d[1],expected=v.pos.map((x,j)=>x+t*d[j]);
+   assert.ok(t>0&&t<1&&p&&Math.hypot(...p.map((x,j)=>x-expected[j]))<2&&Math.abs(p[1]-h.plane_mm)<.002&&p[0]>h.span_mm[0]&&p[0]<h.span_mm[1]&&p[2]>h.z_mm[0]&&p[2]<h.z_mm[1],'C05 repaired header must occlude old camera ray '+JSON.stringify(v.center));
+   v.expectedOcclusion={entity:h.id,expected,actual:p};
+  }else{
   assert.ok(v.center&&v.targetHitDistanceMm<8&&v.center.pointMm[2]>v.stripZ[0]&&v.center.pointMm[2]<v.stripZ[1],'C05 upper strip occluded or missing '+v.name+': '+JSON.stringify(v.center));
+  }
  }
 
  // C05: reproduce the four previously green gap pixels by projecting
@@ -266,19 +277,18 @@ try {
   const im=new Image();im.src=capture.png;await im.decode();
   const canvas=document.createElement('canvas');canvas.width=im.width;canvas.height=im.height;
   const ctx=canvas.getContext('2d');ctx.drawImage(im,0,0);
-  const {yaw,pitch,pos,fov}=pose,F=[Math.cos(yaw)*Math.cos(pitch),Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch)],R=[Math.sin(yaw),-Math.cos(yaw),0],U=[-Math.cos(yaw)*Math.sin(pitch),-Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch)],dot=(a,b)=>a.reduce((s,v,j)=>s+v*b[j],0),k=Math.tan(fov*Math.PI/360);
-  const probes=[.507,.515,.525,.538].map(q=>{
-   const target=[h.span_mm[0]+q*(h.span_mm[1]-h.span_mm[0]),h.plane_mm,h.z_mm[0]+.7],d=target.map((v,j)=>v-pos[j]),depth=dot(d,F);
-   const x=Math.round((1+dot(d,R)/(depth*k*canvas.width/canvas.height))*canvas.width/2-.5),y=Math.round((1-dot(d,U)/(depth*k))*canvas.height/2-.5);
-   if(x<0||x>=canvas.width||y<0||y>=canvas.height)throw Error('C05 seam probe outside camera: '+JSON.stringify({x,y,target}));
+  // Exact original pixels, with unchanged camera and viewport.
+  if(canvas.width!==1028||canvas.height!==1000)throw Error('C05 historical pixel viewport changed');
+  const probes=[[20,490],[80,490],[150,495],[230,495]].map(([x,y])=>{
    const hit=inspection.pick(x,y),rgb=Array.from(ctx.getImageData(x,y,1,1).data).slice(0,3);
-   return {x,y,target,hit,rgb,error_mm:hit?Math.hypot(...hit.pointMm.map((v,j)=>v-target[j])):null};
+   return {x,y,hit,rgb};
   });
   return {state,header:h,probes};
  },result.zone5Upper.find(v=>v.name==='outer-side-upper'));
  assert.equal(result.zone5HeaderSeam.state.glError,0);
  for(const q of result.zone5HeaderSeam.probes){
-  assert.ok(q.hit&&q.error_mm<1,'C05 hall header ray still sees through old gap: '+JSON.stringify(q));
+  const h=result.zone5HeaderSeam.header,p=q.hit?.pointMm;
+  assert.ok(p&&Math.abs(p[1]-h.plane_mm)<.002&&p[0]>h.span_mm[0]&&p[0]<h.span_mm[1]&&p[2]>h.z_mm[0]&&p[2]<h.z_mm[1],'C05 hall header ray still sees through old gap: '+JSON.stringify(q));
   assert.ok(Math.min(...q.rgb)>100&&Math.max(...q.rgb)-Math.min(...q.rgb)<16,'C05 hall header pixel still green/dark: '+JSON.stringify(q));
  }
 
