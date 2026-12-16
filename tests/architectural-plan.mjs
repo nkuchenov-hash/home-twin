@@ -1321,3 +1321,11 @@ console.log('Photo-identified wardrobe reference checked against installed casin
  for(const d of dims)assert.ok(Math.abs(Math.hypot(d.a[0]-d.b[0],d.a[1]-d.b[1])-d.length_mm)<1e-8);
  console.log('BR-03: photo provenance, common floor area and measured door PASS');
 }
+
+{
+ const o=r.rooms.find(q=>q.id===6).measurement.contour_observations;
+ const dims=p.room_dimensions.filter(q=>q.room_id===6);assert.equal(dims.length,2);
+ for(const q of dims){const key=q.axis===0?'length':'width',refs=o[key+'_reference'];const coords=refs.map(id=>r.architecture.find(a=>a.id===id).triangles[0][0][q.axis]).sort((a,b)=>a-b);
+ assert.deepEqual([q.a[q.axis],q.b[q.axis]],coords);assert.deepEqual(q.source_refs,refs);assert.equal(q.observed_mm,o[key+'_mm']);assert.ok(Math.abs(q.residual_mm-(q.length_mm-q.observed_mm))<1e-8);assert.equal(q.reference_planes_match,true);assert.equal(q.source_status,Math.abs(q.residual_mm)<.5?'measured':'calculated_working');}
+ console.log('SH-Q01 physical plan dimensions and owner provenance passed');
+}

@@ -4772,6 +4772,13 @@ function architecturalPlan(r){
    const dimension={id:'room-clear-section-'+room.id+'-'+axis,room_id:room.id,a:A,b:B,length_mm:ab[1]-ab[0],source_status:'calculated_working',axis,overview_eligible:true,dimension_kind:'actual_floor_cross_section',display_offset_mm:0};
    // Explicit semantic linkage: these two sections span the same finished
    // reference planes. Never infer measured provenance from equal lengths.
+   if(room.id===6&&rec?.contour_observations){
+    const o=rec.contour_observations,refs=axis===0?o.length_reference:o.width_reference,target=axis===0?o.length_mm:o.width_mm;
+    const planes=refs.map(id=>{const pts=r.architecture.find(q=>q.id===id)?.triangles.flat()??[];return pts.length&&pts.every(v=>Math.abs(v[axis]-pts[0][axis])<.001)?pts[0][axis]:null;});
+    const samePlanes=planes.every(Number.isFinite)&&Math.abs(ab[0]-Math.min(...planes))<.02&&Math.abs(ab[1]-Math.max(...planes))<.02;
+    const residual=dimension.length_mm-target,confirmed=samePlanes&&Math.abs(residual)<.5;
+    Object.assign(dimension,{source_measurement_id:o.id,source_refs:refs.slice(),observed_mm:target,calculated_mm:dimension.length_mm,residual_mm:residual,reference_planes_match:samePlanes,source_status:confirmed?'measured':'calculated_working',measurement_agreement:confirmed?'confirmed':'unresolved_constraint_conflict'});
+   }
    const observationId=({'room-clear-section-5-1':-9609})[dimension.id];
    if(observationId!=null){
     const measured=r.measurements.find(d=>d.id===observationId&&d.room_id===room.id);
