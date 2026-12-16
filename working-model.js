@@ -5387,7 +5387,7 @@ function syncShowerMeasuredFinish(db){
  for(const [key,axis] of [['face-3437686',1],['face-3437713',0],['face-3439179',1],['face-3439704',0]]){
   const a=r.architecture.find(q=>q.id===key);if(a)materialize(a,[axis,2],[origin[axis],z],wall,false);
  }
- r.shower_finish_preview={source_status:wall.preview_tile_rgba?'owner_measured_module_photo_observed_provisional_palette':'owner_measured_module_provisional_origin_and_archive_colors',layout_verified:false,wall_pitch_mm:wall.pitch_mm,floor_pitch_mm:ff.pitch_mm,base_floor_z_mm:z,ceiling_z_mm:Z,source_surface_ids:Object.keys(previews),surfaces:previews};
+ r.shower_finish_preview={source_status:wall.preview_tile_rgba?'owner_measured_module_photo_observed_provisional_palette':'owner_measured_module_provisional_origin_and_archive_colors',layout_verified:false,wall_pitch_mm:wall.pitch_mm,floor_pitch_mm:ff.pitch_mm,base_floor_z_mm:z,ceiling_z_mm:Z,texture_grids:{10:[...origin,...ff.pitch_mm],11:[origin[0],z,...wall.pitch_mm],12:[origin[1],z,...wall.pitch_mm]},texture_joints:{10:[0,0,0,ff.grout_mm],11:[0,0,0,wall.grout_mm],12:[0,0,0,wall.grout_mm]},source_surface_ids:Object.keys(previews),surfaces:previews};
 }
 
 function openDatabase(D,db){

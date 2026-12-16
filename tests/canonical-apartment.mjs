@@ -1417,3 +1417,16 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
  assert.equal(q.candidate_corner_field_verified,false);
  console.log('PASS: independent casing and clear widths, physical reveal steps, measured finished envelope');
 }
+
+{
+ // A source database has no derived shower preview before the iframe is compiled.
+ const raw=JSON.parse(read('apartment-db.json')),r0=raw.records,mini={db:{records:{rooms:r0.rooms.filter(q=>q.id===6),floor_finishes:r0.floor_finishes.filter(q=>q.room_id===6),wall_finishes:r0.wall_finishes.filter(q=>q.room_id===6),photo_objects:[]},survey:{}}};
+ assert.equal(mini.db.records.shower_finish_preview,undefined);
+ const mock={},ImageStub=class{naturalWidth=512;naturalHeight=1024;async decode(){}},doc={createElement:()=>({getContext:()=>({drawImage(){},getImageData(){return {data:new Uint8Array(512*1024*4)}}})})};
+ new Function('window','fetch','location','Image','document','btoa',read('office-update-loader.js'))(mock,async()=>({ok:true,text:async()=>read('materials/shower-stone-photo-20261216-r1.data')}),{href:'https://test.invalid/'},ImageStub,doc,()=> 'test-pixels');
+ const html=await mock.HomeOffice.prepareMaterials('<html><head></head></html>',mini);assert.ok(html.includes('ht-shower-stone-pixels')&&html.includes('"grids":null'));
+ const p=r.shower_finish_preview;for(const mode of [10,11,12])assert.deepEqual(p.texture_grids[mode].slice(2),[601,601]);
+ assert.equal(p.texture_grids[11][1],p.base_floor_z_mm);assert.equal(p.texture_grids[12][1],p.base_floor_z_mm);
+ assert.ok(read('office-update-loader.js').includes('syncShowerGrid(D.canonical.records.shower_finish_preview)'));
+ console.log('SH-14: raw DB raster preparation and derived mesh UV grid passed');
+}
