@@ -6028,6 +6028,37 @@ function auditBedroomEndWindowDatum(db){
   observed_span_mm:g.end_window_chain_observation?.opening_width_mm!=null&&g.end_window_chain_observation?.brick_corner_mm!=null?o.distance_mm+g.end_window_chain_observation.opening_width_mm+g.end_window_chain_observation.brick_corner_mm:null,
   source_status:g.end_window_chain_observation?'physical_room_side_reveals_working_geometry_owner_chain_observed':'physical_room_side_reveals_working_geometry_owner_chain_incomplete',field_verified:false
  };
+
+ // BR-Q01f: independent entrance-side section above the skirting.
+ // The end-window west face is not the entrance-side west face.
+ const entryObs=g.entry_smooth_span_observation;
+ if(entryObs){
+  const room=r.rooms.find(q=>q.id===1),floor=r.architecture.find(q=>q.id==='face-'+room.geometry.floor_id);
+  const sectionY=room.geometry.bounds[3]-entryObs.working_section_from_entry_wall_mm;
+  const sectionZ=floor.triangles[0][0][2]+entryObs.working_section_above_floor_mm;
+  const sectionFaces=entryObs.reference_ids.map(id=>r.architecture.find(q=>q.id===id));
+  const sectionPoints=sectionFaces.map(f=>{
+   assert(f?.triangles.length&&!f.render_suppressed_by,'BR-Q01f active finished wall '+f?.id);
+   const p=f.triangles[0][0][0];
+   assert(f.triangles.flat().every(v=>Math.abs(v[0]-p)<.001),'BR-Q01f wall plane '+f.id);
+   const covers=f.triangles.some(t=>{
+    const v=t.map(q=>q.slice(1)),cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+    const signs=v.map((a,i)=>cross(a,v[(i+1)%3],[sectionY,sectionZ]));
+    return Math.abs(cross(...v))>1e-6&&(signs.every(n=>n>=-1e-6)||signs.every(n=>n<=1e-6));
+   });
+   assert(covers,'BR-Q01f section must intersect physical wall '+f.id);
+   return p;
+  });
+  const physicalSpan=sectionPoints[1]-sectionPoints[0],direct=entryObs.actual_direct_span_mm;
+  assert(physicalSpan>0&&(direct==null||Number.isFinite(direct)&&direct>0),'BR-Q01f width');
+  r.bedroom_window_datum_audit.entry_smooth_span={
+   request_id:entryObs.id,source_ids:entryObs.reference_ids.slice(),section_y_mm:sectionY,section_z_mm:sectionZ,
+   physical_endpoints_x_mm:sectionPoints,physical_span_mm:physicalSpan,derived_from_skirting_mm:W,
+   direct_observed_mm:direct,physical_minus_direct_mm:direct==null?null:physicalSpan-direct,
+   derived_minus_direct_mm:direct==null?null:W-direct,physical_minus_derived_mm:physicalSpan-W,
+   observation_status:entryObs.status,field_verified:false
+  };
+ }
  const endChain=r.bedroom_window_datum_audit.end_wall_chain;
  const mat=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16')?.layout_review?.owner_feedback_2026_12_16?.brick_cladding?.material_observation;
  if(endChain.observed_span_mm!=null){
