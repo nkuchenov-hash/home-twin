@@ -5872,6 +5872,73 @@ function reconstructSmallCupboardPhoto(db){
  r.small_cupboard_photo_audit={source_id:s.id,source_status:'photo_observed_provisional_working_geometry',archive_ids:s.profile.archive_ids.slice(),replacement_ids:s.profile.replacement_ids.slice(),closed_frame_plane_y_mm:front,closed_inner_plane_y_mm:inner,working_leaf_thickness_mm:thickness,clear_depth_mm:a.depth_mm,working_ceiling_z_mm:ceiling,working_archive_upper_max_z_mm:upper.max[2],separator_z_mm:[splitLow,splitHigh],layouts,finished,observed_interior:s.observations,concealed_assembly_verified:false,field_verified:false};
 }
 
+/* K06 photo-observed exterior, using canonical wall planes and archive width chain.
+ * All hardware and material values are working estimates, never owner measurements. */
+function reconstructKitchenCabinetry(db){
+ const r=db.records,s=r.kitchen_geometry_audit?.cabinet_reconstruction;if(!s)return;
+ const p=s.working_profile,old=id=>r.objects.find(o=>o.id===id),face=id=>r.architecture.find(q=>q.id===id);
+ const floor=face('face-3440128').triangles[0][0][2],arms={sink:{axis:0,d:1,sign:-1},cooking:{axis:1,d:0,sign:1}};
+ const all=[...s.modules.map(m=>m.archive_id),...s.retained_archive_ids].map(old);
+ assert(all.every(Boolean),'K06 archive identity');
+ const top=all.map(o=>o.max[2]).sort((a,b)=>a-b)[Math.floor(all.length/2)],height=top-floor,base=floor+height*p.plinth_height_fraction;
+ assert(height>0&&base>floor&&base<top&&p.reveal_mm>0&&p.front_thickness_mm>0&&p.plinth_setback_mm>p.front_thickness_mm,'K06 profile');
+ const made=[],audit=[];
+ for(const [arm,a] of Object.entries(arms)){
+  const wall=face(s.wall_face_ids[arm]).triangles.flat(),plane=wall[0][a.d];
+  assert(wall.every(v=>Math.abs(v[a.d]-plane)<.01),'K06 physical wall');
+  const units=s.modules.filter(m=>m.arm===arm).map(m=>{const o=old(m.archive_id);return {m,o,lo:o.min[a.axis],hi:o.max[a.axis]};}).sort((u,v)=>u.lo-v.lo);
+  const depths=units.map(u=>u.o.max[a.d]-u.o.min[a.d]).sort((u,v)=>u-v),depth=depths[Math.floor(depths.length/2)],front=plane-a.sign*depth;
+  assert(depth>p.plinth_setback_mm,'K06 depth');
+  for(let i=1;i<units.length;i++){const u=units[i-1],v=units[i];if(u.hi>v.lo){const seam=(u.hi+v.lo)/2;u.hi=seam;v.lo=seam;}}
+  if(arm==='sink'){const u=units.at(-1);u.hi=Math.min(u.hi,old(96).min[0]);}
+  for(const {m,o,lo,hi} of units){
+   const W=hi-lo,id=17000+o.id,parts=[],roles=[];
+   const world=(t,d,z)=>arm==='sink'?[lo+t,front-d,z]:[front+d,lo+t,z];
+   function add(t0,t1,d0,d1,z0,z1,color,role,meta){
+    const A=world(t0,d0,z0),B=world(t1,d1,z1),q=A.map((v,i)=>Math.min(v,B[i])),extents=A.map((v,i)=>Math.abs(v-B[i]));
+    assert(extents.every(v=>v>0),'K06 positive '+role);
+    const part=[...q,...extents,color];if(meta)part.push(meta);parts.push(part);roles.push(role);return part;
+   }
+   const g=p.reveal_mm,t=p.front_thickness_mm;
+   add(0,W,t,depth,base,top,p.body_rgba,'carcass');
+   add(0,W,p.plinth_setback_mm,depth,floor,base,p.plinth_rgba,'recessed_plinth');
+   const n=m.panels.length,span=(top-base)/n,rows=[];
+   for(let i=0;i<n;i++){
+    const high=top-i*span-g/2,low=top-(i+1)*span+g/2,kind=m.panels[i];
+    add(g/2,W-g/2,0,t,low,high,p.front_rgba,'front_'+i);
+    rows.push({index:i,kind,span_z_mm:[low,high],opening_status:'unknown'});
+    if(kind==='knob'){
+     const z=(low+high)/2,c=W/2,rad=p.knob_diameter_mm/2,projection=p.knob_projection_mm,stem=projection*.55,axis=arm==='sink'?'y':'x';
+     add(c-5,c+5,-stem,0,z-5,z+5,p.handle_rgba,'knob_stem_'+i,{shape:'cylinder',axis});
+     add(c-rad,c+rad,-projection,-stem,z-rad,z+rad,p.handle_rgba,'knob_head_'+i,{shape:'cylinder',axis});
+    }else if(kind==='pull'){
+     const c=W/2,z=high-Math.min(32,(high-low)/4),radius=p.pull_radius_mm,half=Math.min(p.pull_span_mm/2,W/3),projection=p.pull_projection_mm;
+     const q=add(c-half-radius,c+half+radius,-projection,0,z-radius,z+radius,p.handle_rgba,'pull_'+i);
+     const pts=[[c-half,-radius,z],[c-half,-projection+radius+4,z],[c-half+4,-projection+radius,z],[c+half-4,-projection+radius,z],[c+half,-projection+radius+4,z],[c+half,-radius,z]];
+     q.push({shape:'tube_path',radius_mm:radius,points:pts.map(v=>world(...v).map((w,j)=>(w-q[j])/q[j+3]))});
+    }
+   }
+   const corners=[world(0,0,floor),world(W,0,floor),world(W,depth,floor),world(0,depth,floor)].map(v=>v.slice(0,2));
+   made.push({id,room:7,name:'Нижний кухонный корпус '+o.id,category:'furniture',feature_id:s.id,source_refs:[m.photo,o.id,s.wall_face_ids[arm]],supersedes_archive_ids:[o.id],photos:[Number(m.photo.slice(-2))-1],status:'photo_reference_reconstruction',geometry_status:'photo_facade_archived_working_envelope_not_measured',dimension_status:'calculated_unverified',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'furniture',plan_rings:[[...corners,corners[0]]],plan_shape_status:'derived_body_footprint_excludes_handle_projection',parts,part_roles:roles,facade_panels:rows});
+   o.current_model=false;o.source_status='superseded_photo_representation';o.render_suppressed_by=id;
+   audit.push({id,archive_id:o.id,arm,width_mm:W,depth_mm:depth,front_plane_mm:front,wall_plane_mm:plane,height_mm:height,plinth_height_mm:base-floor,body_bounds_xy_mm:bounds(corners),panels_top_to_bottom:m.panels.slice(),field_verified:false});
+  }
+ }
+ const ids=new Set(made.map(o=>o.id)),oldIds=s.modules.map(m=>m.archive_id);
+ assert(ids.size===made.length&&r.photo_objects.every(o=>!ids.has(o.id)||o.feature_id===s.id),'K06 identity');
+ r.photo_objects=[...r.photo_objects.filter(o=>!ids.has(o.id)),...made];
+ db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,...oldIds])];
+ db.meta.photo.archive_hidden_in_preview=[...new Set([...db.meta.photo.archive_hidden_in_preview,...oldIds])];
+ s.runtime_audit={floor_z_mm:floor,top_z_mm:top,modules:audit,retained_archive_ids:s.retained_archive_ids.slice(),field_verified:false,photo_match_verified:false};
+ for(const e of r.elevations){
+  const arm=Object.keys(arms).find(k=>e.geometry?.faces?.includes(Number(s.wall_face_ids[k].slice(5))));if(!arm)continue;
+  const a=arms[arm],pts=(e.geometry.faces||[]).flatMap(id=>face('face-'+id)?.triangles.flat()||[]);if(!pts.length)continue;
+  const origin=Math.min(...pts.map(v=>v[a.axis]));
+  const details=made.filter(o=>audit.find(v=>v.id===o.id).arm===arm).map(o=>{const b=o.parts.map(q=>[q[a.axis]-origin,q[2],q[a.axis]-origin+q[a.axis+3],q[2]+q[5]]);return {id:o.id,name:o.name,kind:'furniture',rings:rectangleOutline(b),facade_parts:b.map(([x,z,X,Z],i)=>({role:o.part_roles[i],ring:[[x,z],[X,z],[X,Z],[x,Z],[x,z]]})),status:'working_photo_estimate'};});
+  e.geometry.object_details=[...(e.geometry.object_details||[]).filter(q=>!ids.has(q.id)),...details];
+ }
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBedroomEntryDepth(db);
@@ -5987,6 +6054,7 @@ function openDatabase(D,db){
  syncBedroomMeasuredCeiling(db);
  auditBedroomEndWindowDatum(db);
  reconstructSmallCupboardPhoto(db);
+ reconstructKitchenCabinetry(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);
