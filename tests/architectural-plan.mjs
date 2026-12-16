@@ -1440,3 +1440,23 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
  assert.ok(view.working.surfaces.filter(q=>q.material_id!==f.id).every(q=>!group(q).startsWith('kitchen-tile-')));
  console.log('Kitchen photo atlas: verified source bytes, canonical material grouping, measured UV grid and joint exclusion');
 }
+
+// BR-03: photo-supported orientation, not a measured furniture envelope.
+{
+ const s=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16');
+ const o=r.photo_objects.find(q=>q.id===1002&&q.room===1),live=view.photo_layer.objects.find(q=>q.id===1002&&q.room===1);
+ const [[x,y,z],[X,Y,Z]]=o.preview_bounds;
+ assert.equal(s.layout_review.wall_roles.positive_x,'brick_headboard_and_shelf');
+ assert.equal(o.layout_review.axis,'world_x');
+ assert.ok(X-x>Y-y,'Bedroom shelf must divide the room transversely');
+ assert.equal(o.layout_review.field_verified,false);
+ assert.equal(o.actual_dimensions_mm,null);
+ assert.equal(o.actual_coordinates_mm,null);
+ assert.deepEqual(live.parts,o.parts);
+ const b=r.rooms.find(q=>q.id===1).geometry.bounds;
+ assert.ok(x>b[0]&&X<=b[2]&&y>b[1]&&Y<b[3]);
+ for(const q of r.photo_objects.filter(q=>q.room===1&&q.id!==1002))for(const [a,c,k,w,d] of q.parts){
+  assert.ok(Math.min(X,a+w)<=Math.max(x,a)||Math.min(Y,c+d)<=Math.max(y,c),'Shelf overlaps individual part of '+q.id);
+ }
+ console.log('BR-03: transverse shelf, shared live parts and clear provisional layout PASS');
+}
