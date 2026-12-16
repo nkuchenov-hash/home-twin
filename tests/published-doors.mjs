@@ -221,6 +221,40 @@ try {
   assert.ok(v.center&&v.center.pointMm.every(Number.isFinite),'Zone 5 missing diagnostic center ray '+v.name);
  }
 
+ // C05: the two actual new upper strips, not the nearby furniture.
+ // A high inspection camera is necessary for the side above the doorway.
+ // Do not change visibility or remove furniture to obtain either shot.
+ result.zone5Upper=await frame.evaluate(()=>{
+  const inspection=window.homeTwinInspection,r=window.twinGeometry.database.records,a=r.large_cupboard_outer_height_audit;
+  const makeViews=function(a){
+ const z=a.archive_top_z_mm+a.extension_mm/2,side=a.faces.find(f=>f.id==='face-3439785'),front=a.faces.find(f=>f.id==='entry-cupboard-left-front-upper-return');
+ if(!side||!front||!(a.extension_mm>0))throw Error('Zone 5 upper geometry sources missing');
+ const middle=f=>(f.span_mm[0]+f.span_mm[1])/2;
+ const S=[side.plane_mm,middle(side),z],F=[middle(front),front.plane_mm,z];
+ return [
+  {name:'outer-side-upper',entity:side.id,target:S,pos:[S[0]-600,S[1]-500,a.ceiling_z_mm-60],fov:55},
+  {name:'front-return-upper',entity:front.id,target:F,pos:[F[0]-600,F[1]-1100,a.floor_z_mm+1600],fov:55}
+ ];
+};
+  const views=makeViews(a),floor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3).geometry.floor_id);
+  const inside=(p,ring)=>{let hit=false;for(let i=0,k=ring.length-1;i<ring.length;k=i++){const A=ring[i],B=ring[k];if((A[1]>p[1])!==(B[1]>p[1])&&p[0]<(B[0]-A[0])*(p[1]-A[1])/(B[1]-A[1])+A[0])hit=!hit;}return hit;};
+  return views.map(v=>{
+   if(!floor.rings.reduce((h,ring)=>h!==inside(v.pos,ring),false)||v.pos[2]<=a.floor_z_mm||v.pos[2]>=a.ceiling_z_mm)throw Error('C05 upper camera outside corridor '+v.name);
+   inspection.selectRoom(3);
+   const dx=v.target[0]-v.pos[0],dy=v.target[1]-v.pos[1],dz=v.target[2]-v.pos[2];
+   const state=inspection.camera({pos:v.pos,yaw:Math.atan2(dy,dx),pitch:Math.atan2(dz,Math.hypot(dx,dy)),fov:v.fov});
+   const capture=inspection.capture({reuseRenderedFrame:true}),viewport=inspection.viewport(),center=inspection.pick(Math.floor(viewport.width/2),Math.floor(viewport.height/2));
+   return {...v,state,capture,center,targetHitDistanceMm:center?Math.hypot(...center.pointMm.map((p,i)=>p-v.target[i])):null,stripZ:[a.archive_top_z_mm,a.ceiling_z_mm]};
+  });
+ });
+ for(const v of result.zone5Upper){
+  assert.equal(v.state.glError,0);
+  assert.ok(v.state.batches>0&&v.capture.png.startsWith('data:image/png;base64,'));
+  fs.writeFileSync(out+'/zone-5-'+v.name+'.png',Buffer.from(v.capture.png.split(',')[1],'base64'));
+  v.capture={width:v.capture.width,height:v.capture.height,pose:v.capture.pose};
+  assert.ok(v.center&&v.targetHitDistanceMm<8&&v.center.pointMm[2]>v.stripZ[0]&&v.center.pointMm[2]<v.stripZ[1],'C05 upper strip occluded or missing '+v.name+': '+JSON.stringify(v.center));
+ }
+
  // Zone 8: inspect the two finished sides of the common partition
  // and the corridor return in the actual published scene.
  result.zone8=await frame.evaluate(()=>{
