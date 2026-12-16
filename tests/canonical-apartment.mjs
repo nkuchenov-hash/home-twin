@@ -940,9 +940,11 @@ function signature() {
  assert.ok(sa[1]>=10362.246255&&sb[1]<=living.geometry.bounds[3]&&sb[0]<=living.geometry.bounds[2],'Planned sofa extends outside living area');
  assert.ok(sb[2]<living.geometry.ceiling_plane_z_mm,'Planned sofa extends above ceiling');
  assert.ok(sofa.parts.every(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0)),'Sofa contains invalid geometry');
- assert.ok(!result.photo_layer.objects.includes(sofa),'Undelivered sofa must not appear in the actual apartment');
+ assert.ok(result.photo_layer.objects.includes(sofa),'Owner-requested Bali sofa must remain visible before delivery');
  assert.ok(result.photo_layer.planned_objects.includes(sofa),'Canonical planned sofa record lost');
- assert.deepEqual(result.photo_layer.objects.filter(q=>q.room===5).map(q=>q.id).sort(),[15001,15005],'Living room must remain empty except existing curtains and radiator');
+ assert.equal(result.photo_layer.objects.filter(q=>q.id===15006&&Number(q.room)===5).length,1,'Duplicate sofa in shared view');
+ assert.deepEqual(result.photo_layer.objects.filter(q=>q.room===5).map(q=>q.id).sort(),[15001,15005,15006],'Living room must contain only curtains, radiator and ordered sofa');
+ {const clone=JSON.parse(JSON.stringify(db)),again={};engine.openDatabase(again,clone);const s=clone.records.photo_objects.find(q=>q.id===15006);assert.ok(again.photo_layer.objects.includes(s)&&again.photo_layer.planned_objects.includes(s),'Bali sofa disappears on reopening');assert.deepEqual(s.preview_bounds,sofa.preview_bounds,'Reopening moved Bali sofa');}
  const sofaInventory=r.inventory.items.find(x=>x.id==='photo-15006');
  assert.ok(sofaInventory&&sofaInventory.source_id===sofa.id&&sofaInventory.physical_status==='planned_not_delivered','One canonical inventory must distinguish the future sofa from current furniture');
  const sofaFloor=r.floors.find(q=>q.id===living.geometry.floor_id);

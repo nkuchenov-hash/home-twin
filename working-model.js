@@ -4012,10 +4012,12 @@ function openDatabase(D,db){
  Object.assign(D,m.base);D.models=[model,model];
  D.user_confirmations={...m.user,rooms:r.rooms.map(({geometry,measurement,working,...x})=>x),known_objects:r.engineering_observations};
  D.engineering={...m.engineering,walls:r.walls.map(w=>w.rings),inferred_walls:r.uncertain_walls,wallgroups:Object.fromEntries(r.elevations.map(e=>[e.id,e.geometry])),windows:r.windows,floors:r.floors,objects:r.objects,room_geometry};
- // Actual-state views share one projection: pending purchases and design
- // alternatives remain in the canonical database, not in the occupied room.
+ // The owner explicitly wants the ordered Bali sofa shown before delivery.
+ // Keep its physical status in the planning inventory, while using the same
+ // canonical object in the shared drawing, overview and first-person view.
  const planned=o=>o.status==='planned_not_delivered'||o.status==='design_option'||o.current_model===false||o.physical_delivery_status==='future';
- D.photo_layer={...m.photo,objects:r.photo_objects.filter(o=>!planned(o)),planned_objects:r.photo_objects.filter(planned)};
+ const ownerVisiblePlanned=o=>o.id===15006&&Number(o.room)===5&&o.status==='planned_not_delivered'&&o.current_model!==false;
+ D.photo_layer={...m.photo,objects:r.photo_objects.filter(o=>!planned(o)||ownerVisiblePlanned(o)),planned_objects:r.photo_objects.filter(planned)};
  D.room_measurements=room_measurements;
  D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
  // A migrated body may not be independently changed by a legacy transform.
