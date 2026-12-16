@@ -1131,7 +1131,17 @@ assert.ok(new Set(lidWood.map(v=>v[6].join(','))).size>10&&new Set(seatWood.map(
 assert.ok(lidWood.some(v=>v[6].join(',')===woodRGB('#eeeae0').join(',')),'Photo-observed lid bumpers missing');
 const radiatorParts=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(x=>x,p=>[p]);const bathRad=r.photo_objects.find(q=>q.id===1023),radBody=bathRad.parts[0],radGrille=radiatorParts(radBody,bathRad,0);assert.ok(radGrille.length>40,'Open radiator top grille missing');assert.ok(radGrille.every(p=>p.slice(0,3).every((a,j)=>a>=radBody[j]&&a+p[j+3]<=radBody[j]+radBody[j+3]+.001)),'Radiator grille outside canonical envelope');
 const textileMesh=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(x=>x,()=>[]);
-for(const id of [1033,1034,1036]){const o=r.photo_objects.find(q=>q.id===id),i=id===1034?1:0,p=o.parts[i],v=textileMesh(p,o,i);assert.ok(v.length>1000,'Hanging textile has no drape mesh: '+id);assert.ok(v.every(a=>a.slice(0,3).every((x,j)=>x>=p[j]-1e-6&&x<=p[j]+p[j+3]+1e-6)),'Textile escapes working envelope');if(id!==1036)assert.equal(new Set(v.map(a=>a[6])).size,2,'Striped towel lost its two colours');}
+for(const id of [1033,1034,1036]){
+ const o=r.photo_objects.find(q=>q.id===id);
+ const indices=id===1036?o.part_shapes.map((shape,i)=>shape==='hanging_robe'?i:-1).filter(i=>i>=0):[id===1034?1:0];
+ assert.equal(indices.length,id===1036?2:1,'Expected hanging textile bodies: '+id);
+ for(const i of indices){
+  const p=o.parts[i],v=textileMesh(p,o,i);
+  assert.ok(v.length>1000,'Hanging textile has no drape mesh: '+id+'/'+i);
+  assert.ok(v.every(a=>a.slice(0,3).every((x,j)=>x>=p[j]-1e-6&&x<=p[j]+p[j+3]+1e-6)),'Textile escapes working envelope');
+  if(id!==1036)assert.equal(new Set(v.map(a=>a[6])).size,2,'Striped towel lost its two colours');
+ }
+}
 const faucetMesh=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(x=>x,p=>[p]);const bathTap=r.photo_objects.find(q=>q.id===1027);for(const i of [3,4])assert.equal(faucetMesh(bathTap.parts[i],bathTap,i).length,4,'Cross handle must have stem, two crossbars and cap');assert.equal(faucetMesh(bathTap.parts[6],bathTap,6).length,2,'Hand shower head missing');
 const oval=photographedVanity.parts[5],cutVertices=fixtureMesh(photographedVanity.parts[1],photographedVanity,1);
 assert.ok(cutVertices.length>100,'Wood corners around elliptical inset basin are missing');
