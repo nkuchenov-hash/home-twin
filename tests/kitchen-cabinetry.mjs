@@ -19,7 +19,7 @@ for(const u of o.modules){check(Math.abs(Math.abs(u.front_plane_mm-u.wall_plane_
 for(const k of ['architecture','floors','walls','uncertain_walls'])check(eq(a.d.records[k],b.d.records[k]),'unrelated structure '+k);
 check(eq(a.d.survey,b.d.survey),'owner surveys preserved');
 check(eq(a.d.records.objects.filter(x=>!oldIds.includes(x.id)),b.d.records.objects.filter(x=>!oldIds.includes(x.id))),'unrelated archive objects');
-check(eq(a.d.records.photo_objects.filter(x=>!ids.includes(x.id)&&x.id!==17100),b.d.records.photo_objects),'unrelated photo objects');
+check(eq(a.d.records.photo_objects.filter(x=>!ids.includes(x.id)&&![17100,17101,17102].includes(x.id)),b.d.records.photo_objects),'unrelated photo objects');
 check(eq(a.v.working.surfaces,b.v.working.surfaces),'architectural surfaces unchanged');
 check(eq(a.v.working.architectural_plan,b.v.working.architectural_plan),'architectural wall plan unchanged');
 for(const arm of ['sink','cooking'])check(a.d.records.elevations.some(e=>e.geometry?.faces?.includes(Number(q.wall_face_ids[arm].slice(5)))&&e.geometry.object_details?.some(x=>ids.includes(x.id))),'elevations '+arm);
@@ -78,9 +78,9 @@ const repeat=open();check(eq(o,repeat.d.records.kitchen_geometry_audit.cabinet_r
 console.log('K06 eight IDs, photo panels, shared datum, no body collisions, owner data preserved, elevations and mutation PASS');
 
 const worktop=a.d.records.photo_objects.find(x=>x.id===17100),shell=worktop.worktop_shell;
-check(worktop.parts.length===3&&worktop.plan_rings.length===1&&shell.cutouts_pending&&worktop.field_verified===false,'K07 one working uncut envelope');
+check(worktop.parts.length===shell.rects.length&&worktop.plan_rings.length===3&&shell.cutouts_pending&&worktop.field_verified===false,'K07 one working cut envelope');
 check(Math.abs(shell.z1-o.floor_z_mm-905)<1e-8&&Math.abs(shell.z1-shell.z0-40)<1e-8,'K07 measured height and thickness');
-check(Math.abs(shell.area_mm2-(2332*600+2666*600-600*600))<1e-6,'K07 L area no duplicated corner');
+check(Math.abs(shell.area_mm2-(2332*600+2666*600-600*600-(580-24)*(510-24)-(580-24)*(480-24)))<1e-6,'K07 L area no duplicated corner');
 for(let i=0;i<shell.rects.length;i++)for(let j=i+1;j<shell.rects.length;j++)check(!overlap(shell.rects[i],shell.rects[j]),'K07 partition no duplicate top');
 check(Math.abs(shell.boundary[6][0]-shell.boundary[7][0]-2066)<1e-8&&Math.abs(shell.boundary[5][1]-shell.boundary[6][1]-1732)<1e-8,'K07 actual front edges');
 check(o.modules.every(u=>u.body_bounds_xy_mm[0]>=worktop.preview_bounds[0][0]-1e-8&&u.body_bounds_xy_mm[2]<=worktop.preview_bounds[1][0]+1e-8&&u.body_bounds_xy_mm[1]>=worktop.preview_bounds[0][1]-1e-8&&u.body_bounds_xy_mm[3]<=worktop.preview_bounds[1][1]+1e-8),'K07 cabinet envelope coverage');
@@ -98,7 +98,7 @@ const verts=mesh(worktop.parts[0],worktop,0,rgb);check(verts.length>0&&verts.len
 let topArea=0,verticalArea=0;const colors=new Set();
 for(let i=0;i<verts.length;i+=3){const [A,B,C]=verts.slice(i,i+3),u=B.slice(0,3).map((v,j)=>v-A[j]),v=C.slice(0,3).map((v,j)=>v-A[j]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],area=Math.hypot(...n)/2;check(area>0&&n.every((x,j)=>Math.abs(x/(2*area)-A[j+3])<1e-8),'K07 shell orientation');if(A[5]===1){topArea+=area;colors.add(A[6].join(','));}else if(A[5]===0)verticalArea+=area;}
 const perimeter=shell.boundary.reduce((n,p,i)=>n+Math.hypot(...p.map((v,j)=>v-shell.boundary[(i+1)%shell.boundary.length][j])),0);
-check(Math.abs(topArea-shell.area_mm2)<1e-5&&Math.abs(verticalArea-perimeter*40)<1e-5&&colors.size>20,'K07 rendered area, exterior only, photo sample');
+check(Math.abs(topArea-shell.area_mm2)<1e-5&&Math.abs(verticalArea-(perimeter+shell.hole_boundaries.reduce((n,q)=>n+q.reduce((v,p,i)=>v+Math.hypot(...p.map((x,j)=>x-q[(i+1)%q.length][j])),0),0))*40)<1e-5&&colors.size>20,'K07 rendered area, exterior only, photo sample');
 console.log('K07 measured L envelope, shared plan/elevations, single exterior shell, photo vertex preview and mutation PASS');
 
 const placement=w.appliance_outer_placement;
@@ -111,3 +111,9 @@ console.log('K07 measured outer rim placement audit PASS; cutouts pending');
 
 check(observed.sink_wall_contact_observation.contact==='flush_against_wall'&&observed.sink_wall_contact_observation.gap_mm===0,'K07 qualitative owner wall contact');
 check(w.sink_wall_contact_audit.geometry_status==='owner_contact_confirmed_archive_span_conflict_open'&&Math.abs(w.sink_wall_contact_audit.archive_span_residual_mm-497.667763)<1e-6&&w.sink_wall_contact_audit.field_verified===false,'K07 keep archive span discrepancy visible; not a measured physical gap');
+
+check(shell.working_cutouts.length===2&&q.worktop_reconstruction.cutouts.cooking===null&&q.worktop_reconstruction.cutouts.sink===null,'K07 estimates do not overwrite actual cutouts');
+for(const arm of ['cooking','sink']){const p=q.worktop_reconstruction.working_appliance_profile[arm],obj=by(p.id),hole=shell.working_cutouts.find(x=>x.arm===arm).bounds_xy_mm,b=placement[arm].bounds_xy_mm;check(obj&&eq(obj.preview_bounds[0].slice(0,2),b.slice(0,2))&&eq(obj.preview_bounds[1].slice(0,2),b.slice(2)),'K07 physical rim bounds '+arm);check(shell.rects.every(x=>!overlap(x,hole)),'K07 clear cutout '+arm);check(obj.kitchen_appliance_faces.length>10&&obj.field_verified===false,'K07 provisional appliance shell '+arm);for(const cab of ids.map(by))for(let i=0;i<cab.parts.length;i++){const x=cab.parts[i];if(cab.part_roles[i]==='carcass'&&x[2]+x[5]>shell.z1-(arm==='sink'?p.bowl_depth_mm:p.clearance_depth_mm)+1e-6)check(!overlap([x[0],x[1],x[0]+x[3],x[1]+x[4]],hole),'K07 cabinet clearance '+arm);}}
+const appStart=source.indexOf('if(o.kitchen_appliance_faces){'),appEnd=source.indexOf('\\n ',appStart),appMesh=new Function('q','o','i','rgb',source.slice(appStart,appEnd));
+for(const id of [17101,17102]){const obj=by(id),v=appMesh(obj.parts[0],obj,0,rgb);check(v.length>30&&v.length%3===0&&v.every(x=>x.slice(0,6).every(Number.isFinite)),'K07 real renderer appliance '+id);}
+console.log('K07 working cutouts, physical rims, recessed sink and clearance meshes PASS');

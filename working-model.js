@@ -6874,8 +6874,67 @@ function reconstructKitchenWorktop(db){
   const M=[x1+m.from_free_end_mm,y2-m.from_front_edge_mm-md,x1+m.from_free_end_mm+mw,y2-m.from_front_edge_mm];
   assert(P[0]>=x2&&P[2]<=x3+1e-8&&P[1]>=y2-1e-8&&P[3]<=y3&&M[0]>=x1&&M[2]<=x2+1e-8&&M[1]>=y1-1e-8&&M[3]<=y2,'K07 appliance exterior must fit respective straight arm');
   w.appliance_outer_placement={cooking:{bounds_xy_mm:P,back_clearance_mm:x3-P[2],inner_corner_clearance_mm:P[1]-y2},sink:{bounds_xy_mm:M,back_clearance_mm:M[1]-y1,inner_corner_clearance_mm:x2-M[2]},status:'owner_measured_outer_rim_bounds_only_cutouts_unverified'};
+  if(c.working_appliance_profile)reconstructKitchenInsetAppliances(r,s,c,w,o);
+
  }
 
+}
+
+
+/* K07: measured outer rim datums; provisional visual mounting geometry. */
+function reconstructKitchenInsetAppliances(r,s,c,w,o){
+ const cfg=c.working_appliance_profile,sh=o.worktop_shell,z=sh.z1,loZ=sh.z0;
+ const sub=(a,b)=>{const [x,y,X,Y,...rest]=a,[u,v,U,V]=b,p=Math.max(x,u),q=Math.max(y,v),P=Math.min(X,U),Q=Math.min(Y,V);if(P<=p||Q<=q)return [a];return [[x,y,p,Y],[P,y,X,Y],[p,y,P,q],[p,Q,P,Y]].filter(k=>k[2]>k[0]+1e-8&&k[3]>k[1]+1e-8).map(k=>[...k,...rest]);};
+ const ring=b=>[[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]],area=b=>(b[2]-b[0])*(b[3]-b[1]),inset=(b,n)=>[b[0]+n,b[1]+n,b[2]-n,b[3]-n];
+ const applianceIds=new Set([cfg.cooking.id,cfg.sink.id]),holes=[],made=[],voids=[];
+ for(const arm of ['cooking','sink']){
+  const p=cfg[arm],b=w.appliance_outer_placement[arm].bounds_xy_mm,hole=inset(b,p.cutout_inset_mm);
+  assert(hole[2]>hole[0]&&hole[3]>hole[1]&&p.cutout_inset_mm>0,'K07 valid provisional cutout');
+  holes.push({arm,bounds_xy_mm:hole,status:'working_estimate_not_measured'});sh.rects=sh.rects.flatMap(q=>sub(q,hole));
+  const depth=arm==='sink'?p.bowl_depth_mm:p.clearance_depth_mm,top=z+p.rim_height_mm,bottom=z-depth,faces=[];
+  const point=(x,y,Z)=>[x,y,Z],tri=(A,B,C,color)=>faces.push({vertices:[A,B,C],color}),quad=(A,B,C,D,color)=>{tri(A,B,C,color);tri(A,C,D,color);};
+  const flat=(q,Z,color)=>quad(point(q[0],q[1],Z),point(q[2],q[1],Z),point(q[2],q[3],Z),point(q[0],q[3],Z),color);
+  const edge=(q,Z0,Z1,color)=>{const rr=ring(q);for(let i=0;i<4;i++){const A=rr[i],B=rr[(i+1)%4];quad([...A,Z0],[...B,Z0],[...B,Z1],[...A,Z1],color);}};
+  if(arm==='cooking'){
+   flat(b,top,p.plate_css);edge(b,z,top,p.plate_css);
+   const cx=b[2]-b[0],cy=b[3]-b[1];
+   for(const g of p.burner_layout){const x=b[0]+g.u*cx,y=b[1]+g.v*cy,outer=g.r,inner=outer-p.ring_width_mm;assert(inner>0&&x-outer>b[0]&&x+outer<b[2]&&y-outer>b[1]&&y+outer<b[3],'K08 working ring fit');
+    for(let i=0;i<48;i++){const a=i*Math.PI/24,A=(i+1)*Math.PI/24,at=(r,t)=>[x+r*Math.cos(t),y+r*Math.sin(t),top+.15];quad(at(inner,a),at(outer,a),at(outer,A),at(inner,A),p.ring_css);}
+   }
+  }else{
+   // Looking at the graphite wall: photo left = +X, near the inner corner.
+   const q=[b[0]+p.bowl_border_mm,b[1]+p.bowl_border_mm,b[0]+(b[2]-b[0])*p.bowl_width_fraction,b[3]-p.bowl_border_mm],f=inset(q,p.bowl_taper_mm);
+   assert(q[0]>hole[0]&&q[1]>hole[1]&&q[2]<hole[2]&&q[3]<hole[3]&&f[2]>f[0]&&f[3]>f[1],'K09 working bowl fit');
+   for(const x of sub(b,q))flat(x,top,p.steel_css);
+   edge(b,z,top,p.steel_css);
+   const Q=ring(q),F=ring(f);flat(f,bottom,p.steel_css);
+   for(let i=0;i<4;i++){const j=(i+1)%4;quad([...Q[j],top],[...Q[i],top],[...F[i],bottom],[...F[j],bottom],p.steel_css);}
+   const span=b[2]-q[2];for(let i=1;i<=5;i++){const x=q[2]+span*i/6;flat([x-1.5,b[1]+36,x+1.5,b[3]-36],top+p.rib_height_mm,p.rib_css);}
+  }
+  voids.push({bounds_xy_mm:hole,z_min_mm:bottom,z_max_mm:loZ});
+  const name=arm==='sink'?'Мойка (нержавеющая сталь, крыло слева)':'Варочная панель (чёрное стекло)';
+  const hi=arm==='sink'?top+p.rib_height_mm:top+.15,bot=arm==='sink'?bottom:z,foot=ring(b),color=arm==='sink'?p.steel_css:p.plate_css;
+  const obj={id:p.id,room:7,name,category:'furniture',feature_id:'K07-inset-appliance',source_refs:cfg.source_refs.slice(),photos:arm==='sink'?[3]:[0,1],status:'photo_reference_reconstruction',geometry_status:cfg.status,dimension_status:'owner_measured_outer_rim_estimated_hidden_geometry',actual_dimensions_mm:null,actual_outer_dimensions_mm:s.owner_request.actual_appliance_outer_dimensions_mm[arm==='sink'?'sink':'cooking_hob'].slice(),actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'furniture',plan_rings:[[...foot,foot[0]]],preview_bounds:[[b[0],b[1],bot],[b[2],b[3],hi]],parts:[[b[0],b[1],bot,b[2]-b[0],b[3]-b[1],hi-bot,color]],part_roles:['appliance_shell'],kitchen_appliance_faces:faces};
+  made.push(obj);
+  const axis=arm==='sink'?0:1;for(const e of r.elevations){if(!e.geometry?.faces?.includes(Number(s.wall_face_ids[arm].slice(5))))continue;const pts=(e.geometry.faces||[]).flatMap(id=>r.architecture.find(q=>q.id==='face-'+id)?.triangles.flat()||[]);if(!pts.length)continue;const origin=Math.min(...pts.map(v=>v[axis])),L=b[axis]-origin,R=b[axis+2]-origin,poly=[[L,z],[R,z],[R,hi],[L,hi],[L,z]];e.geometry.object_details=[...(e.geometry.object_details||[]).filter(q=>q.id!==p.id),{id:p.id,name,kind:'furniture',rings:[poly],facade_parts:[{role:'visible_rim',ring:poly}],status:cfg.status}];}
+ }
+ sh.hole_boundaries=holes.map(h=>ring(h.bounds_xy_mm).reverse());
+ sh.area_mm2=sh.rects.reduce((n,q)=>n+area(q),0);sh.working_cutouts=holes;sh.cutouts_pending=true;
+ o.name='Столешница кухни (рабочие вырезы)';o.geometry_status='working_measured_outer_envelope_estimated_cutouts';
+ o.plan_rings=[o.plan_rings[0],...sh.hole_boundaries.map(q=>[...q,q[0]])];o.parts=sh.rects.map(([x,y,X,Y])=>[x,y,loZ,X-x,Y-y,z-loZ,sh.material.fallback_css]);o.part_roles=o.parts.map(()=> 'worktop_partition');
+ w.geometry_status=o.geometry_status;w.worktop_area_mm2=sh.area_mm2;w.working_appliance_cutouts=holes;
+ // Clear only the provisional solid envelope, never a measured cabinet panel.
+ for(const u of r.photo_objects.filter(q=>s.runtime_audit.modules.some(m=>m.id===q.id))){
+  const parts=[],roles=[];
+  for(let i=0;i<u.parts.length;i++){
+   let pp=[u.parts[i]];const role=u.part_roles[i];
+   if(role==='carcass')for(const v of voids)pp=pp.flatMap(p=>{const [x,y,Z,W,D,H,color]=p,h=v.bounds_xy_mm,upper=Z+H,cut=Math.max(Z,v.z_min_mm);if(upper<=cut||v.z_max_mm<=Z||!((x<h[2]&&x+W>h[0])&&(y<h[3]&&y+D>h[1])))return [p];const bottom= cut>Z?[[x,y,Z,W,D,cut-Z,color]]:[];return [...bottom,...sub([x,y,x+W,y+D],h).map(([a,b,A,B])=>[a,b,cut,A-a,B-b,upper-cut,color])];});
+   for(const p of pp){parts.push(p);roles.push(role);}
+  }
+  u.parts=parts;u.part_roles=roles;
+ }
+ assert(r.photo_objects.every(p=>!applianceIds.has(p.id)||p.feature_id==='K07-inset-appliance'),'K07 appliance stable identity');
+ r.photo_objects=[...r.photo_objects.filter(p=>!applianceIds.has(p.id)),...made];
 }
 
 function openDatabase(D,db){
