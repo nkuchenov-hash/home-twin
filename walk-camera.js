@@ -87,6 +87,7 @@
  }
  function surfaceGroup(face){
   const id=face.entity_id||'';
+  if(face.material_id==='kitchen-checkerboard-floor'&&/^kitchen-checkerboard-(?:entry-|balcony-sill-)?(?:black|white|joints)$/.test(id))return 'kitchen-tile-'+id.split('-').pop();
   if(face.finish_role==='tile'){
    if(face.material_id==='shower-floor-tile')return 'shower-stone-floor';
    if(face.material_id==='shower-wall-tile'){

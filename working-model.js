@@ -764,6 +764,7 @@ function completeKitchenCheckerboard(db){
  assert(f.actual_dimensions_mm[1]===side&&Number.isFinite(side)&&side>20&&Number.isFinite(g)&&g>=0&&g<side/4,'Kitchen checkerboard module');
  const [x0,y0]=bounds(floor.rings.flat()),[ox,oy]=f.actual_origin_xy_mm??[x0,y0],z=base.triangles[0][0][2],h=g/2;
  const ts=triangulateFace(floor.rings.map(ring=>ring.map(p=>[p[0],p[1],z])),[0,0,1]);
+ f.runtime_texture_grid={grid_mm:[ox,oy,pitch,pitch],joint_mm:g,field_verified:f.layout_verified===true};
  assert(ts.length>0&&Number.isFinite(z),'Kitchen checkerboard canonical floor');
  const prefix='kitchen-checkerboard-',colors=[...f.colors,f.joint_color];
  r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix));

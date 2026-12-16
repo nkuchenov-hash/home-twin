@@ -207,6 +207,22 @@ try{
   record('room-'+room.id+'-overview',{captured:true});
  }
 
+ // K03: check the real photo atlas and both tile draw groups before other rooms' material assertions.
+ stage='kitchen floor photo material';
+ const kitchen=roomList.find(x=>Number(x.id)===7);assert.ok(kitchen);
+ const kitchenMaterial=await frame.evaluate(({id,primaryPose})=>{
+  const a=window.homeTwinInspection;a.selectRoom(id);const state=a.camera(primaryPose),node=document.getElementById('ht-kitchen-tile-pixels'),s=node?JSON.parse(node.textContent):null;
+  return {state,source:s?{material:s.material,width:s.width,height:s.height,grid:s.grid,joint:s.joint,variants:s.variants,byteLength:atob(s.data_b64).length}:null,groups:a.meshes(0).filter(m=>m.group?.startsWith('kitchen-tile-')),capture:a.capture({reuseRenderedFrame:true})};
+ },kitchen);
+ assert.equal(kitchenMaterial.state.glError,0);assert.ok(kitchenMaterial.source,'Missing kitchen floor raster');
+ assert.equal(kitchenMaterial.source.material,'kitchen-floor-photo-atlas-20261216-r1');
+ assert.deepEqual([kitchenMaterial.source.width,kitchenMaterial.source.height,kitchenMaterial.source.byteLength],[128,256,128*256*4]);
+ assert.deepEqual(kitchenMaterial.source.grid.slice(2),[318,318]);assert.equal(kitchenMaterial.source.joint[3],3);
+ assert.deepEqual(new Set(kitchenMaterial.groups.filter(m=>m.visible&&m.vertices>0).map(m=>m.group)),new Set(['kitchen-tile-black','kitchen-tile-white','kitchen-tile-joints']));
+ const kitchenCapture=saveCapture('kitchen-floor-photo-preview.png',kitchenMaterial.capture);
+ record('kitchen-floor-material',{state:kitchenMaterial.state,source:kitchenMaterial.source,groups:kitchenMaterial.groups,capture:kitchenCapture});
+ await frame.evaluate(id=>window.homeTwinInspection.overview(id),kitchen.id);await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ await canvas.screenshot({timeout:30000,path:path.join(out,'kitchen-floor-photo-overview.png')});
  // SH-14: verify the actual loaded texture payload and the rendered room-6
  // batches before accepting the overview/walk images. No synthetic image.
  stage='shower stone material and actual room views';

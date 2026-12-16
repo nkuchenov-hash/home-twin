@@ -1383,6 +1383,7 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
   assert.ok(entry.every(a=>transition.surface_ids.includes(a.id))&&transition.source_surface_ids.includes(source.id),'Kitchen threshold ownership lost');
   assert.ok(Math.abs(area-floor.area*1e6)<.01,'Kitchen finish does not preserve floor area');
   const [x,y,X,Y]=room.geometry.bounds,z=base.triangles[0][0][2],pitch=f.actual_dimensions_mm[0]+f.actual_joint_mm;
+  assert.deepEqual(f.runtime_texture_grid,{grid_mm:[x,y,pitch,pitch],joint_mm:f.actual_joint_mm,field_verified:false});
   assert.ok(surfaces.every(s=>s.pts.every(p=>p[2]===z&&p[0]>=x-1e-7&&p[0]<=X+1e-7&&p[1]>=y-1e-7&&p[1]<=Y+1e-7)));
   const at=p=>surfaces.filter(s=>{const [a,b,c]=s.pts,k=[cross(a,b,p),cross(b,c,p),cross(c,a,p)];return k.every(v=>v>1e-7)||k.every(v=>v< -1e-7)});
   for(let i=0;i<Math.floor((X-x)/pitch);i++)for(let j=0;j<Math.floor((Y-y)/pitch);j++){
@@ -1425,3 +1426,17 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
  console.log('Kitchen raised balcony sill, independent measured skirting profile, corner union and profile mutation passed');
 }
 
+
+// K03 photo atlas: real source bytes, exact material scope and geometry-driven UV.
+{
+ const f=r.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor'),m=f.photo_texture;
+ const {createHash}=await import('node:crypto');
+ const uri=read(f.texture_asset).trim();assert.ok(uri.startsWith('data:image/jpeg;base64,'));
+ assert.equal(createHash('sha256').update(Buffer.from(uri.split(',')[1],'base64')).digest('hex'),m.decoded_jpeg_sha256);
+ assert.deepEqual(m.atlas_size_px,[128,256]);assert.deepEqual(m.source_refs,['K-material-05','K-material-06']);assert.equal(m.field_verified,false);
+ const walkWin={};new Function('window',read('walk-camera.js'))(walkWin);const group=walkWin.HomeTwinWalk.surfaceGroup;
+ const tiles=view.working.surfaces.filter(q=>q.material_id===f.id);assert.ok(tiles.length);
+ assert.deepEqual(new Set(tiles.map(group)),new Set(['kitchen-tile-black','kitchen-tile-white','kitchen-tile-joints']));
+ assert.ok(view.working.surfaces.filter(q=>q.material_id!==f.id).every(q=>!group(q).startsWith('kitchen-tile-')));
+ console.log('Kitchen photo atlas: verified source bytes, canonical material grouping, measured UV grid and joint exclusion');
+}
