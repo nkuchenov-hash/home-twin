@@ -22,6 +22,20 @@ const db=JSON.parse(read('apartment-db.json')),view={};win.HomeTwinWorking.openD
 const p=view.working.architectural_plan,r=db.records;
 if(shard==='structure'){
 {
+ const a=r.large_cupboard_assembly_audit,o=db.survey.large_cupboard_foam_block_topology.assembly_observation;
+ if(o){
+  const b=r.walls.find(q=>q.id==='wall-section-14'),p=r.uncertain_walls.find(q=>q.id==='wardrobe-cupboard-adjacent-plywood'),f=r.architecture.find(q=>q.id==='entry-cupboard-lining-rear');
+  const rear=f.triangles[0][0][1],B=Math.min(...b.rings.flat().map(q=>q[1])),C=Math.max(...b.rings.flat().map(q=>q[1])),D=Math.max(...p.rings.flat().map(q=>q[1])),[lo,hi]=o.plywood_each_side_range_mm;
+  assert.deepEqual(a.working_planes_y_mm,[rear,B,C,D]);assert.equal(a.working_finished_span_mm,D-rear);assert.equal(a.working_cupboard_lining_candidate_mm,B-rear);
+  assert.deepEqual(a.block_range_if_existing_finished_planes_fixed_mm,[D-rear-2*hi,D-rear-2*lo]);
+  assert.equal(a.cupboard_lining_shortfall_to_range_mm,Math.max(0,lo-(B-rear),B-rear-hi));
+  assert.equal(a.working_cupboard_depth_mm,595);assert.equal(a.actual_assembly_thickness_mm,null);assert.equal(a.material_boundary_verified,false);
+  assert.equal(p.dimensions.measured_thickness_mm,null);assert.deepEqual(p.dimensions.owner_approximate_thickness_range_mm,[lo,hi]);
+  assert.deepEqual(b.materials.assembly_nominal_estimate_range_mm,o.nominal_assembly_estimate_range_mm);
+  console.log('C05 assembly: physical section and finished planes checked, range conflict remains explicit');
+ }
+}
+{
  const s=db.survey.large_cupboard_foam_block_topology,a=r.large_cupboard_foam_block_topology_audit;
  if(s){
   assert.equal(s.plan_shape,'L');assert.equal(s.material,'foam_concrete_block');

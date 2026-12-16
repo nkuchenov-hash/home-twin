@@ -1618,6 +1618,17 @@ function auditLargeCupboardFoamBlockTopology(db){
  const horizontal=X-x>Y-y,vertical=V-v>U-u,mainVertical=B-b>A-a;
  r.large_cupboard_foam_block_topology_audit={observation_id:s.id,source_refs:[back.id,ret.id,main.id,door.id],plan_shape:s.plan_shape,perpendicular_candidates:horizontal&&vertical&&mainVertical,corner_overlap_xy_mm:overlap,corner_connected:overlap.every(n=>n>=-0.001),door_return_edge_x_mm:u,door_archive_opening_edge_x_mm:door.working_detail.working_opening_bounds_mm[3],door_edge_residual_mm:u-door.working_detail.working_opening_bounds_mm[3],candidate_mapping_status:s.candidate_mapping_status,vertical_continuity_behind_separator:s.vertical_continuity_behind_separator,material_boundary_verified:false,full_height_verified:false,field_verified:false};
 }
+// C05: derive the assembly from actual section and finish planes, not the nominal estimate.
+function auditLargeCupboardAssembly(db){
+ const r=db.records,o=db.survey.large_cupboard_foam_block_topology?.assembly_observation;if(!o)return;
+ const b=r.walls.find(q=>q.id==='wall-section-14'),p=r.uncertain_walls.find(q=>q.id==='wardrobe-cupboard-adjacent-plywood'),f=r.architecture.find(q=>q.id==='entry-cupboard-lining-rear'),g=r.architecture.find(q=>q.id===p.id);
+ const [lo,hi]=o.plywood_each_side_range_mm,nom=o.foam_block_nominal_estimate_mm;
+ const ys=q=>q.rings.flat().map(v=>v[1]),by=ys(b),py=ys(p),rear=f.triangles[0][0][1],B=Math.min(...by),C=Math.max(...by),D=Math.max(...py),P=Math.min(...py);
+ assert(f.triangles.flat().every(v=>Math.abs(v[1]-rear)<1e-6)&&Math.abs(C-P)<1e-6&&g.triangles.flat().some(v=>Math.abs(v[1]-D)<1e-6),'C05 actual material plane references');
+ assert(lo>0&&hi>=lo&&nom>0,'C05 source range');
+ const range=[nom+2*lo,nom+2*hi],lining=B-rear,span=D-rear,block=C-B,ward=D-C;
+ r.large_cupboard_assembly_audit={observation_id:o.id,source_ids:[f.id,b.id,p.id],working_planes_y_mm:[rear,B,C,D],working_cupboard_depth_mm:r.corridor_cupboard_depth_audit.large.depth_mm,working_cupboard_lining_candidate_mm:lining,working_block_mm:block,working_wardrobe_plywood_mm:ward,working_finished_span_mm:span,owner_lining_range_mm:[lo,hi],conditional_nominal_span_range_mm:range,cupboard_lining_shortfall_to_range_mm:Math.max(0,lo-lining,lining-hi),nominal_span_shortfall_mm:Math.max(0,range[0]-span,span-range[1]),block_range_if_existing_finished_planes_fixed_mm:[span-2*hi,span-2*lo],finished_span_range_if_archive_block_preserved_mm:[block+2*lo,block+2*hi],actual_assembly_thickness_mm:null,material_boundary_verified:false,field_verified:false};
+}
 function reconcileWardrobeRightContact(db){
  const r=db.records,wall=id=>r.uncertain_walls.find(q=>q.id===id),face=id=>r.architecture.find(q=>q.id===id);
  const ply=wall('wardrobe-cupboard-adjacent-plywood'),near=wall('wall-living-right-near'),far=wall('unverified-section-3');
@@ -7158,6 +7169,7 @@ function openDatabase(D,db){
  // Elevation schedules consume the final room geometry, not intermediate areas.
  completeLargeCupboardOuterHeight(db);
  auditLargeCupboardFoamBlockTopology(db);
+ auditLargeCupboardAssembly(db);
  syncFinalElevationSchedules(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));

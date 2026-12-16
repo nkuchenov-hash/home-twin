@@ -30,6 +30,15 @@ const report=(id,actual,expected,tol,unit)=>{assert.ok(Number.isFinite(actual)&&
  report('corridor-entry-parquet-planarity',max(wood)-min(wood),0,1e-6,'mm');
  report('corridor-entry-finished-floor-level',min(tile)-min(wood),obs.tile_minus_parquet_mm,1e-6,'mm');
 }
+// C05: even the lower end of the owner-reported plywood range must fit.
+{
+ const o=db.survey.large_cupboard_foam_block_topology?.assembly_observation;
+ if(o){
+  const f=r.architecture.find(q=>q.id==='entry-cupboard-lining-rear'),b=r.walls.find(q=>q.id==='wall-section-14');
+  const rear=f.triangles[0][0][1],front=Math.min(...b.rings.flat().map(q=>q[1])),v=front-rear,[lo,hi]=o.plywood_each_side_range_mm;
+  report('large-cupboard-rear-lining-owner-range',v,Math.min(hi,Math.max(lo,v)),0.001,'mm');
+ }
+}
 const area=ring=>Math.abs(ring.reduce((s,a,i)=>{const b=ring[(i+1)%ring.length];return s+a[0]*b[1]-a[1]*b[0]},0))/2e6;
 const spanAt=(ring,x)=>{const y=ring.slice(0,-1).flatMap((a,i)=>{const b=ring[i+1];return (a[0]<=x&&b[0]>x||b[0]<=x&&a[0]>x)?[a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0])]:[]}).sort((a,b)=>a-b);assert.equal(y.length,2,'Ambiguous entrance cross-section');return y[1]-y[0]};
 for(const k of ['rooms','floors','walls','objects','photo_objects','architecture','measurements']){const ids=r[k].map(o=>o.id);assert.ok(ids.every(id=>id!=null),'Missing stable ID: '+k);assert.equal(new Set(ids).size,ids.length,'Duplicate ID: '+k)}
