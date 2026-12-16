@@ -39,5 +39,15 @@ const c=open(d=>{const x=d.records.kitchen_geometry_audit.cabinet_reconstruction
 const ca=c.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit;
 check(ca.modules.every(u=>Math.abs(u.plinth_height_mm-160)<1e-8&&Math.abs(u.depth_mm-590)<1e-8),'owner plinth and worktop depth mutation');
 check(Math.abs(ca.top_z_mm-o.top_z_mm-10)<1e-8&&Math.abs(ca.worktop_datums.top_world_z_mm-w.top_world_z_mm-10)<1e-8,'owner worktop height mutation');
+const sl=q.working_sink_front_photo,su=sl.left_to_right_archive_ids.map(id=>o.modules.find(v=>v.archive_id===id)),sw=su.reduce((v,u)=>v+u.width_mm,0);
+for(let i=0;i<su.length;i++){check(Math.abs(su[i].width_mm/sw-(sl.normalized_breakpoints[i+1]-sl.normalized_breakpoints[i]))<1e-8,'sink photo width ratio '+su[i].id);if(i)check(Math.abs(su[i-1].visible_span_mm[0]-su[i].visible_span_mm[1])<1e-8,'sink chain contact');}
+const sx=by(17089),strip=sx.parts.find((p,i)=>sx.part_roles[i]==='front_fixed_corner_strip'),panel=sx.parts.find((p,i)=>sx.part_roles[i]==='front_0');
+check(Math.abs(su[0].fixed_corner_strip_mm-sw*sl.corner_fixed_strip_fraction)<1e-8&&strip&&Math.abs(strip[3]+q.working_profile.reveal_mm-su[0].fixed_corner_strip_mm)<1e-8,'corner strip dimension from photo');
+check(Math.abs(strip[0]-panel[0]-panel[3]-q.working_profile.reveal_mm)<1e-8,'corner strip/front reveal, no overlap');
+check(sx.parts.filter((p,i)=>sx.part_roles[i].startsWith('pull_')).every(p=>p[0]>=panel[0]&&p[0]+p[3]<=panel[0]+panel[3]),'handles center on active front, not filler');
+check(a.d.records.elevations.some(e=>e.geometry?.object_details?.some(x=>x.id===17089&&x.facade_parts.some(p=>p.role==='front_fixed_corner_strip'))),'corner strip derived elevation');
+const sm=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.working_sink_front_photo.corner_fixed_strip_fraction=.05;});
+const sma=sm.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit;
+check(Math.abs(sma.modules.find(u=>u.archive_id===89).fixed_corner_strip_mm-sw*.05)<1e-8,'sink strip source mutation');
 const repeat=open();check(eq(o,repeat.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit),'deterministic reconstruction');
 console.log('K06 eight IDs, photo panels, shared datum, no body collisions, owner data preserved, elevations and mutation PASS');

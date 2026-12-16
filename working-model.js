@@ -6337,7 +6337,7 @@ function reconstructKitchenCabinetry(db){
  if(worktopTop!=null&&thickness!=null)assert(thickness>0&&top>base,'K06 worktop vertical chain');
  assert(height>0&&base>floor&&base<top&&p.reveal_mm>0&&p.front_thickness_mm>0&&p.plinth_setback_mm>p.front_thickness_mm,'K06 profile');
  const made=[],audit=[];
- const layout=s.working_cooking_front_photo,wallPlane=arm=>face(s.wall_face_ids[arm]).triangles[0][0][arms[arm].d];
+ const layout=s.working_cooking_front_photo,sinkLayout=s.working_sink_front_photo,wallPlane=arm=>face(s.wall_face_ids[arm]).triangles[0][0][arms[arm].d];
  const worktopDepth=arm=>obs.actual_depths_mm?.[arm==='cooking'?0:1]??null;
  const armDepth=arm=>{const a=arms[arm],ds=s.modules.filter(v=>v.arm===arm&&!v.special).map(v=>{const o=old(v.archive_id);return o.max[a.d]-o.min[a.d];}).sort((u,v)=>u-v);const measured=worktopDepth(arm);return measured==null?ds[Math.floor(ds.length/2)]:measured-(p.worktop_front_overhang_mm??0);};
  const sinkFront=wallPlane('sink')+armDepth('sink'),cookingFront=wallPlane('cooking')-armDepth('cooking'),cookingEnd=old(93).max[1];
@@ -6348,10 +6348,16 @@ function reconstructKitchenCabinetry(db){
   const units=s.modules.filter(m=>m.arm===arm).map(m=>{const o=old(m.archive_id);return {m,o,lo:o.min[a.axis],hi:o.max[a.axis]};}).sort((u,v)=>u.lo-v.lo);
   const depth=armDepth(arm),front=plane-a.sign*depth;
   if(layout&&arm==='cooking'){for(const u of units){const i=layout.left_to_right_archive_ids.indexOf(u.m.archive_id);assert(i>=0,'K06 photo ID');const b=layout.normalized_breakpoints;u.lo=cookingEnd-(cookingEnd-sinkFront)*b[i+1];u.hi=cookingEnd-(cookingEnd-sinkFront)*b[i];}units.sort((u,v)=>u.lo-v.lo);}
+  if(sinkLayout&&arm==='sink'){
+   const b=sinkLayout.normalized_breakpoints,end=units[0].lo,span=cookingFront-end;
+   assert(span>0&&b.length===sinkLayout.left_to_right_archive_ids.length+1&&b[0]===0&&b.at(-1)===1&&b.every((v,i)=>i===0||v>b[i-1])&&sinkLayout.corner_fixed_strip_fraction>0&&sinkLayout.corner_fixed_strip_fraction<b[1],'K06 sink photo chain');
+   for(const u of units){const i=sinkLayout.left_to_right_archive_ids.indexOf(u.m.archive_id);assert(i>=0,'K06 sink photo ID');u.lo=cookingFront-span*b[i+1];u.hi=cookingFront-span*b[i];u.corner_strip_mm=u.m.archive_id===sinkLayout.corner_fixed_strip_archive_id?span*sinkLayout.corner_fixed_strip_fraction:0;}
+   units.sort((u,v)=>u.lo-v.lo);
+  }
   assert(depth>p.plinth_setback_mm,'K06 depth');
   for(let i=1;i<units.length;i++){const u=units[i-1],v=units[i];if(u.hi>v.lo){const seam=(u.hi+v.lo)/2;u.hi=seam;v.lo=seam;}}
   if(arm==='sink'){const u=units.at(-1);u.hi=layout?cookingFront:Math.min(u.hi,old(96).min[0]);}
-  for(const {m,o,lo,hi} of units){
+  for(const {m,o,lo,hi,corner_strip_mm=0} of units){
    const W=hi-lo,id=17000+o.id,parts=[],roles=[];
    const world=(t,d,z)=>arm==='sink'?[lo+t,front-d,z]:[front+d,lo+t,z];
    function add(t0,t1,d0,d1,z0,z1,color,role,meta){
@@ -6361,23 +6367,25 @@ function reconstructKitchenCabinetry(db){
     const hex='#'+color.slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join('');
     const part=[...q,...extents,hex];if(meta)part.push(meta);parts.push(part);roles.push(role);return part;
    }
-   const g=p.reveal_mm,t=p.front_thickness_mm;
+   const g=p.reveal_mm,t=p.front_thickness_mm,activeW=W-corner_strip_mm;
+   assert(activeW>g&&(!corner_strip_mm||corner_strip_mm>g),'K06 active front width');
    const hidden=m.special==='corner'?wallPlane('sink')-lo:0;
    assert(hidden<=0,'K06 corner envelope');
    add(hidden,W,t,depth,base,top,p.body_rgba,'carcass');
    add(hidden,W,p.plinth_setback_mm,depth,floor,base,p.plinth_rgba,'recessed_plinth');
    if(hidden<0)add(hidden,0,0,t,base,top,p.body_rgba,'corner_hidden_return');
+   if(corner_strip_mm)add(activeW+g/2,W-g/2,0,t,base+g/2,top-g/2,p.front_rgba,'front_fixed_corner_strip');
    const n=m.panels.length,span=(top-base)/n,rows=[],drawerTop=base+(top-base)*(p.oven_drawer_fraction??.16);
    for(let i=0;i<n;i++){
     const high=(m.special==='oven_drawer'?drawerTop:top-i*span)-g/2,low=(m.special==='oven_drawer'?base:top-(i+1)*span)+g/2,kind=m.panels[i];
-    add(g/2,W-g/2,0,t,low,high,p.front_rgba,'front_'+i);
+    add(g/2,activeW-g/2,0,t,low,high,p.front_rgba,'front_'+i);
     rows.push({index:i,kind,span_z_mm:[low,high],opening_status:'unknown'});
     if(kind==='knob'){
-     const z=(low+high)/2,c=W/2,rad=p.knob_diameter_mm/2,projection=p.knob_projection_mm,stem=projection*.55,axis=arm==='sink'?'y':'x';
+     const z=(low+high)/2,c=activeW/2,rad=p.knob_diameter_mm/2,projection=p.knob_projection_mm,stem=projection*.55,axis=arm==='sink'?'y':'x';
      add(c-5,c+5,-stem,0,z-5,z+5,p.handle_rgba,'knob_stem_'+i,{shape:'cylinder',axis});
      add(c-rad,c+rad,-projection,-stem,z-rad,z+rad,p.handle_rgba,'knob_head_'+i,{shape:'cylinder',axis});
     }else if(kind==='pull'){
-     const c=W/2,z=high-Math.min(32,(high-low)/4),radius=p.pull_radius_mm,half=Math.min(p.pull_span_mm/2,W/3),projection=p.pull_projection_mm;
+     const c=activeW/2,z=high-Math.min(32,(high-low)/4),radius=p.pull_radius_mm,half=Math.min(p.pull_span_mm/2,activeW/3),projection=p.pull_projection_mm;
      const q=add(c-half-radius,c+half+radius,-projection,0,z-radius,z+radius,p.handle_rgba,'pull_'+i);
      const pts=[[c-half,-radius,z],[c-half,-projection+radius+4,z],[c-half+4,-projection+radius,z],[c+half-4,-projection+radius,z],[c+half,-projection+radius+4,z],[c+half,-radius,z]];
      q.push({shape:'tube_path',radius_mm:radius,points:pts.map(v=>world(...v).map((w,j)=>(w-q[j])/q[j+3]))});
@@ -6400,7 +6408,7 @@ function reconstructKitchenCabinetry(db){
    const corners=[world(hidden,0,floor),world(W,0,floor),world(W,depth,floor),world(hidden,depth,floor)].map(v=>v.slice(0,2));
    made.push({id,room:7,name:'Нижний кухонный корпус '+o.id,category:'furniture',feature_id:s.id,source_refs:[m.photo,o.id,s.wall_face_ids[arm]],supersedes_archive_ids:[o.id],photos:[Number(m.photo.slice(-2))-1],status:'photo_reference_reconstruction',geometry_status:'photo_facade_archived_working_envelope_not_measured',dimension_status:'calculated_unverified',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'furniture',plan_rings:[[...corners,corners[0]]],plan_shape_status:'derived_body_footprint_excludes_handle_projection',parts,part_roles:roles,facade_panels:rows});
    o.current_model=false;o.source_status='superseded_photo_representation';o.render_suppressed_by=id;
-   audit.push({id,archive_id:o.id,arm,width_mm:W,depth_mm:depth,front_plane_mm:front,wall_plane_mm:plane,height_mm:height,plinth_height_mm:base-floor,body_bounds_xy_mm:bounds(corners),panels_top_to_bottom:m.panels.slice(),visible_span_mm:[lo,hi],hidden_corner_span_mm:hidden<0?[lo+hidden,lo]:null,working_source:layout&&arm==='cooking'?'photo_ratio_on_archive_working_span':'archive_width_chain',field_verified:false});
+   audit.push({id,archive_id:o.id,arm,width_mm:W,depth_mm:depth,front_plane_mm:front,wall_plane_mm:plane,height_mm:height,plinth_height_mm:base-floor,body_bounds_xy_mm:bounds(corners),panels_top_to_bottom:m.panels.slice(),visible_span_mm:[lo,hi],hidden_corner_span_mm:hidden<0?[lo+hidden,lo]:null,fixed_corner_strip_mm:corner_strip_mm,working_source:(layout&&arm==='cooking'||sinkLayout&&arm==='sink')?'photo_ratio_on_archive_working_span':'archive_width_chain',field_verified:false});
   }
  }
  const ids=new Set(made.map(o=>o.id)),oldIds=s.modules.map(m=>m.archive_id);
