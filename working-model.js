@@ -354,6 +354,7 @@ function makeDatabase(geom,survey){
  applyBathroomShaftSurvey(db);
  alignBathroomFixtures(db);
  ensureCanonicalRoomFloors(db);
+ mountBathroomRobes(db);
  completeBathroomDetails(db);
  reconstructBathroomTub(db);
  reconstructBathroomDoor(db);
@@ -863,6 +864,23 @@ function applyBathroomShaftSurvey(db){
  for(const [id,a,b] of [[-98210,q[0],q[1]],[-98211,q[1],q[2]]])r.segments.push({id,a,b,length:Math.hypot(b[0]-a[0],b[1]-a[1]),room_id:2,source_status:'measured'});
  for(const [id,a,b] of [[-98025,p[5],q[0]],[-98026,q[2],p[7]]]){const d=r.measurements.find(v=>v.id===id);if(d){d.a=[...a,z0];d.b=[...b,z0];d.source_status='calculated_unverified';d.observed_mm=null;}}
  return true;
+}
+
+function mountBathroomRobes(db){
+ const r=db.records,o=r.photo_objects.find(q=>q.id===1036),m=o?.wall_mount,room=r.rooms.find(q=>q.id===2),p=r.floors.find(q=>q.id===room?.geometry?.floor_id)?.rings?.[0];
+ if(!m||!p||!room?.geometry?.ceiling)return;
+ const a=p[4],b=p[3],wallY=a[1],L=b[0]-a[0],z0=room.geometry.ceiling.world_z_mm-room.geometry.ceiling.height_mm,t=r.bathroom_tile_profile;
+ assert(m.wall_side==='step'&&L>0&&Math.abs(b[1]-wallY)<1e-6,'bath robe wall mount face');
+ const surface=wallY-t.grout_surface_offset_working_mm-t.face_raise_from_grout_working_mm,parts=[],shapes=[];
+ for(const q of m.robes){
+  const cx=a[0]+q.center_from_inner_corner_mm,top=z0+q.bottom_above_floor_mm+q.height_mm,hw=m.working_hook_width_mm,hh=m.working_hook_height_mm,hp=m.working_hook_projection_mm,d=m.working_cloth_depth_mm;
+  assert(cx-q.width_mm/2>=a[0]&&cx+q.width_mm/2<=b[0]&&top<room.geometry.ceiling.world_z_mm,'bath robe within host wall');
+  // The mounting plate penetrates the relief slightly, the peg reaches into the gathered cloth.
+  parts.push([cx-hw/2,surface-3,top-hh/2,hw,4,hh,m.working_hook_color],[cx-hw/4,surface-hp,top-5,hw/2,hp-2,10,m.working_hook_color],[cx-hw/4,surface-hp,top-5,hw/2,8,15,m.working_hook_color],[cx-q.width_mm/2,surface-hp-d/2,top-q.height_mm,q.width_mm,d,q.height_mm,q.color]);
+  shapes.push('hook_plate','hook_peg','hook_tip','hanging_robe');
+ }
+ o.parts=parts;o.part_shapes=shapes;o.preview_bounds=[Array.from({length:3},(_,i)=>Math.min(...parts.map(p=>p[i]))),Array.from({length:3},(_,i)=>Math.max(...parts.map(p=>p[i]+p[i+3])))];o.plan_rings=rectangleOutline(parts.map(([x,y,z,dx,dy])=>[x,y,x+dx,y+dy]));
+ m.resolved_wall_y_mm=wallY;m.resolved_finished_face_y_mm=surface;
 }
 
 function completeBathroomDetails(db){
@@ -4157,6 +4175,7 @@ function openDatabase(D,db){
  completeCupboardJunction(db);
  syncEntryMeasurements(db);
  syncEntryProjections(db);
+ mountBathroomRobes(db);
  completeBathroomDetails(db);
  reconstructBathroomTub(db);
  reconstructBathroomDoor(db);
