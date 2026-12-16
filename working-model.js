@@ -3384,6 +3384,24 @@ function reconcileJunctionCuts(db){
  }
  const bath=r.walls.find(q=>q.id==='wall-section-11'),south=r.walls.find(q=>q.id==='wall-section-5'),pier=r.walls.find(q=>q.id==='derived-wall-cut-bedroom-entry-pier');
  const face=id=>r.architecture.find(q=>q.id===id)?.triangles.flat();
+ // Bedroom/corridor return: derive the real stepped boundary from the
+ // existing physical faces rather than retaining the archive diagonal.
+ const entry=r.walls.find(q=>q.id==='wall-section-10');
+ if(entry){
+  const chainIds=['face-3435186','face-3435225','face-3434647','face-3435921'];
+  const chainFaces=chainIds.map(face),xy=p=>p.slice(0,2);
+  const end=(p,j,sign)=>xy(p.reduce((a,b)=>sign*b[j]>sign*a[j]?b:a));
+  const A=end(chainFaces[0],0,-1),B=end(chainFaces[1],1,-1),C=end(chainFaces[2],0,1),D=end(chainFaces[3],1,-1);
+  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),has=(p,q)=>p.some(v=>dist(v,q)<1e-8);
+  assert(has(chainFaces[1],A)&&has(chainFaces[2],B)&&has(chainFaces[3],C),'Bedroom east stepped return source continuity');
+  const ring=entry.rings[0],last=ring.length-1,existing=ring.findIndex(p=>dist(p,A)<1e-8);
+  if(existing<0){
+   const i=last-2;
+   assert(Math.abs(ring[i][1]-A[1])<.01&&dist(ring[i+1],D)<.01&&ring[i][0]>A[0],'Bedroom east stepped return legacy endpoints');
+   entry.rings[0]=[...ring.slice(0,i),A,B,C,D,...ring.slice(i+2)];
+  }else assert([A,B,C,D].every((p,i)=>dist(p,ring[existing+i])<1e-8),'Bedroom east stepped return reload');
+  entry.stepped_return={points:[A,B,C,D],source_refs:chainIds,field_verified:false};
+ }
  const hall=face('face-3436594'),inside=face('face-3436921'),head=face('face-3436946');
  if(bath&&south&&pier&&hall&&inside&&head){
   const min=(p,j)=>Math.min(...p.map(v=>v[j])),max=(p,j)=>Math.max(...p.map(v=>v[j]));
