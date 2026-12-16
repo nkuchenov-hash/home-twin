@@ -1237,7 +1237,7 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
 
 // Photo-derived bedroom door must occupy the original opening and remain single, with two glazing sections.
 {
- const bdb=JSON.parse(readFileSync(new URL('../apartment-db.json',import.meta.url),'utf8')),w={};new Function('window',readFileSync(new URL('../working-model.js',import.meta.url),'utf8'))(w);const view={};w.HomeTwinWorking.openDatabase(view,bdb);const rr=bdb.records,bed=rr.rooms.find(q=>q.id===1),door=bed.geometry.openings.find(q=>q.id==='bedroom-entry');assert.ok(door&&door.actual_leaf_dimensions_mm===null);assert.equal(door.working_glazing_count,2);assert.equal(rr.plan_features.filter(q=>q.kind==='door_swing'&&q.entity_id==='bedroom-entry').length,1);const glass=rr.architecture.filter(q=>q.id.startsWith('bedroom-entry-detail-leaf-')&&q.kind==='glass');assert.equal(glass.length,2);assert.ok(door.element_ids.every(id=>view.working.surfaces.some(s=>s.entity_id===id)));const before=JSON.stringify(rr.architecture.filter(q=>q.id.startsWith('bedroom-entry-detail-')));w.HomeTwinWorking.openDatabase({},bdb);assert.equal(JSON.stringify(rr.architecture.filter(q=>q.id.startsWith('bedroom-entry-detail-'))),before,'Bedroom regeneration must be idempotent');
+ const bdb=JSON.parse(readFileSync(new URL('../apartment-db.json',import.meta.url),'utf8')),w={};new Function('window',readFileSync(new URL('../working-model.js',import.meta.url),'utf8'))(w);const view={};w.HomeTwinWorking.openDatabase(view,bdb);const rr=bdb.records,bed=rr.rooms.find(q=>q.id===1),door=bed.geometry.openings.find(q=>q.id==='bedroom-entry');assert.ok(door&&JSON.stringify(door.actual_leaf_dimensions_mm)===JSON.stringify([800,30,1997]));assert.equal(door.working_glazing_count,2);assert.equal(rr.plan_features.filter(q=>q.kind==='door_swing'&&q.entity_id==='bedroom-entry').length,1);const glass=rr.architecture.filter(q=>q.id.startsWith('bedroom-entry-detail-leaf-')&&q.kind==='glass');assert.equal(glass.length,2);assert.ok(door.element_ids.every(id=>view.working.surfaces.some(s=>s.entity_id===id)));const before=JSON.stringify(rr.architecture.filter(q=>q.id.startsWith('bedroom-entry-detail-')));w.HomeTwinWorking.openDatabase({},bdb);assert.equal(JSON.stringify(rr.architecture.filter(q=>q.id.startsWith('bedroom-entry-detail-'))),before,'Bedroom regeneration must be idempotent');
 }
 
 // Shared door leaf colours and shape must remain identical in every room instance.
@@ -1252,7 +1252,7 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
  const frameSignature=(room)=>r.architecture.filter(a=>a.room_id===room&&a.material_id===template.id&&['frame','trim'].includes(a.kind)&&!a.id.includes('-leaf-')&&!a.id.startsWith('office-detail-door-shared-')).map(a=>[a.id.replace(/^(bedroom-entry-detail-|bath-door-shared-frame-|living-entry-shared-frame-|office-entry-shared-frame-|shower-entry-shared-frame-|kitchen-entry-shared-frame-)/,''),a.kind,a.color,a.triangles.length]).sort((a,b)=>a[0].localeCompare(b[0]));
  const fsig=frameSignature(1);assert.ok(fsig.length>12);
  const casing=template.frame_profile.visible_casing_width_mm;assert.equal(casing,r.rooms.find(x=>x.id===4).measurement.entrance.trim_width_mm);
- for(const room of [1,2,4,5,6,7]){const rows=r.architecture.filter(a=>a.room_id===room&&a.material_id===template.id&&a.kind==='trim'&&/-head-/.test(a.id));const pts=rows.flatMap(a=>a.triangles.flat());assert.ok(pts.length);assert.ok(Math.abs(Math.max(...pts.map(p=>p[2]))-Math.min(...pts.map(p=>p[2]))-casing)<.01,'Visible header width differs in room '+room);}
+ for(const room of [1,2,4,5,6,7]){const rows=r.architecture.filter(a=>a.room_id===room&&a.material_id===template.id&&a.kind==='trim'&&/-head-/.test(a.id));const pts=rows.flatMap(a=>a.triangles.flat());assert.ok(pts.length);assert.ok(Math.abs(Math.max(...pts.map(p=>p[2]))-Math.min(...pts.map(p=>p[2]))-(room===1?70:casing))<.01,'Visible header width differs in room '+room);}
  for(const room of [2,4,5,6,7])assert.deepEqual(frameSignature(room),fsig,'Shared full door frame mismatch: room '+room);
  assert.ok(r.architecture.filter(a=>a.id.startsWith('office-entry-shared-frame-')).every(a=>view.working.surfaces.some(s=>s.entity_id===a.id&&s.material_id===template.id)));
  assert.ok(r.architecture.filter(a=>a.render_suppressed_by==='office-entry-shared-frame').every(a=>!view.working.surfaces.some(s=>s.entity_id===a.id)));
@@ -1316,3 +1316,15 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
   }
   console.log('PASS: all twelve fitted architrave pairs have nonoverlapping mitred joints');
  }
+
+
+{
+ const q=r.bedroom_door_survey_audit,d=r.rooms.find(x=>x.id===1).geometry.openings.find(x=>x.id==='bedroom-entry'),f=r.plan_features.find(x=>x.entity_id==='bedroom-entry'&&x.kind==='door_opening_symbol'),p=db.survey.photo_surveys.find(x=>x.room_id===1).door_photo_profile.owner_survey_2026_12_16;
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<.001,'Bedroom door dimension '+a+' != '+b),bounds=(parts,k)=>{const v=parts.flatMap(x=>x.triangles.flat()).map(x=>x[k]);return [Math.min(...v),Math.max(...v)];};
+ const body=r.architecture.filter(x=>/^bedroom-entry-detail-leaf-(hinge-stile|handle-stile)-/.test(x.id));
+ for(const [axis,value] of [[0,p.leaf_width_mm],[1,p.leaf_thickness_mm],[2,p.leaf_height_mm]]){const b=bounds(body,axis);near(b[1]-b[0],value);}
+ near(f.width_mm,p.clear_width_mm);near(f.swing.radius_mm,p.leaf_width_mm);near(bounds(r.architecture.filter(x=>x.id.startsWith('bedroom-entry-detail-jamb-head-')),2)[0]-d.working_opening_bounds_mm[2],p.clear_height_mm);
+ const trim=r.architecture.filter(x=>x.id.startsWith('bedroom-entry-detail-trim-room-head-'));
+ near(bounds(trim,2)[1]-d.working_opening_bounds_mm[2],2094);near(bounds(trim,1)[1]-bounds(trim,1)[0],10);near(q.frame_depth_residual_mm,165);near(q.unallocated_casing_to_clear_width_mm,10);assert.equal(q.field_verified,false);
+ console.log('PASS: measured bedroom door geometry, unresolved depth retained');
+}

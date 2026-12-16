@@ -3683,6 +3683,42 @@ function fitExistingDoorReturns(r){
  r.door_return_fit_audit={living:{wall_span_mm:[x,X],frame_span_mm:[x0,x1],side_installation_gaps_mm:[x0-x,X-x1],head_installation_gap_mm:z-top,hall_casing_plane_mm:y,source_refs:['face-3438536','face-3439785','face-3439833','face-3438159'],rough_opening:[[x,Y[0]],[X,Y[0]],[X,Y[1]],[x,Y[1]]],field_verified:false},bedroom:{right_wall_min_x_mm:limit,right_frame_outer_x_mm:limit,source_refs:['face-3436129','face-3434623'],rough_opening:bedOpening,field_verified:false}};
 }
 
+
+/* Owner survey is per opening, not a rescaling of the shared template.
+   Keep the archive wall return pending reconciliation; expose its depth residual. */
+function applyBedroomDoorSurvey(db){
+ const r=db.records,p=db.survey.photo_surveys.find(q=>q.room_id===1)?.door_photo_profile?.owner_survey_2026_12_16;
+ if(!p)return;
+ const d=r.rooms.find(q=>q.id===1).geometry.openings.find(q=>q.id==='bedroom-entry'),f=r.plan_features.find(q=>q.entity_id===d.id&&q.kind==='door_opening_symbol'),pre='bedroom-entry-detail-';
+ const [x,y,z,X,Y,Z]=d.working_opening_bounds_mm,span=(items,k)=>ext(items.flatMap(q=>q.triangles.flat()),k),part=n=>r.architecture.filter(q=>q.id.startsWith(pre+n+'-'));
+ const map=(items,fn)=>{for(const q of items){q.triangles=q.triangles.map(tr=>tr.map(fn));q.field_verified=false;q.source_status='owner_measured_dimensions_archive_position_provisional';}};
+ const fit=(items,k,a,b)=>{const [l,h]=span(items,k);assert(h>l,'bedroom survey part');map(items,v=>{const q=v.slice();q[k]=mix(a,b,(v[k]-l)/(h-l));return q;});};
+ const center=(f.points[0][0]+f.points[1][0])/2,il=center-p.clear_width_mm/2,ir=center+p.clear_width_mm/2,head=z+p.clear_height_mm,top=head+p.top_casing_height_mm;
+ const old=d.working_leaf_dimensions_mm.slice(),hinge=f.swing.points[0],leafLeft=center-p.leaf_width_mm/2,leafRight=center+p.leaf_width_mm/2,bottom=z+p.bottom_gap_mm;
+ // Interpret the measured depth as ending at the corridor-facing leaf face.
+ const leafBack=y+p.frame_depth_mm+p.casing_thickness_mm-p.closed_leaf_depth_from_corridor_casing_face_mm,leafFront=leafBack-p.leaf_thickness_mm;
+ map(r.architecture.filter(q=>q.id.startsWith(pre+'leaf-')),v=>[leafRight+(v[0]-hinge[0])*p.leaf_width_mm/old[0],leafFront+(v[1]-hinge[1])*p.leaf_thickness_mm/old[1],bottom+(v[2]-z-10)*p.leaf_height_mm/old[2]]);
+ const left=part('jamb-left'),right=part('jamb-right'),header=part('jamb-head'),th=span(header,2)[1]-span(header,2)[0];
+ fit(left,0,span(left,0)[0],il);fit(right,0,ir,span(right,0)[1]);fit(header,0,il,ir);
+ for(const q of [left,right])fit(q,2,z,head+th);fit(header,2,head,head+th);
+ for(const [side,a,b,dep0,dep1] of [['room',p.bedroom_casing_left_mm,p.bedroom_casing_right_mm,y-p.casing_thickness_mm,y],['hall',p.corridor_casing_right_mm,p.corridor_casing_left_mm,Y,Y+p.casing_thickness_mm]]){
+  const ll=part('trim-'+side+'-left'),rr=part('trim-'+side+'-right'),hh=part('trim-'+side+'-head');
+  fit(ll,0,il-a,il);fit(rr,0,ir,ir+b);fit(hh,0,il,ir);
+  for(const q of [ll,rr,hh])fit(q,1,dep0,dep1);
+  fit(ll,2,z,top);fit(rr,2,z,top);fit(hh,2,head,top);
+ }
+ for(const [name,a,b,c,e] of [['left',il,leafLeft+4,z,head],['right',leafRight-4,ir,z,head],['head',leafLeft+4,leafRight-4,bottom+p.leaf_height_mm-4,head]]){
+  const items=r.architecture.filter(q=>q.id.startsWith('local-door-rebate-bedroom-entry-jamb-'+name+'-'));
+  if(items.length){fit(items,0,a,b);fit(items,2,c,e);const dep=span(items,1),t=dep[1]-dep[0];fit(items,1,leafBack+.5,leafBack+.5+t);}
+ }
+ const closed=[[leafRight,leafFront],[leafLeft,leafFront],[leafLeft,leafBack],[leafRight,leafBack]],swing={points:[[leafRight,leafFront],[leafLeft,leafFront],[leafRight,leafFront-p.leaf_width_mm]],radius_mm:p.leaf_width_mm,sweep:1,status:'owner_confirmed_inward_left_from_corridor_schematic_angle',axis_status:'working_not_measured'};
+ Object.assign(r.plan_features.find(q=>q.kind==='door_swing'&&q.entity_id===d.id),swing);Object.assign(r.plan_features.find(q=>q.kind==='door_leaf'&&q.entity_id===d.id),{points:closed,status:'owner_measured_leaf_working_anchor'});
+ Object.assign(f,{points:[[il,y],[ir,y],[ir,Y],[il,Y]],width_mm:p.clear_width_mm,closed_leaf:closed,swing,status:'owner_measured_clear_width_archive_placement_provisional'});
+ Object.assign(d,{actual_leaf_dimensions_mm:[p.leaf_width_mm,p.leaf_thickness_mm,p.leaf_height_mm],working_leaf_dimensions_mm:[p.leaf_width_mm,p.leaf_thickness_mm,p.leaf_height_mm],actual_opening_direction:p.opening_direction,actual_hinge_side:p.hinge_side_from_corridor+'_from_corridor',owner_survey_id:p.id,actual_clear_width_mm:p.clear_width_mm,actual_clear_height_mm:p.clear_height_mm,actual_frame_depth_mm:p.frame_depth_mm});
+ Object.assign(r.local_door_rebate_audit.find(q=>q.id===d.id),{opening_width_mm:p.clear_width_mm,leaf_width_mm:p.leaf_width_mm,side_gaps_mm:[leafLeft-il,ir-leafRight],head_gap_mm:head-bottom-p.leaf_height_mm});
+ r.bedroom_door_survey_audit={id:d.id,survey_id:p.id,field_verified:false,anchor_status:'archive_clear_center_and_bedroom_wall_face_provisional',working_frame_depth_mm:Y-y,measured_frame_depth_mm:p.frame_depth_mm,frame_depth_residual_mm:p.frame_depth_mm-(Y-y),target_corridor_wall_y_mm:y+p.frame_depth_mm,archive_corridor_return_y_mm:Y,clear_width_mm:p.clear_width_mm,clear_height_mm:p.clear_height_mm,outer_trim_height_mm:p.clear_height_mm+p.top_casing_height_mm,measured_corridor_outer_width_mm:p.corridor_outer_width_mm,unallocated_casing_to_clear_width_mm:p.corridor_outer_width_mm-p.clear_width_mm-p.corridor_casing_left_mm-p.corridor_casing_right_mm,leaf_face_reference_status:'corridor_facing_leaf_surface_interpreted_from_measurement',unresolved:['corridor wall return depth and absolute corner anchor','10 mm difference between clear opening and casing inner edges','concealed rough opening and rebate profile'],source_refs:['face-3436129','face-3434623','face-3436164','face-3434118']};
+}
+
 function syncDoorConstructionSections(r){
  fitExistingDoorReturns(r);
  const rect=(x,y,X,Y)=>[[x,y],[X,y],[X,Y],[x,Y]];
@@ -4701,6 +4737,7 @@ function openDatabase(D,db){
  reconcileWardrobeNearPierContact(db);
  syncCupboardFrontReturns(db);
  reconcileExactReturnNodes(db);
+ applyBedroomDoorSurvey(db);
  syncDoorConstructionSections(db.records);
  resolveDoorApertureEvidence(db.records);
  fitDoorCasingsAndLeafSections(db.records);
