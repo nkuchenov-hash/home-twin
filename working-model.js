@@ -2207,15 +2207,11 @@ function uniqueRenderTriangles(surfaces){
   for(let i=1;i+1<poly.length;i++){
    const pts=[poly[0],poly[i],poly[i+1]];
    if(pts.some(p=>!Array.isArray(p)||p.length!==3||p.some(x=>!Number.isFinite(x))))continue;
-   // Imported meshes retain their existing display-only sliver filter.
-   // An exact constructive partition has real, non-overlapping small cells;
-   // discarding them opens holes in the physical surface. Keep every nonzero
-   // cell and deduplicate only exact coordinates for that canonical partition.
+   // Drop mesh slivers below 0.01 mm² from the display only, not the canonical records.
    const u=pts[1].map((v,j)=>v-pts[0][j]),v=pts[2].map((n,j)=>n-pts[0][j]);
    const twiceArea=Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]);
-   const exact=f.exact_partition===true;
-   if(exact?twiceArea===0:twiceArea<0.02)continue;
-   const token=(exact?'exact|':'')+f.kind+'|'+(f.color||[]).join(',')+'|'+pts.map(p=>p.map(x=>exact?x:Math.round(x*scale)).join(':')).sort().join(';');
+   if(twiceArea<0.02)continue;
+   const token=f.kind+'|'+(f.color||[]).join(',')+'|'+pts.map(p=>p.map(x=>Math.round(x*scale)).join(':')).sort().join(';');
    if(seen.has(token))continue;
    seen.add(token);out.push({...f,pts});
   }
@@ -5742,31 +5738,47 @@ function syncShowerMeasuredFinish(db){
   r.architecture=r.architecture.filter(q=>!q.id.startsWith('shower-recessed-light-'));
   const R=profile.working_outer_diameter_mm/2,L=profile.working_lens_diameter_mm/2,T=profile.working_trim_projection_mm,D=profile.working_lens_recess_mm,N=48;
   assert(R>L&&L>0&&T>0&&D>=0&&profile.fixtures.length===(profile.actual_count??profile.observed_count_minimum),'Shower visible recessed fixture profile');
-  const limits=[ext(ceiling.flat(),0),ext(ceiling.flat(),1)],cross=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
-  const slice=(poly,a,b,sign)=>{
-   const out=[];for(let i=0;i<poly.length;i++){
-    const p=poly[i],q=poly[(i+1)%poly.length],u=sign*cross(a,b,p),v=sign*cross(a,b,q);
-    if(u>=0)out.push(p);
-    if((u>=0)!==(v>=0)){const t=u/(u-v);out.push(p.map((x,j)=>x+(q[j]-x)*t));}
-   }return out;
+  const limits=[ext(ceiling.flat(),0),ext(ceiling.flat(),1)];
+  // Recover the exact boundary of the clipped floor mesh. Do not use rounded
+  // drawing rings or a bounding rectangle: either would change coverage.
+  // Shared triangle edges cancel; the remaining edges must form closed loops.
+  const boundaryLoops=triangles=>{
+   const edges=new Map(),vertices=new Map(),adj=new Map(),key=p=>JSON.stringify(p),edge=(a,b)=>JSON.stringify([a,b].sort());
+   for(const t of triangles)for(let i=0;i<3;i++){
+    const p=t[i],q=t[(i+1)%3],a=key(p),b=key(q),k=edge(a,b);
+    assert(a!==b,'Zero-length shower ceiling boundary edge');
+    vertices.set(a,p);vertices.set(b,q);
+    const e=edges.get(k)||{a,b,count:0};e.count++;
+    assert(e.count<=2,'Nonmanifold shower ceiling mesh edge');edges.set(k,e);
+   }
+   const unused=new Set();
+   for(const [k,e] of edges){if(e.count!==1)continue;unused.add(k);
+    for(const [a,b] of [[e.a,e.b],[e.b,e.a]]){if(!adj.has(a))adj.set(a,[]);adj.get(a).push(b);}
+   }
+   assert(unused.size>0&&[...adj.values()].every(q=>q.length===2),'Open shower ceiling boundary');
+   const rings=[];
+   while(unused.size){
+    const e=edges.get(unused.values().next().value),start=e.a,ring=[vertices.get(start)];
+    let a=start,b=e.b;
+    while(true){
+     assert(unused.delete(edge(a,b)),'Repeated shower ceiling boundary edge');
+     if(b===start)break;
+     ring.push(vertices.get(b));const next=adj.get(b).find(q=>q!==a);a=b;b=next;
+    }
+    assert(ring.length>=3,'Invalid shower ceiling boundary loop');rings.push(ring);
+   }
+   return rings;
   };
+  const perimeter=boundaryLoops(ceiling);
   const circle=(cx,cy,r,z)=>Array.from({length:N},(_,i)=>[cx+r*Math.cos(i*2*Math.PI/N),cy+r*Math.sin(i*2*Math.PI/N),z]);
   const ringArea=radius=>N*radius*radius*Math.sin(2*Math.PI/N)/2;
-  let visible=ceiling,fixtures=[],holes=[];
+  const fixtures=[],holes=[];
   for(const f of profile.fixtures){
    const [cx,cy]=f.working_fraction_xy.map((v,k)=>mix(limits[k][0],limits[k][1],v));
    assert([cx,cy].every((v,k)=>v-R>limits[k][0]&&v+R<limits[k][1]),'Shower spot must remain in ceiling');
    assert(fixtures.every(q=>Math.hypot(cx-q.working_center_xy_mm[0],cy-q.working_center_xy_mm[1])>2*R),'Shower spots must not overlap');
-   const hole=circle(cx,cy,R,Z),outside=[];
-   // Subtract the convex aperture by disjoint outside half-plane partitions.
-   for(const tri of visible){let inside=tri;
-    for(let i=0;i<N&&inside.length>=3;i++){
-     const a=hole[i],b=hole[(i+1)%N];
-     outside.push(...fan(slice(inside,a,b,-1),[0,1]));
-     inside=slice(inside,a,b,1);
-    }
-   }
-   visible=outside;holes.push(hole);
+   const hole=circle(cx,cy,R,Z);
+   holes.push(hole);
    const outer=circle(cx,cy,R,Z-T),inner=circle(cx,cy,L,Z-T),lens=circle(cx,cy,L,Z+D),trim=[],glass=[];
    for(let i=0;i<N;i++){const j=(i+1)%N;
     trim.push([outer[i],inner[i],inner[j]],[outer[i],inner[j],outer[j]],[outer[i],outer[j],hole[j]],[outer[i],hole[j],hole[i]],[inner[i],lens[i],lens[j]],[inner[i],lens[j],inner[j]]);
@@ -5776,11 +5788,14 @@ function syncShowerMeasuredFinish(db){
    add('trim',trim,[210,208,200,255],'shower-recessed-metal-preview');add('lens',glass,[250,244,226,255],'shower-recessed-lens-preview');
    fixtures.push({id:f.id,source_refs:f.source_refs,source_status:profile.source_status,actual_center_mm:f.actual_center_mm,actual_outer_diameter_mm:profile.outer_diameter_mm,working_center_xy_mm:[cx,cy],working_outer_diameter_mm:2*R,working_lens_diameter_mm:2*L,ceiling_z_mm:Z,visible_bounds_z_mm:[Z-T,Z+D],aperture_ring:hole.map(v=>v.slice(0,2)),surface_ids:[f.id+'-trim',f.id+'-lens'],field_verified:false});
   }
+  // Triangulate the outer boundary and all apertures together. Repeated
+  // half-plane subtraction of already triangulated fragments made tiny
+  // positive-area cells which the common render filter removed.
+  const visible=triangulateFace([...perimeter,...holes],[0,0,-1]);
   const net=visible.reduce((n,t)=>n+area(t),0),gross=ceiling.reduce((n,t)=>n+area(t),0);
   assert(Math.abs(gross-net-fixtures.length*ringArea(R))<.01,'Shower ceiling aperture area must be exact');
   const ceilingSurface=r.architecture.find(q=>q.id===id);
   ceilingSurface.triangles=visible;
-  ceilingSurface.exact_partition=true;
   // Register each physical cutout on the same surface consumed by the shared
   // final-room area audit. Derive from the exact polygon already subtracted;
   // this is working geometry, not an owner-measured cutout diameter.
@@ -6405,7 +6420,7 @@ function openDatabase(D,db){
  const seatedDiagnostic=bathroomSeatedAdultDiagnostic(r);
  if(seatedDiagnostic)D.photo_layer.objects.push(seatedDiagnostic);
  D.room_measurements=room_measurements;
- D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&a.boundary_role!=='internal_wall_contact'&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id,...(a.exact_partition===true?{exact_partition:true}:{})}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
+ D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&a.boundary_role!=='internal_wall_contact'&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
  // A migrated body may not be independently changed by a legacy transform.
  for(const body of r.resolved_geometry?.solids||[]){
   const mesh=r.architecture.find(q=>q.id===body.id),section=r.walls.find(q=>q.id===body.id),expected=prismWallRecord(body,PLAN_CUT_WORLD_Z_MM);

@@ -1483,10 +1483,9 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
   }
   close(plan.ceiling_mesh_m2,projected(ceiling.triangles),'Shower ceiling net mesh');
   const rendered=view.working.surfaces.filter(x=>x.entity_id===ceiling.id);
-  assert.equal(ceiling.exact_partition,true);
-  assert.ok(rendered.every(s=>s.exact_partition===true));
   const triangleKey=t=>JSON.stringify(t.map(p=>p.join(',')).sort());
-  assert.deepEqual(rendered.map(s=>triangleKey(s.pts)).sort(),ceiling.triangles.map(triangleKey).sort(),'Every exact ceiling partition cell must survive the display pipeline');
+  assert.deepEqual(rendered.map(s=>triangleKey(s.pts)).sort(),ceiling.triangles.map(triangleKey).sort(),'Every ceiling partition cell must survive the display pipeline');
+  assert.ok(ceiling.triangles.every(t=>projected([t])*1e6>=.01),'Canonical ceiling triangulation must not create subthreshold slivers');
   assert.equal(new Set(rendered.map(s=>triangleKey(s.pts))).size,rendered.length,'Duplicate shower ceiling triangles');
   close(plan.ceiling_mesh_m2,projected(rendered.map(x=>x.pts)),'Shower rendered net ceiling');
   close(plan.ceiling_openings_m2,holes,'Shower aperture area schedule');
