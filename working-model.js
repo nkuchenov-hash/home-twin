@@ -3732,6 +3732,55 @@ function reconcileFinalRoomAreas(db){
 }
 
 
+// The owner-reported cabinet depth drives both furniture bodies and their
+// derived clearances. Keep the existing back anchors and estimated board,
+// handle and rod thicknesses; do not promote those estimates to measurements.
+function syncWardrobeCabinetDepth(db){
+ const r=db.records,w=r.rooms.find(q=>q.id===9),m=w.measurement,c=w.geometry.cabinet_reconstruction;
+ const depth=m.cabinet_depth_mm,near=r.photo_objects.find(q=>q.id===15003),far=r.photo_objects.find(q=>q.id===15002);
+ assert(Number.isFinite(depth)&&depth>36&&near&&far,'wardrobe cabinet measured body depth');
+ const span=o=>ext(o.plan_rings.flat(),1),proj=o=>[Math.min(...o.parts.map(p=>p[1])),Math.max(...o.parts.map(p=>p[1]+p[4]))];
+ for(const [o,sign] of [[near,1],[far,-1]]){
+  const [lo,hi]=span(o),back=sign===1?lo:hi,old=hi-lo;
+  assert(old>36,'wardrobe source cabinet depth');
+  // Local distance from back: 18 mm end bands preserve estimated boards.
+  // Hardware retains its actual modeled thickness, including projections.
+  const band=18,delta=depth-old,map=t=>t<=band?t:t>=old-band?t+delta:band+(t-band)*(depth-2*band)/(old-2*band);
+  const local=y=>sign*(y-back),world=t=>back+sign*t;
+  if(Math.abs(delta)>1e-8){
+   o.parts=o.parts.map(p=>{
+    const a=local(p[1]),b=local(p[1]+p[4]),l=Math.min(a,b),h=Math.max(a,b);
+    let L,H;
+    if(h-l<=2*band&&!(l<=band&&h>=old-band)){
+     // Preserve hardware and panel thickness, moving its center.
+     // At either end this is exactly a rigid translation.
+     const center=map((l+h)/2);L=center-(h-l)/2;H=center+(h-l)/2;
+    }else{L=map(l);H=map(h);}
+    const q=p.slice();q[1]=Math.min(world(L),world(H));q[4]=H-L;return q;
+   });
+   o.plan_rings=o.plan_rings.map(ring=>ring.map(p=>[p[0],world(map(local(p[1]))),...p.slice(2)]));
+  }
+  const p=o.parts;
+  o.preview_bounds=[ [Math.min(...p.map(q=>q[0])),Math.min(...p.map(q=>q[1])),Math.min(...p.map(q=>q[2]))], [Math.max(...p.map(q=>q[0]+q[3])),Math.max(...p.map(q=>q[1]+q[4])),Math.max(...p.map(q=>q[2]+q[5]))] ];
+  o.actual_depth_mm=depth;
+  assert(Math.abs(span(o)[1]-span(o)[0]-depth)<1e-6,'wardrobe cabinet footprint depth');
+ }
+ const [n,N]=span(near),[f,F]=span(far),[np,NP]=proj(near),[fp,FP]=proj(far);
+ const piers=['unverified-section-1','unverified-section-2'].map(id=>r.uncertain_walls.find(q=>q.id===id));
+ const j=ext(piers[0].rings.flat(),1)[1],J=ext(piers[1].rings.flat(),1)[0],opening=J-j;
+ const clear=(a,b)=>Math.max(0,Math.min(J,b)-Math.max(j,a)),recess=[j-N,f-J];
+ const x=ext(piers[0].rings.flat(),0)[1];
+ // The throat at the jamb plane is distinct from the projected aisle interval
+ // further inside the room; a handle behind the jamb cannot narrow the opening.
+ const crossing=[...near.parts,...far.parts].filter(p=>p[0]<x-1e-7&&p[0]+p[3]>x+1e-7&&p[1]<J&&p[1]+p[4]>j);
+ const cuts=crossing.map(p=>[Math.max(j,p[1]),Math.min(J,p[1]+p[4])]).sort((a,b)=>a[0]-b[0]);let covered=0,end=j;
+ for(const [a,b] of cuts){if(b>end){covered+=b-Math.max(a,end);end=b;}}
+ Object.assign(c,{working_depth_mm:depth,actual_depth_mm:depth,clearance_between_units_mm:f-N,clearance_between_cabinet_projections_mm:fp-NP,opening_clear_mm:opening,working_recess_mm:recess,entry_clear_between_cabinet_bodies_mm:clear(N,f),entry_clear_including_estimated_handles_mm:clear(NP,fp),structural_throat_clear_mm:opening-covered,structural_throat_status:'calculated_at_jamb_plane_not_field_verified',cabinet_front_entry_overlap_mm:{south:Math.max(0,-recess[0]),north:Math.max(0,-recess[1])},internal_length_model_mm:F-n});
+ c.internal_length_shortfall_to_strict_lower_bound_mm=Math.max(0,c.owner_entry_constraint.minimum_internal_length_exclusive_mm-c.internal_length_model_mm);
+ c.geometry_constraint_status=recess.every(v=>v>0)&&f-N>opening&&c.internal_length_model_mm>c.owner_entry_constraint.minimum_internal_length_exclusive_mm?'agrees':'unresolved_constraint_conflict';
+ r.living_wardrobe_geometry_audit.wardrobe_cabinets=JSON.parse(JSON.stringify(c));
+}
+
 // Final elevation schedules must not retain stale archival measurements.
 function syncFinalElevationSchedules(db){
  const r=db.records;
@@ -3874,6 +3923,7 @@ function openDatabase(D,db){
  completeCommonBaseboards(db);
  reconcileFinalRoomAreas(db);
  syncFinalLivingDimensions(db);
+ syncWardrobeCabinetDepth(db);
  syncFinalElevationSchedules(db);
  syncLivingCeilingCornice(db);
  syncLivingCeilingPowerOpening(db);
