@@ -405,13 +405,8 @@ function syncEntryMeasurements(db){
  // remains a strict geometric residual, never a copied successful value.
 }
 
-function syncEntryProjections(db){
- const r=db.records,a=r.rooms.find(q=>q.id===3)?.measurement?.upper_entrance_recess;
- if(!a?.design_candidate?.anchor)return;
- const ids=[3435117,3435161,3435854,3435868,...(a.recess_depth_right_mm===0?[]:[3435178])],get=id=>r.architecture.find(q=>q.id==='face-'+id)?.triangles;
- if(!ids.every(id=>get(id)?.length))return;
  // Split shared triangle edges at collinear vertices; keep only boundary edges.
- function outline(tris,axis,reverse=false){
+function projectedWallOutline(tris,axis,reverse=false){
   const vertices=new Map(),edges=new Map(),key=p=>p.map(v=>Math.round(v*1e6)/1e6).join(',');
   const pts=tris.flat().map(p=>[p[axis],p[2]]),lo=Math.min(...pts.map(p=>p[0])),hi=Math.max(...pts.map(p=>p[0]));
   const ts=tris.map(t=>t.map(p=>[reverse?hi-p[axis]:p[axis]-lo,p[2]]));
@@ -428,14 +423,21 @@ function syncEntryProjections(db){
   }
   return {rings,width:hi-lo,height:Math.max(...pts.map(p=>p[1]))-Math.min(...pts.map(p=>p[1]))};
  }
+
+function syncEntryProjections(db){
+ const r=db.records,a=r.rooms.find(q=>q.id===3)?.measurement?.upper_entrance_recess;
+ if(!a?.design_candidate?.anchor)return;
+ const ids=[3435117,3435161,3435854,3435868,...(a.recess_depth_right_mm===0?[]:[3435178])],get=id=>r.architecture.find(q=>q.id==='face-'+id)?.triangles;
+ if(!ids.every(id=>get(id)?.length))return;
+
  for(const [id,axis,rev] of [[3435117,0,false],[3435161,0,true],[3435178,1,false],[3435854,1,true]]){
   const tris=get(id);if(!tris?.length)continue;const pts=tris.flat(),seg=r.segments.find(q=>q.id===id),face=r.faces.find(q=>q.id===id);
   if(seg){const floorPts=a.upper_recess_geometry?pts.filter(p=>Math.abs(p[2]-a.design_candidate.anchor.world_z_floor)<.01):pts;const segPts=floorPts.length?floorPts:pts;const low=segPts.reduce((a,b)=>b[axis]<a[axis]?b:a),high=segPts.reduce((a,b)=>b[axis]>a[axis]?b:a);seg.a=low.slice(0,2);seg.b=high.slice(0,2);seg.length=Math.hypot(...seg.a.map((v,i)=>v-seg.b[i]));seg.source_status='derived_from_canonical_3d_face';}
-  if(face){face.loops=outline(tris,axis,rev).rings.map(q=>q.slice(0,-1));face.source_status='derived_from_canonical_3d_face';}
+  if(face){face.loops=projectedWallOutline(tris,axis,rev).rings.map(q=>q.slice(0,-1));face.source_status='derived_from_canonical_3d_face';}
  }
  for(const [id,group,axis,offsetSign] of [['34',[3435117,3435868],0,-1],['75',[3435117,3435868],0,-1],['36',[3435161],0,-1],['37',[3435178],1,-1],['74',[3435854],1,1]]){
   const e=r.elevations.find(q=>q.id===id),tris=group.flatMap(n=>get(n)||[]);if(!e||!tris.length)continue;
-  const p=outline(tris,axis),other=1-axis;
+  const p=projectedWallOutline(tris,axis),other=1-axis;
   e.geometry.rings=[p.rings];e.geometry.width=p.width;e.geometry.height=p.height;e.geometry.plane_offset=offsetSign*tris[0][0][other];e.geometry.source_status='derived_from_canonical_3d_face_projection';
  }
 }
@@ -5612,7 +5614,7 @@ function restoreCorridorCeilingWallFaces(db){
 function reconcileCorridorEntryCeilingWallFaces(db){
  const r=db.records,c=r.corridor_ceiling_datum_audit;
  if(!c)return;
- const Z=c.working_ceiling_world_z_mm,ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854"],source=r.corridor_ceiling_wall_source={},contacts=[];
+ const Z=c.working_ceiling_world_z_mm,ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958"],source=r.corridor_ceiling_wall_source={},contacts=[];
  for(const id of ids){
   const q=r.architecture.find(q=>q.id===id);
   assert(q?.triangles.length&&!q.render_suppressed_by,'Corridor entry existing face '+id);
@@ -5627,6 +5629,20 @@ function reconcileCorridorEntryCeilingWallFaces(db){
  // Existing entry elevations already derive from these same faces.
  // Rebuild their projections after changing the physical vertices.
  syncEntryProjections(db);
+ // CORE-P61g: East-side legacy elevations contain several physical source
+ // faces, including short below-floor bands. Reproject the complete source
+ // group rather than adjusting an archived outline or its door opening.
+ for(const id of ['205','206','292','300','294']){
+  const e=r.elevations.find(q=>q.id===id),g=e?.geometry;
+  assert(g?.faces?.length,'Corridor east elevation sources '+id);
+  const tris=g.faces.flatMap(n=>{
+   const q=r.architecture.find(q=>q.id==='face-'+n);
+   assert(q?.triangles.length&&!q.render_suppressed_by,'Corridor east elevation source face '+n);
+   return q.triangles;
+  });
+  const p=projectedWallOutline(tris,1);
+  Object.assign(g,{rings:[p.rings],width:p.width,height:p.height,plane_offset:tris[0][0][0],source_status:'derived_from_canonical_3d_face_projection'});
+ }
  r.corridor_ceiling_wall_contact_audit={ceiling_id:c.ceiling_id,contacts,field_verified:false,hidden_construction_verified:false};
 }
 
