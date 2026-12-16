@@ -49,5 +49,13 @@ check(a.d.records.elevations.some(e=>e.geometry?.object_details?.some(x=>x.id===
 const sm=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.working_sink_front_photo.corner_fixed_strip_fraction=.05;});
 const sma=sm.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit;
 check(Math.abs(sma.modules.find(u=>u.archive_id===89).fixed_corner_strip_mm-sw*.05)<1e-8,'sink strip source mutation');
+const measuredLengths=w.working_arm_lengths_mm.map(v=>v-20),targetNarrow=140;
+const lm=open(d=>{const x=d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request;x.actual_arm_lengths_mm=measuredLengths;x.actual_cooking_narrow_front_width_mm=targetNarrow;});
+const la=lm.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit,ld=la.worktop_datums;
+check(ld.working_arm_lengths_mm.every((v,i)=>Math.abs(v-measuredLengths[i])<1e-8),'measured arm lengths derive actual ends');
+const ln=lm.d.records.photo_objects.find(x=>x.id===17093),lf=ln.parts.find((p,i)=>ln.part_roles[i]==='front_0');
+check(Math.abs(lf[4]-targetNarrow)<1e-8,'measured narrow facade drives physical panel not carcass');
+for(let i=0;i<la.modules.length;i++)for(let j=i+1;j<la.modules.length;j++)check(!overlap(la.modules[i].body_bounds_xy_mm,la.modules[j].body_bounds_xy_mm),'mutated arm collision');
+check(eq(lm.d.records.architecture,a.d.records.architecture)&&eq(lm.d.records.floors,a.d.records.floors),'arm measurements do not change architecture');
 const repeat=open();check(eq(o,repeat.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit),'deterministic reconstruction');
 console.log('K06 eight IDs, photo panels, shared datum, no body collisions, owner data preserved, elevations and mutation PASS');

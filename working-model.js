@@ -6340,16 +6340,25 @@ function reconstructKitchenCabinetry(db){
  const layout=s.working_cooking_front_photo,sinkLayout=s.working_sink_front_photo,wallPlane=arm=>face(s.wall_face_ids[arm]).triangles[0][0][arms[arm].d];
  const worktopDepth=arm=>obs.actual_depths_mm?.[arm==='cooking'?0:1]??null;
  const armDepth=arm=>{const a=arms[arm],ds=s.modules.filter(v=>v.arm===arm&&!v.special).map(v=>{const o=old(v.archive_id);return o.max[a.d]-o.min[a.d];}).sort((u,v)=>u-v);const measured=worktopDepth(arm);return measured==null?ds[Math.floor(ds.length/2)]:measured-(p.worktop_front_overhang_mm??0);};
- const sinkFront=wallPlane('sink')+armDepth('sink'),cookingFront=wallPlane('cooking')-armDepth('cooking'),cookingEnd=old(93).max[1];
+ const sinkFront=wallPlane('sink')+armDepth('sink'),cookingFront=wallPlane('cooking')-armDepth('cooking');
+ const armLength=arm=>obs.actual_arm_lengths_mm?.[arm==='cooking'?0:1]??null;
+ const cookingEnd=armLength('cooking')==null?old(93).max[1]:wallPlane('sink')+armLength('cooking'),sinkEnd=armLength('sink')==null?Math.min(...s.modules.filter(m=>m.arm==='sink').map(m=>old(m.archive_id).min[0])):wallPlane('cooking')-armLength('sink');
+ assert(cookingEnd>sinkFront&&sinkEnd<cookingFront,'K06 valid arm length');
+ const cookingBreakpoints=layout?.normalized_breakpoints.slice();
+ if(cookingBreakpoints&&obs.actual_cooking_narrow_front_width_mm!=null){
+  const first=(obs.actual_cooking_narrow_front_width_mm+p.reveal_mm)/(cookingEnd-sinkFront),archiveFirst=cookingBreakpoints[1];
+  assert(obs.actual_cooking_narrow_front_width_mm>0&&first>0&&first<1&&archiveFirst>0&&archiveFirst<1,'K06 valid measured narrow front');
+  for(let i=1;i<cookingBreakpoints.length;i++)cookingBreakpoints[i]=first+(1-first)*(cookingBreakpoints[i]-archiveFirst)/(1-archiveFirst);
+ }
  if(layout)assert(cookingEnd>sinkFront&&layout.normalized_breakpoints.length===layout.left_to_right_archive_ids.length+1&&layout.normalized_breakpoints[0]===0&&layout.normalized_breakpoints.at(-1)===1&&layout.normalized_breakpoints.every((v,i,a)=>i===0||v>a[i-1]),'K06 photo chain');
  for(const [arm,a] of Object.entries(arms)){
   const wall=face(s.wall_face_ids[arm]).triangles.flat(),plane=wall[0][a.d];
   assert(wall.every(v=>Math.abs(v[a.d]-plane)<.01),'K06 physical wall');
   const units=s.modules.filter(m=>m.arm===arm).map(m=>{const o=old(m.archive_id);return {m,o,lo:o.min[a.axis],hi:o.max[a.axis]};}).sort((u,v)=>u.lo-v.lo);
   const depth=armDepth(arm),front=plane-a.sign*depth;
-  if(layout&&arm==='cooking'){for(const u of units){const i=layout.left_to_right_archive_ids.indexOf(u.m.archive_id);assert(i>=0,'K06 photo ID');const b=layout.normalized_breakpoints;u.lo=cookingEnd-(cookingEnd-sinkFront)*b[i+1];u.hi=cookingEnd-(cookingEnd-sinkFront)*b[i];}units.sort((u,v)=>u.lo-v.lo);}
+  if(layout&&arm==='cooking'){for(const u of units){const i=layout.left_to_right_archive_ids.indexOf(u.m.archive_id);assert(i>=0,'K06 photo ID');const b=cookingBreakpoints;u.lo=cookingEnd-(cookingEnd-sinkFront)*b[i+1];u.hi=cookingEnd-(cookingEnd-sinkFront)*b[i];}units.sort((u,v)=>u.lo-v.lo);}
   if(sinkLayout&&arm==='sink'){
-   const b=sinkLayout.normalized_breakpoints,end=units[0].lo,span=cookingFront-end;
+   const b=sinkLayout.normalized_breakpoints,end=sinkEnd,span=cookingFront-end;
    assert(span>0&&b.length===sinkLayout.left_to_right_archive_ids.length+1&&b[0]===0&&b.at(-1)===1&&b.every((v,i)=>i===0||v>b[i-1])&&sinkLayout.corner_fixed_strip_fraction>0&&sinkLayout.corner_fixed_strip_fraction<b[1],'K06 sink photo chain');
    for(const u of units){const i=sinkLayout.left_to_right_archive_ids.indexOf(u.m.archive_id);assert(i>=0,'K06 sink photo ID');u.lo=cookingFront-span*b[i+1];u.hi=cookingFront-span*b[i];u.corner_strip_mm=u.m.archive_id===sinkLayout.corner_fixed_strip_archive_id?span*sinkLayout.corner_fixed_strip_fraction:0;}
    units.sort((u,v)=>u.lo-v.lo);
@@ -6416,7 +6425,7 @@ function reconstructKitchenCabinetry(db){
  r.photo_objects=[...r.photo_objects.filter(o=>!ids.has(o.id)),...made];
  db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,...oldIds])];
  db.meta.photo.archive_hidden_in_preview=[...new Set([...db.meta.photo.archive_hidden_in_preview,...oldIds])];
- s.runtime_audit={floor_z_mm:floor,top_z_mm:top,modules:audit,retained_archive_ids:s.retained_archive_ids.slice(),field_verified:false,photo_match_verified:false,worktop_datums:{top_world_z_mm:worktopTop,underside_world_z_mm:worktopTop==null?null:top,actual_height_mm:obs.actual_worktop_height_mm??null,actual_depths_mm:obs.actual_depths_mm??[null,null],actual_plinth_height_mm:obs.actual_plinth_height_mm??null,actual_thickness_mm:obs.actual_worktop_thickness_mm??null,working_thickness_mm:thickness,working_front_overhang_mm:p.worktop_front_overhang_mm??null,front_planes_mm:Object.fromEntries(Object.entries(arms).map(([k,a])=>[k,worktopDepth(k)==null?null:wallPlane(k)-a.sign*worktopDepth(k)])),geometry_status:'datums_only_worktop_solid_and_cutouts_pending'}};
+ s.runtime_audit={floor_z_mm:floor,top_z_mm:top,modules:audit,retained_archive_ids:s.retained_archive_ids.slice(),field_verified:false,photo_match_verified:false,worktop_datums:{top_world_z_mm:worktopTop,underside_world_z_mm:worktopTop==null?null:top,actual_height_mm:obs.actual_worktop_height_mm??null,actual_arm_lengths_mm:obs.actual_arm_lengths_mm??[null,null],actual_narrow_front_width_mm:obs.actual_cooking_narrow_front_width_mm??null,working_arm_lengths_mm:[cookingEnd-wallPlane('sink'),wallPlane('cooking')-sinkEnd],working_arm_end_world_mm:{cooking:cookingEnd,sink:sinkEnd},actual_depths_mm:obs.actual_depths_mm??[null,null],actual_plinth_height_mm:obs.actual_plinth_height_mm??null,actual_thickness_mm:obs.actual_worktop_thickness_mm??null,working_thickness_mm:thickness,working_front_overhang_mm:p.worktop_front_overhang_mm??null,front_planes_mm:Object.fromEntries(Object.entries(arms).map(([k,a])=>[k,worktopDepth(k)==null?null:wallPlane(k)-a.sign*worktopDepth(k)])),geometry_status:'datums_only_worktop_solid_and_cutouts_pending'}};
  for(const e of r.elevations){
   const arm=Object.keys(arms).find(k=>e.geometry?.faces?.includes(Number(s.wall_face_ids[k].slice(5))));if(!arm)continue;
   const a=arms[arm],pts=(e.geometry.faces||[]).flatMap(id=>face('face-'+id)?.triangles.flat()||[]);if(!pts.length)continue;
