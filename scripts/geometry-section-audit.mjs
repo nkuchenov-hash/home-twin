@@ -1501,8 +1501,18 @@ function verifyCorridorCeiling(db,view){
  const outline=m.upper_entrance_recess.upper_recess_geometry.upper_outline_xy_mm;
  const extra=projected([[outline[0],outline[1],outline[2]],[outline[0],outline[2],outline[3]]]);
  const actual=projected(mesh.map(q=>q.pts)),floor=projected(base.triangles);
- assert.ok(Math.abs(actual-floor-extra)<1e-8,'Corridor ceiling does not cover existing upper recess');
  const q=r.corridor_ceiling_datum_audit;
+ const src=r.corridor_ceiling_wall_source['face-3439950'],adj=r.corridor_ceiling_wall_source['face-3435854'];
+ assert.ok(src?.length&&adj?.length,'Entrance lintel archive missing');
+ const h=src.flat(),hz=Math.max(...h.map(p=>p[2])),ends=h.filter(p=>p[2]===hz);
+ const lo=ends.reduce((a,b)=>a[1]<b[1]?a:b).slice(0,2),hi=ends.reduce((a,b)=>a[1]>b[1]?a:b).slice(0,2);
+ const end=adj.flat().reduce((a,b)=>a[1]>b[1]?a:b).slice(0,2);
+ const outer=f.rings[0],j=outer.findIndex(p=>dist(p,hi)<EPS),next=outer[j+1];
+ assert.ok(j>=0&&next,'Entrance upper footprint source edge');
+ const signed=ring=>ring.reduce((n,p,i)=>n+cross(p,ring[(i+1)%ring.length]),0)/2;
+ const delta=signed([hi,lo,end,next])*Math.sign(signed(outer))/1e6;
+ assert.ok(Math.abs(actual-floor-extra-delta)<1e-8,'Corridor ceiling does not follow existing upper recess and lintel');
+ assert.ok(Math.abs(q.entrance_header_boundary.ceiling_area_delta_m2-delta)<1e-8,'Entrance upper area audit discrepancy');
  assert.equal(q.legacy_anchor_minus_current_floor_mm,m.entrance_zone.working_world_anchor_mm[2]-z);
  assert.equal(q.prior_entry_height_chain_mm,m.upper_entrance_recess.temporary_board.top_z_mm+m.upper_entrance_recess.temporary_board.top_to_ceiling_mm);
  const observation=db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone').floor.transition.level_observation;
@@ -1628,6 +1638,41 @@ report.corridor_entry_upper_faces=verifyCorridorEntryUpperFaces(db,view);
 assert.deepEqual(verifyCorridorEntryUpperFaces(reopened,reopenedView),report.corridor_entry_upper_faces);
 const loweredEntryUpperFace={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3435117'?{...q,pts:q.pts.map(p=>Math.abs(p[2]-db.records.corridor_ceiling_datum_audit.working_ceiling_world_z_mm)<EPS?[p[0],p[1],p[2]-2]:p)}:q)}};
 assert.throws(()=>verifyCorridorEntryUpperFaces(db,loweredEntryUpperFace),/Corridor entry upper face differs/);
+
+// CORE-P68: independently verify existing lintel, returns and cap.
+function verifyEntranceUpperLintel(db,view){
+ const r=db.records,d=r.corridor_ceiling_datum_audit,Z=d.working_ceiling_world_z_mm;
+ const ids=['face-3439950','face-3438948','face-3439969','face-3439977'];
+ const source=r.corridor_ceiling_wall_source,orig=source[ids[0]],oldZ=Math.max(...orig.flat().map(p=>p[2]));
+ const keys=pts=>[...new Set(pts.map(p=>p.join(',')))].sort();
+ for(const id of ids){
+  const actual=view.working.surfaces.filter(q=>q.entity_id===id);
+  assert.ok(actual.length===source[id].length,'Entrance lintel face count '+id);
+  const expected=source[id].flat().map(p=>p[2]===oldZ?[p[0],p[1],Z]:p);
+  assert.deepEqual(keys(actual.flatMap(q=>q.pts)),keys(expected),'Entrance lintel or aperture changed '+id);
+ }
+ const top=orig.flat().filter(p=>p[2]===oldZ),a=top.reduce((p,q)=>p[1]>q[1]?p:q).slice(0,2),b=top.reduce((p,q)=>p[1]<q[1]?p:q).slice(0,2);
+ const edge={a,b},ceil=view.working.surfaces.filter(q=>q.entity_id===d.ceiling_id);
+ assert.ok(ceil.length&&[a,b].every(p=>ceil.some(t=>t.pts.some(v=>dist(v,p)<EPS&&Math.abs(v[2]-Z)<EPS))),'Entrance ceiling lacks physical lintel nodes');
+ const wall=meshSection(view.working.surfaces,Z-.01).edges.filter(q=>q.id===ids[0]);
+ assert.ok(Math.abs(coverage(edge,wall).matched_mm-length(edge))<EPS,'Entrance upper lintel not in contact');
+ const head=Math.min(...orig.flat().map(p=>p[2]));
+ assert.equal(coverage(edge,meshSection(view.working.surfaces,head-.01).edges.filter(q=>q.id===ids[0])).matched_mm,0,'Entrance opening blocked');
+ const signed=ring=>ring.reduce((n,p,i)=>n+cross(p,ring[(i+1)%ring.length]),0)/2;
+ for(const [id,faceId,axis] of [['293',ids[0],1],['247',ids[1],0]]){
+  const g=r.elevations.find(q=>q.id===id).geometry,ts=view.working.surfaces.filter(q=>q.entity_id===faceId).map(q=>q.pts),ps=ts.flat();
+  assert.ok(Math.abs(g.width-(Math.max(...ps.map(p=>p[axis]))-Math.min(...ps.map(p=>p[axis]))))<EPS&&Math.abs(g.height-(Z-Math.min(...ps.map(p=>p[2]))))<EPS,'Entrance lintel elevation bounds');
+  assert.ok(Math.abs(g.rings.flat().reduce((n,t)=>n+Math.abs(signed(t)),0)-ts.reduce((n,t)=>n+Math.abs(signed(t.map(p=>[p[axis],p[2]]))),0))<1e-5,'Entrance lintel elevation area');
+  assert.equal(g.plane_offset,ps[0][axis===1?0:1]);
+ }
+ const join=d.entrance_header_boundary;
+ assert.equal(join.field_verified,false);
+ return {header_id:ids[0],length_mm:length(edge),opening_head_world_z_mm:head,old_top_world_z_mm:oldZ,new_top_world_z_mm:Z,unresolved_join_mm:join.unresolved_join_mm,ceiling_area_delta_m2:join.ceiling_area_delta_m2};
+}
+report.entrance_upper_lintel=verifyEntranceUpperLintel(db,view);
+assert.deepEqual(verifyEntranceUpperLintel(reopened,reopenedView),report.entrance_upper_lintel);
+const lowerLintel={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3439950'?{...q,pts:q.pts.map(p=>Math.abs(p[2]-db.records.corridor_ceiling_datum_audit.working_ceiling_world_z_mm)<EPS?[p[0],p[1],p[2]-2]:p)}:q)}};
+assert.throws(()=>verifyEntranceUpperLintel(db,lowerLintel),/Entrance lintel or aperture changed/);
 
 // CORE-P61g: independent projected area and aperture checks, not just bbox.
 function verifyCorridorEastElevations(db,view){

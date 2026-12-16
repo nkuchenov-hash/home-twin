@@ -5796,15 +5796,26 @@ function syncCorridorWorkingCeiling(db){
  const mid=ends.reduce((a,b)=>b[0]>a[0]?b:a);
  assert(ends.some(q=>eq(q,C))&&mid[0]>C[0]&&mid[0]<B[0]&&returnFace.triangles.flat().some(p=>eq(p,mid))&&returnFace.triangles.flat().some(p=>eq(p,B)),'Corridor exact recess back-wall contact');
  const perimeter=outer.slice();perimeter.splice(i+1,0,B,mid,C);
+ // Upper perimeter follows the existing lintel, not the diagonal floor edge.
+ const header=r.architecture.find(q=>q.id==='face-3439950'),jamb=r.architecture.find(q=>q.id==='face-3435854');
+ assert(header?.triangles.length&&jamb?.triangles.length,'Entrance upper physical source');
+ const hp=header.triangles.flat(),hz=Math.max(...hp.map(p=>p[2])),he=hp.filter(p=>p[2]===hz).map(p=>p.slice(0,2));
+ const low=he.reduce((a,b)=>a[1]<b[1]?a:b),high=he.reduce((a,b)=>a[1]>b[1]?a:b);
+ const end=jamb.triangles.flat().reduce((a,b)=>a[1]>b[1]?a:b).slice(0,2);
+ const j=perimeter.findIndex((p,k)=>eq(p,high)&&perimeter[k+1]&&perimeter[k+1][0]===end[0]&&perimeter[k+1][1]<end[1]);
+ assert(j>=0&&low[0]===high[0]&&low[1]<end[1]&&end[1]<high[1],'Entrance upper boundary source order');
+ const before=area(perimeter);perimeter.splice(j+1,0,low,end);
+ const headerDelta=(area(perimeter)-before)/1e6;
+ const headerJunction={source_ids:['face-3439950','face-3435854'],header_edge_xy_mm:[high,low],adjacent_edge_xy_mm:end,unresolved_join_mm:Math.hypot(end[0]-low[0],end[1]-low[1]),ceiling_area_delta_m2:headerDelta,field_verified:false};
  const rings=[perimeter,...floor.rings.slice(1)],id='ceiling-room-3',triangles=triangulateFace(rings.map(ring=>ring.map(p=>[...p,Z])),[0,0,-1]);
  const A2=triangles.reduce((n,t)=>n+area(t)/1e6,0),extra=area([A,B,mid,C,D])/1e6;
- assert(Math.abs(A2-floor.area-extra)<1e-6,'Corridor ceiling footprint adds only existing upper recess');
- const refs=[obs.id,base.id,'face-3435117','face-3435868','face-3435178','face-3435854'],status='owner_directed_uniform_working_height_existing_upper_recess_extent_not_field_verified';
+ assert(Math.abs(A2-floor.area-extra-headerDelta)<1e-6,'Corridor ceiling footprint adds only existing upper recess');
+ const refs=[obs.id,base.id,'face-3435117','face-3435868','face-3435178','face-3435854','face-3439950'],status='owner_directed_uniform_working_height_existing_upper_recess_extent_not_field_verified';
  r.architecture=r.architecture.filter(q=>q.id!==id);
  r.architecture.push({id,room_id:3,kind:'ceiling',source_status:status,field_verified:false,source_refs:refs,color:[241,240,236,255],triangles});
  room.geometry.ceiling={height_mm:obs.height_mm,actual_height_mm:null,world_z_mm:Z,area_m2:A2,source_status:status,source_refs:refs,layout_verified:false,construction_type:null,wall_contacts_verified:false};
  const old=room.measurement.entrance_zone.working_world_anchor_mm[2],chain=entry.temporary_board.top_z_mm+entry.temporary_board.top_to_ceiling_mm;
- r.corridor_ceiling_datum_audit={ceiling_id:id,source_floor_id:base.id,working_floor_world_z_mm:z,working_ceiling_world_z_mm:Z,legacy_entry_anchor_world_z_mm:old,legacy_anchor_minus_current_floor_mm:old-z,prior_entry_height_chain_mm:chain,prior_chain_minus_working_height_mm:chain-obs.height_mm,prior_chain_world_z_on_legacy_anchor_mm:old+chain,prior_chain_world_minus_working_ceiling_mm:old+chain-Z,upper_recess_added_area_m2:extra,perimeter_xy_mm:perimeter,field_verified:false,physical_floor_level_difference_mm:db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone')?.floor?.transition?.level_observation?.tile_minus_parquet_mm??null};
+ r.corridor_ceiling_datum_audit={ceiling_id:id,source_floor_id:base.id,working_floor_world_z_mm:z,working_ceiling_world_z_mm:Z,legacy_entry_anchor_world_z_mm:old,legacy_anchor_minus_current_floor_mm:old-z,prior_entry_height_chain_mm:chain,prior_chain_minus_working_height_mm:chain-obs.height_mm,prior_chain_world_z_on_legacy_anchor_mm:old+chain,prior_chain_world_minus_working_ceiling_mm:old+chain-Z,upper_recess_added_area_m2:extra,entrance_header_boundary:headerJunction,perimeter_xy_mm:perimeter,field_verified:false,physical_floor_level_difference_mm:db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone')?.floor?.transition?.level_observation?.tile_minus_parquet_mm??null};
 }
 
 
@@ -5837,6 +5848,30 @@ function reconcileCorridorEntryCeilingWallFaces(db){
   q.corridor_finished_height={source_ref:db.survey.uniform_finished_ceiling.id,archive_top_levels_mm:oldLevels,working_top_world_z_mm:Z,hidden_construction_verified:false};
   contacts.push({id,archive_top_levels_mm:oldLevels,working_top_world_z_mm:Z,extension_mm:[...levels].map(z=>Z-z),extended_source_levels_mm:[...levels]});
  }
+ // Preserve aperture head, original XY and the lower adjoining cap edge.
+ const headerIds=['face-3439950','face-3438948','face-3439969','face-3439977'];
+ const header=r.architecture.find(q=>q.id===headerIds[0]);
+ const hTop=Math.max(...header.triangles.flat().map(p=>p[2]));
+ assert(hTop>Z-100&&hTop<=Z,'Entrance lintel source top');
+ for(const id of headerIds){
+  const q=r.architecture.find(q=>q.id===id);
+  assert(q?.triangles.length&&!q.render_suppressed_by&&q.triangles.flat().some(p=>p[2]===hTop),'Entrance lintel shared edge '+id);
+  source[id]=q.triangles;
+  q.triangles=q.triangles.map(t=>t.map(p=>p[2]===hTop?[p[0],p[1],Z]:p));
+  q.corridor_finished_height={source_ref:db.survey.uniform_finished_ceiling.id,archive_top_levels_mm:[hTop],working_top_world_z_mm:Z,hidden_construction_verified:false};
+  const n=Number(id.slice(5)),face=r.faces.find(f=>f.id===n);
+  if(face&&id!=='face-3439977'){
+   const axis=id==='face-3439950'?1:0,projection=projectedWallOutline(q.triangles,axis,true),legacy=projectedWallOutline(q.triangles,axis);
+   face.loops=legacy.rings.map(ring=>ring.slice(0,-1).map(p=>[p[0]-legacy.width,p[1]]));
+   face.source_status='derived_from_canonical_3d_face';
+   for(const e of r.elevations.filter(e=>e.geometry?.faces?.length===1&&e.geometry.faces[0]===n)){
+    Object.assign(e.geometry,{rings:[projection.rings],width:projection.width,height:projection.height,plane_offset:q.triangles[0][0][axis===1?0:1],source_status:'derived_from_canonical_3d_face_projection',active_source_ids:[id]});
+   }
+  }
+ }
+ c.entrance_header_boundary.archive_top_world_z_mm=hTop;
+ c.entrance_header_boundary.working_top_world_z_mm=Z;
+ c.entrance_header_boundary.adjusted_ids=headerIds;
  // Existing entry elevations already derive from these same faces.
  // Rebuild their projections after changing the physical vertices.
  syncEntryProjections(db);
