@@ -6,6 +6,37 @@ const db=JSON.parse(read('apartment-db.json')),view={};win.HomeTwinWorking.openD
 const p=view.working.architectural_plan,r=db.records;
 
 {
+ // Zone 8: the common northern cap must have exactly one surface owner.
+ const check=(r,w)=>{
+  const a=r.office_living_partition_audit.north_top_overlap,j=r.north_facade_junction_audit;
+  assert.ok(a&&a.removed_duplicate_area_mm2>0,'Zone 8 north cap overlap audit absent');
+  assert.ok(Math.abs(a.source_area_mm2-a.retained_area_mm2-a.removed_duplicate_area_mm2)<1e-6,'Zone 8 north cap area conservation');
+  const ring=w.architectural_plan.wall_sections.find(q=>q.id===j.id).rings[0],xs=ring.map(p=>p[0]),ys=ring.map(p=>p[1]),x=Math.min(...xs),X=Math.max(...xs),y=Math.min(...ys),Y=Math.max(...ys),z=a.plane_z_mm;
+  const s=w.surfaces.filter(q=>[a.source_id,a.owner_id].includes(q.entity_id)&&q.pts.every(p=>Math.abs(p[2]-z)<1e-8));
+  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  const count=p=>s.filter(q=>{const [a,b,c]=q.pts,k=[cross(a,b,p),cross(b,c,p),cross(c,a,p)];return k.every(v=>v>1e-7)||k.every(v=>v< -1e-7)}).length;
+  for(let i=0;i<31;i++)for(let j=0;j<23;j++)assert.equal(count([x+(X-x)*(i+.37)/31,y+(Y-y)*(j+.61)/23]),1,'Zone 8 north cap duplicate or gap');
+  // The archive top must still cover the partition and its adjoining
+  // living return outside the new cap footprint.
+  const body=w.architectural_plan.wall_sections.find(q=>q.id==='derived-wall-cut-office-living').rings[0],near=Math.min(...body.map(p=>p[1])),far=y;
+  for(let i=1;i<16;i++)assert.equal(count([(x+X)/2,near+(far-near)*(i+.17)/17]),1,'Zone 8 partition top remainder missing');
+  for(const id of [3,4,5]){
+   assert.ok(Math.abs(r.final_room_area_audit.find(q=>q.room_id===id).mesh_minus_plan_m2)<1e-6,'Zone 8 floor area mismatch');
+   assert.equal(r.wall_floor_intersection_audit.find(q=>q.room_id===id).section_overlaps.length,0,'Zone 8 floor-wall overlap');
+  }
+  return a;
+ };
+ const before=check(r,view.working),s=view.working.surfaces,owner=s.filter(q=>q.entity_id===before.owner_id&&q.pts.every(p=>Math.abs(p[2]-before.plane_z_mm)<1e-8));
+ assert.throws(()=>check(r,{...view.working,surfaces:[...s,...owner]}),/Zone 8 north cap duplicate or gap/);
+ assert.throws(()=>check(r,{...view.working,surfaces:s.filter(q=>!owner.includes(q))}),/Zone 8 north cap duplicate or gap/);
+ const fixture=JSON.parse(read('apartment-db.json')),changed={};
+ fixture.survey.living_main_zone_depth.value_mm+=20;
+ win.HomeTwinWorking.openDatabase(changed,fixture);
+ assert.deepEqual(check(fixture.records,changed.working),before,'Zone 8 cap depends on unverified wardrobe datum');
+ console.log('Zone 8: 713 cap samples, 15 retained top samples, negative overlap/gap and independent depth mutation passed');
+}
+
+{
  // Zone 6: verify both external sides of the repaired cupboard/door pier
  // and the retained split-height archive recess, not merely plan occupancy.
  const check=(r,w)=>{

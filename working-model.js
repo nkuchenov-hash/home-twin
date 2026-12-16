@@ -4227,6 +4227,44 @@ function resolveOfficeLivingPartition(db){
  // only the archive's exterior remainder, not duplicate material.
  const north=r.walls.find(q=>q.id==='shared-north-office-living-junction');
  const northRemoved=north?subtractOwnership(north.rings[0].slice(0,-1)):0;
+ // The already-built facade junction owns its top cap. Subtract only
+ // coplanar overlap from the older continuous partition top, preserving
+ // its uncovered remainder and the original source in apartment-db.json.
+ const oldTop=r.architecture.find(q=>q.id==='face-3437857'),jointMesh=r.architecture.find(q=>q.id===north?.id);
+ let topOverlap=null;
+ if(oldTop&&jointMesh&&north){
+  const ring=north.rings[0].slice(0,-1),[x,X]=ext(ring,0),[y,Y]=ext(ring,1),Z=ext(jointMesh.triangles.flat(),2)[1];
+  assert(ring.length===4&&ring.every(p=>(p[0]===x||p[0]===X)&&(p[1]===y||p[1]===Y)),'north cap footprint must be rectangular');
+  const area=p=>p.length<3?0:Math.abs(p.slice(1,-1).reduce((sum,b,i)=>{const a=p[0],c=p[i+2];return sum+(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);},0))/2;
+  const isTop=t=>t.every(p=>Math.abs(p[2]-Z)<1e-8);
+  const own=jointMesh.triangles.filter(isTop);
+  assert(Math.abs(own.reduce((n,t)=>n+area(t),0)-(X-x)*(Y-y))<1e-6,'north cap coverage');
+  const clean=p=>{const out=[];for(const q of p)if(!out.length||Math.hypot(q[0]-out.at(-1)[0],q[1]-out.at(-1)[1])>1e-9)out.push(q);if(out.length>1&&Math.hypot(out[0][0]-out.at(-1)[0],out[0][1]-out.at(-1)[1])<=1e-9)out.pop();return out;};
+  const sourceArea=oldTop.triangles.filter(isTop).reduce((n,t)=>n+area(t),0);
+  let removedArea=0;
+  oldTop.triangles=oldTop.triangles.flatMap(t=>{
+   if(!isTop(t))return [t];
+   let inside=t,parts=[];
+   for(const f of [p=>p[0]-x,p=>X-p[0],p=>p[1]-y,p=>Y-p[1]]){
+    if(inside.length<3)break;
+    const yes=[],no=[];
+    for(let i=0;i<inside.length;i++){
+     const a=inside[i],b=inside[(i+1)%inside.length],u=f(a),v=f(b),A=u>=0,B=v>=0;
+     (A?yes:no).push(a);
+     if(A!==B){const k=u/(u-v),q=a.map((w,j)=>w+(b[j]-w)*k);yes.push(q);no.push(q);}
+    }
+    inside=clean(yes);const outside=clean(no);if(area(outside)>1e-10)parts.push(outside);
+   }
+   const loss=area(inside);if(loss<=1e-10)return [t];
+   assert(Math.abs(area(t)-loss-parts.reduce((n,p)=>n+area(p),0))<1e-6,'north top cap area conservation');
+   removedArea+=loss;
+   return parts.flatMap(p=>p.slice(1,-1).map((b,i)=>[p[0],b,p[i+2]]));
+  });
+  const retainedArea=oldTop.triangles.filter(isTop).reduce((n,t)=>n+area(t),0);
+  assert(Math.abs(sourceArea-retainedArea-removedArea)<1e-6,'north top cap retained area');
+  topOverlap={source_id:oldTop.id,owner_id:jointMesh.id,plane_z_mm:Z,source_area_mm2:sourceArea,retained_area_mm2:retainedArea,removed_duplicate_area_mm2:removedArea};
+ }
+
  // A near-coincident archival return triangle is covered by the working
  // office-side return. Preserve the source and recompute suppression on load.
  const returnFace=r.architecture.find(q=>q.id==='working-face-2'),archiveReturn=r.architecture.find(q=>q.id==='face-3439142');
@@ -4243,7 +4281,7 @@ function resolveOfficeLivingPartition(db){
    archiveReturn.render_suppressed_by=returnFace.id;
   }
  }
- r.office_living_partition_audit={body_id:id,legacy_section_id:legacy.id,removed_duplicate_plan_area_mm2:removed,north_junction_duplicate_plan_area_mm2:northRemoved,north_junction_id:north?.id??null,source_living_near_y_mm:livingStart,common_near_y_mm:ln[1],upper_office_skin_height_mm:oz[1]-hi,office_return_overlap:returnOverlap,hidden_closure_verified:false};
+ r.office_living_partition_audit={body_id:id,legacy_section_id:legacy.id,removed_duplicate_plan_area_mm2:removed,north_junction_duplicate_plan_area_mm2:northRemoved,north_junction_id:north?.id??null,source_living_near_y_mm:livingStart,common_near_y_mm:ln[1],upper_office_skin_height_mm:oz[1]-hi,office_return_overlap:returnOverlap,north_top_overlap:topOverlap,hidden_closure_verified:false};
 }
 
 

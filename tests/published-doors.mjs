@@ -102,6 +102,7 @@ try {
  await page.screenshot({path:out+'/zone-7-living-plan.png',animations:'disabled',timeout:30000});
  await page.screenshot({path:out+'/zone-1-living-plan.png',animations:'disabled',timeout:30000});
  await page.screenshot({path:out+'/zone-6-living-plan.png',animations:'disabled',timeout:30000});
+ await page.screenshot({path:out+'/zone-8-living-plan.png',animations:'disabled',timeout:30000});
 
  const threeNav=frame.locator('#nav').getByText(/3D|3Д|Трёхмерная/i,{exact:false}).first();
  await threeNav.click({timeout:60000});
@@ -136,6 +137,38 @@ try {
  assert.ok(livingMotion.collision&&livingMotion.collision.field_verified===false,'Missing living door clearance diagnostic');
  result.livingMotion=livingMotion;
  await page.screenshot({path:out+'/living-door-open.png',animations:'disabled',timeout:30000});
+
+ // Zone 8: inspect the two finished sides of the common partition
+ // and the corridor return in the actual published scene.
+ result.zone8=await frame.evaluate(()=>{
+  const a=window.homeTwinInspection,r=window.twinGeometry.database.records,j=r.north_facade_junction_audit;
+  const pts=r.architecture.find(q=>q.id===j.id).triangles.flat(),x=Math.min(...pts.map(p=>p[0])),X=Math.max(...pts.map(p=>p[0])),y=Math.min(...pts.map(p=>p[1])),z=Math.min(...pts.map(p=>p[2]));
+  const near=r.office_living_partition_audit.common_near_y_mm;
+  const views=[
+   {room:4,name:'office-north-return',pos:[x-1600,y-1350,z+1400],target:[x,y-50,z+1250],fov:76},
+   {room:5,name:'living-north-return',pos:[X+1750,y-1400,z+1400],target:[X,y-50,z+1250],fov:72},
+   {room:3,name:'corridor-office-return',pos:[x-500,near-1700,z+1400],target:[x-25,near,z+1250],fov:82}
+  ];
+  const inside=(p,ring)=>{let hit=false;for(let i=0,k=ring.length-1;i<ring.length;k=i++){const A=ring[i],B=ring[k];if((A[1]>p[1])!==(B[1]>p[1])&&p[0]<(B[0]-A[0])*(p[1]-A[1])/(B[1]-A[1])+A[0])hit=!hit;}return hit;};
+  return views.map(v=>{
+   const f=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===v.room).geometry.floor_id);
+   if(!f.rings.reduce((hit,ring)=>hit!==inside(v.pos,ring),false))throw Error('Zone 8 camera outside clean floor '+v.name);
+   a.selectRoom(v.room);
+   const dx=v.target[0]-v.pos[0],dy=v.target[1]-v.pos[1],dz=v.target[2]-v.pos[2],d=Math.hypot(dx,dy);
+   const state=a.camera({pos:v.pos,yaw:Math.atan2(dy,dx),pitch:Math.atan2(dz,d),fov:v.fov});
+   const capture=a.capture({reuseRenderedFrame:true}),viewport=a.viewport();
+   const center=a.pick(Math.floor(viewport.width/2),Math.floor(viewport.height/2));
+   return {name:v.name,target:v.target,center,state,capture,verticalCoverageMm:2*d*Math.tan(v.fov*Math.PI/360)};
+  });
+ });
+ for(const v of result.zone8){
+  assert.equal(v.state.glError,0);
+  assert.ok(v.state.batches>0&&v.capture.png.startsWith('data:image/png;base64,'));
+  assert.ok(v.verticalCoverageMm>2550,'Zone 8 view lacks full height: '+v.name);
+  fs.writeFileSync(out+'/zone-8-'+v.name+'.png',Buffer.from(v.capture.png.split(',')[1],'base64'));
+  v.capture={width:v.capture.width,height:v.capture.height,pose:v.capture.pose};
+  assert.ok(v.center&&v.center.pointMm.every(Number.isFinite),'Zone 8 missing diagnostic center ray '+v.name);
+ }
 
  // Zone 6: actual full-height views of the small cupboard pier from
  // corridor and living room. Never remove furniture or other real objects.
