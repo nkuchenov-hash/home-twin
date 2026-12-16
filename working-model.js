@@ -3721,6 +3721,17 @@ function reconcileArchiveSharedFloorNodes(db){
   return m;
  };
  map(wall('wall-section-12'),align);map(floor(3439849),align);
+ // The far end of the right corridor wall meets an existing transverse
+ // skin and cap. Resolve only their unique common physical vertex.
+ const rightRefs=['face-3438814','face-3438705','face-3436565'];
+ const nearPoint=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])<1e-8;
+ const rightSourcePoints=rightRefs.map(id=>points([id]));
+ const rightHits=rightSourcePoints[0].filter(p=>rightSourcePoints.slice(1).every(q=>q.some(v=>nearPoint(p,v))));
+ const rightNodes=rightHits.filter((p,i)=>!rightHits.slice(0,i).some(q=>nearPoint(p,q)));
+ assert(rightNodes.length===1,'Corridor right shared physical node');
+ const rightSnap=snap(rightNodes);
+ map(wall('wall-section-12'),rightSnap);map(floor(3439849),rightSnap);
+ wall('wall-section-12').exact_corridor_far_node={point:rightNodes[0],source_refs:rightRefs,field_verified:false};
  const showerRefs=['face-3439688','face-3437297','face-3437686','face-3435710','face-3435718','face-3435785','face-3437622','face-3437667','face-3437713','face-3439179'],shower=points(showerRefs),sh=snap(shower),east=Math.max(...points(['face-3439688']).map(q=>q[0]));
  map(floor(3439688),q=>{const m=sh(q);return m===q&&Math.abs(q[0]-east)<.01?[east,q[1]]:m;});
  for(const id of ['wall-section-0','wall-section-2'])map(wall(id),sh);
@@ -3745,7 +3756,7 @@ function reconcileArchiveSharedFloorNodes(db){
   mesh.triangles=triangulateFace(f.rings.map(ring=>ring.map(q=>[...q,z])),[0,0,1]);
   room.geometry.bounds=bounds(f.rings.flat());room.geometry.area_m2=f.area;
  }
- r.archive_shared_floor_node_audit={corridor_refs:[...refs,...entryRefs],shower_refs:showerRefs,field_verified:false};
+ r.archive_shared_floor_node_audit={corridor_refs:[...refs,...rightRefs,...entryRefs],shower_refs:showerRefs,field_verified:false};
 }
 
 function deriveRemainingArchiveFloorPlanes(db){

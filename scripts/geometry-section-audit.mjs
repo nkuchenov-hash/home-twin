@@ -1347,6 +1347,25 @@ for(const node of report.bedroom_exact_return_nodes){
  assert.throws(()=>verifyBedroomExactReturnNodes(bad,view),/Rounded bedroom section vertex/);
 }
 
+
+// CORE-P60c: check the far corridor junction from the actual mesh section.
+function verifyCorridorFarNode(db,view){
+ const ids=['face-3438814','face-3438705'],z=view.working.architectural_plan.cut_height_mm,edges=meshSection(view.working.surfaces,z).edges;
+ const [a,b]=ids.map(id=>edges.filter(e=>e.id===id).flatMap(e=>[e.a,e.b]));
+ const matches=a.filter(p=>b.some(q=>dist(p,q)<EPS));
+ const distinct=matches.filter((p,i)=>!matches.slice(0,i).some(q=>dist(p,q)<EPS));
+ assert.equal(distinct.length,1,'Corridor far junction not unique');
+ const p=distinct[0],wall=db.records.walls.find(q=>q.id==='wall-section-12'),floor=db.records.floors.find(q=>q.id===3439849);
+ assert.ok(wall.rings.flat().some(q=>dist(p,q)<EPS),'Rounded corridor wall node');
+ assert.ok(floor.rings.flat().some(q=>dist(p,q)<EPS),'Rounded corridor floor node');
+ assert.ok(view.working.architectural_plan.wall_boundary.some(e=>[e.a,e.b].some(q=>dist(p,q)<EPS)),'Corridor junction missing from plan');
+ return p;
+}
+report.corridor_far_node=verifyCorridorFarNode(db,view);
+assert.deepEqual(verifyCorridorFarNode(reopened,reopenedView),report.corridor_far_node);
+const badCorridor={records:{...db.records,floors:db.records.floors.map(f=>f.id===3439849?{...f,rings:f.rings.map(r=>r.map(p=>dist(p,report.corridor_far_node)<EPS?[p[0]-.002,p[1]]:p))}:f)}};
+assert.throws(()=>verifyCorridorFarNode(badCorridor,view),/Rounded corridor floor node/);
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
