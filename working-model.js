@@ -1200,10 +1200,40 @@ function completeBathroomDetails(db){
   for(const face of s.faces)map[String(face)]=id;
   r.measurements.push({id:-98100-i,room_id:2,a:[...a,z0],b:[...b,z0],length_mm:len,label:s.name,source_status:measuredShaft?'measured':status,observed_mm:measuredShaft?len:null,offset_mm:330});
  }
- const ceilingId='bathroom-derived-ceiling',outline=p.slice(0,-1),tris=triangulateFace([outline.map(q=>[...q,z0+H])],[0,0,1]);
+ const ceilingId='bathroom-derived-ceiling',outline=p.slice(0,-1),Z=z0+H;
+ // The archived entrance lintel is recessed relative to the lower floor
+ // boundary. Derive the ceiling perimeter at the actual ceiling elevation;
+ // never move the door, change its opening, or infer a finish thickness.
+ const lintel=source(3436821),leftReturn=source(3436946),rightReturn=source(3436583);
+ const upperAudit={source_ids:['face-3436821','face-3436946','face-3436583'],ceiling_world_z_mm:Z,status:'unresolved_source_section',field_verified:false,ceiling_area_delta_m2:0,perimeter_xy_mm:outline};
+ const eps=1e-7,section=(face,z)=>{
+  if(!face?.triangles.length)return [];
+  return face.triangles.flatMap(t=>{
+   const hits=[];
+   for(let i=0;i<3;i++){const a=t[i],b=t[(i+1)%3];if(Math.abs(a[2]-z)<eps)hits.push(a.slice(0,2));if((a[2]<z&&b[2]>z)||(a[2]>z&&b[2]<z))hits.push(a.slice(0,2).map((v,j)=>v+(b[j]-v)*(z-a[2])/(b[2]-a[2])));}
+   const pts=hits.filter((p,i)=>!hits.slice(0,i).some(q=>Math.hypot(p[0]-q[0],p[1]-q[1])<eps));
+   return pts.length===2?[pts]:[];
+  });
+ };
+ const atX=(edges,x)=>{
+  for(const [a,b] of edges){if(x<Math.min(a[0],b[0])-eps||x>Math.max(a[0],b[0])+eps||Math.abs(b[0]-a[0])<eps)continue;return [x,a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0])];}
+  return null;
+ };
+ const ls=section(lintel,Z).flat(),left=section(leftReturn,Z),right=section(rightReturn,Z),same=(a,b)=>a&&b&&Math.hypot(a[0]-b[0],a[1]-b[1])<eps;
+ if(ls.length){
+  const lo=ls.reduce((a,b)=>a[1]<b[1]?a:b),hi=ls.reduce((a,b)=>a[1]>b[1]?a:b),X=lo[0];
+  const a=atX(left,p[2][0]),b=atX(left,X),c=atX(right,X),d=atX(right,p[3][0]);
+  if(ls.every(q=>Math.abs(q[0]-X)<eps)&&X>p[2][0]&&same(a,p[2])&&b&&same(c,hi)&&same(d,p[3])&&b[1]<=lo[1]&&lo[1]<hi[1]){
+   const oldArea=area(outline);
+   outline.splice(3,0,b,lo,hi);
+   Object.assign(upperAudit,{status:'derived_from_existing_upper_faces_unverified_join',header_edge_xy_mm:[lo,hi],return_edge_xy_mm:[a,b],unresolved_join_mm:Math.hypot(lo[0]-b[0],lo[1]-b[1]),ceiling_area_delta_m2:(area(outline)-oldArea)/1e6});
+  }
+ }
+ r.bathroom_ceiling_boundary_audit=upperAudit;
+ const tris=triangulateFace([outline.map(q=>[...q,Z])],[0,0,1]);
  assert(Math.abs(tris.reduce((n,t)=>n+area(t.map(q=>q.slice(0,2))),0)-area(outline))<.1,'площадь потолка ванной');
  r.architecture=r.architecture.filter(q=>q.id!==ceilingId);
- r.architecture.push({id:ceilingId,room_id:2,kind:'ceiling',source_status:room.ceiling_actual_mm!=null?'owner_measured':status,material:room.ceiling_construction?.material??null,construction_status:room.ceiling_construction?.source_status??null,color:[241,240,236,255],triangles:tris});
+ r.architecture.push({id:ceilingId,room_id:2,kind:'ceiling',source_status:room.ceiling_actual_mm!=null?'owner_measured':status,material:room.ceiling_construction?.material??null,construction_status:room.ceiling_construction?.source_status??null,source_refs:upperAudit.source_ids,field_verified:false,color:[241,240,236,255],triangles:tris});
 
  // Photo-observed bathroom tile finish: generated from canonical wall endpoints.
  // This is surface material only; it never creates, fills or modifies a structural wall.

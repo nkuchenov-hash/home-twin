@@ -1833,6 +1833,46 @@ assert.deepEqual(verifyCorridorFarElevation(reopened,reopenedView),report.corrid
 const collapsedFar={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3437265'?{...q,pts:q.pts.map(p=>p[2]>eastZ-100?[p[0],p[1],eastZ]:p)}:q)}};
 assert.throws(()=>verifyCorridorFarElevation(db,collapsedFar),/Corridor far upper strip collapsed/);
 
+// CORE-P69: independently obtain the bath upper boundary from slices
+// of the actual structural triangles. Retain the small unsupported join.
+function bathUpperBoundary(db,view){
+ const r=db.records,room=r.rooms.find(q=>q.id===2),f=r.floors.find(q=>q.id===room.geometry.floor_id),ring=f.rings[0].map(p=>p.slice()),Z=room.geometry.ceiling.world_z_mm;
+ const a=r.bathroom_ceiling_boundary_audit;
+ assert.ok(a?.perimeter_xy_mm?.length>=3,'Bathroom upper boundary audit missing');
+ assert.equal(a.field_verified,false);
+ const edges=meshSection(view.working.surfaces,Z).edges;
+ const h=edges.filter(q=>q.id==='face-3436821').flatMap(q=>[q.a,q.b]);
+ if(!h.length){assert.equal(a.status,'unresolved_source_section');return ring;}
+ const lo=h.reduce((p,q)=>p[1]<q[1]?p:q),hi=h.reduce((p,q)=>p[1]>q[1]?p:q),X=lo[0];
+ const get=(id,x)=>{
+  const candidates=edges.filter(q=>q.id===id&&x>=Math.min(q.a[0],q.b[0])-EPS&&x<=Math.max(q.a[0],q.b[0])+EPS&&Math.abs(q.a[0]-q.b[0])>EPS);
+  return candidates.map(q=>[x,q.a[1]+(q.b[1]-q.a[1])*(x-q.a[0])/(q.b[0]-q.a[0])])[0];
+ };
+ const from=get('face-3436946',ring[2][0]),p=get('face-3436946',X),right=get('face-3436583',ring[3][0]);
+ assert.ok(from&&p&&right&&dist(from,ring[2])<EPS&&dist(right,ring[3])<EPS,'Bathroom upper source return missing');
+ assert.ok(Math.abs(hi[0]-X)<EPS&&coverage({a:lo,b:hi},edges.filter(q=>q.id==='face-3436821')).matched_mm>=dist(lo,hi)-EPS,'Bathroom lintel upper source discontinuity');
+ const closed=dist(ring[0],ring.at(-1))<EPS;if(closed)ring.pop();
+ ring.splice(3,0,p,lo,hi);
+ assert.equal(a.status,'derived_from_existing_upper_faces_unverified_join');
+ assert.ok(ring.length===a.perimeter_xy_mm.length&&ring.every((p,i)=>dist(p,a.perimeter_xy_mm[i])<EPS),'Bathroom upper contour does not follow lintel');
+ assert.ok(Math.abs(a.unresolved_join_mm-dist(p,lo))<EPS,'Bathroom join residual hidden');
+ return ring;
+}
+const bathroomBoundary=bathUpperBoundary(db,view);
+assert.deepEqual(bathUpperBoundary(reopened,reopenedView),bathroomBoundary);
+const bathroomRow=db.records.rooms.find(q=>q.id===2),bathZ=bathroomRow.geometry.ceiling.world_z_mm;
+const bathActive=view.working.surfaces.filter(q=>q.entity_id==='bathroom-derived-ceiling');
+assert.ok(bathActive.length&&bathActive.every(q=>q.pts.every(p=>Math.abs(p[2]-bathZ)<EPS)));
+const bathOldRing=db.records.floors.find(q=>q.id===bathroomRow.geometry.floor_id).rings[0];
+const areaXY=ring=>Math.abs(ring.reduce((n,p,i)=>n+cross(p,ring[(i+1)%ring.length]),0))/2;
+assert.ok(Math.abs(areaXY(bathroomBoundary)-areaXY(bathOldRing)-db.records.bathroom_ceiling_boundary_audit.ceiling_area_delta_m2*1e6)<1e-5,'Bathroom ceiling delta differs from source geometry');
+const mutatedBath=JSON.parse(read('apartment-db.json')),mutatedBathView={};
+mutatedBath.records.rooms.find(q=>q.id===2).ceiling_actual_mm=2480;
+win.HomeTwinWorking.openDatabase(mutatedBathView,mutatedBath);
+assert.equal(mutatedBath.records.rooms.find(q=>q.id===2).geometry.ceiling.height_mm,2480);
+assert.ok(bathUpperBoundary(mutatedBath,mutatedBathView).length===bathroomBoundary.length,'Measured lowered ceiling fails to follow same physical section');
+report.bathroom_upper_boundary={perimeter_xy_mm:bathroomBoundary,area_delta_m2:db.records.bathroom_ceiling_boundary_audit.ceiling_area_delta_m2,unresolved_join_mm:db.records.bathroom_ceiling_boundary_audit.unresolved_join_mm,field_verified:false};
+
 // CORE-P63: equal summed areas are not evidence of equal footprints.
 // Compare polygon union against the intended physical boundary, including
 // real openings and the explicitly modelled upper/lower recess differences.
@@ -1863,6 +1903,7 @@ function verifyRoomFootprintCoverage(db,view){
   const c=r.architecture.find(q=>q.kind==='ceiling'&&q.room_id===room.id&&!q.render_suppressed_by);
   if(!c)return {room_id:room.id,floor,ceiling:null};
   let rings=f.rings.map(q=>q.map(p=>p.slice()));
+  if(room.id===2)rings[0]=bathUpperBoundary(db,view);
   if(room.id===3)rings[0]=r.corridor_ceiling_datum_audit.perimeter_xy_mm;
   if(room.id===6){
    const west=r.architecture.find(q=>q.id==='face-3437686'),x=west.triangles[0][0][0];
@@ -1883,6 +1924,8 @@ assert.deepEqual(verifyRoomFootprintCoverage(reopened,reopenedView),report.room_
 // Translations conserve area but must not pass geometric equivalence.
 const shiftedFootprint={...db,records:{...db.records,architecture:db.records.architecture.map(q=>q.id==='working-face-0'?{...q,triangles:q.triangles.map(t=>t.map(p=>[p[0]+1,p[1],p[2]]))}:q)}};
 assert.throws(()=>verifyRoomFootprintCoverage(shiftedFootprint,view),/Footprint mismatch working-face-0/);
+const shiftedBathCeiling={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='bathroom-derived-ceiling'?{...q,pts:q.pts.map(p=>[p[0]+1,p[1],p[2]])}:q)}};
+assert.throws(()=>verifyRoomFootprintCoverage(db,shiftedBathCeiling),/Footprint mismatch bathroom-derived-ceiling/);
 const shiftedCeiling={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='ceiling-room-5'?{...q,pts:q.pts.map(p=>[p[0]+1,p[1],p[2]])}:q)}};
 assert.throws(()=>verifyRoomFootprintCoverage(db,shiftedCeiling),/Footprint mismatch ceiling-room-5/);
 const missingOpeningRing={...db,records:{...db.records,architecture:db.records.architecture.map(q=>q.id==='ceiling-room-5'?{...q,openings:q.openings.map(({ring_mm,...o})=>o)}:q)}};
@@ -1983,6 +2026,7 @@ function inspectApartmentUpperContacts(db,view){
   if(!c)return {room_id:room.id,ceiling_id:null,status:'no_active_ceiling',field_verified:false};
   const f=r.floors.find(q=>q.id===room.geometry.floor_id);
   let rings=f.rings.map(q=>q.map(p=>p.slice()));
+  if(room.id===2)rings[0]=bathUpperBoundary(db,view);
   if(room.id===3)rings[0]=r.corridor_ceiling_datum_audit.perimeter_xy_mm;
   if(room.id===6){
    const west=r.architecture.find(q=>q.id==='face-3437686'),x=west.triangles[0][0][0];
