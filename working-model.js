@@ -2804,10 +2804,12 @@ function instantiateSharedInteriorDoors(db){
   targets.push({id:'living-entry',room:5,prefix:'living-entry-detail-leaf-',origin,u,n,w,t,h:b[5]-b[2],z:b[2],projection:living.photo_surface_profile.estimated_hardware_mm.projection,match:a=>/^living-entry-detail-(leaf-|glazing)/.test(a.id),detail:living});
  }
  const bath=r.rooms.find(q=>q.id===2),bo=bath?.geometry?.openings?.find(q=>q.kind==='door'&&q.side==='entrance'),obj=r.objects.find(q=>q.id===63),bp=obj?.photo_review?.surface_profile,br=obj?.photo_review?.reconstruction;
+ const measuredBath=db.survey.p0_junction_owner_measurements?.bathroom;
+ const bathMeasuredProfile=measuredBath&&bo?.swing?{high:bo.swing.hinge_world_xy_mm[1]-measuredBath.room_side_left_corner_to_outer_casing_mm-measuredBath.room_side_left_casing_width_mm,span:measuredBath.maximum_inner_frame_body_span_mm,depth:measuredBath.frame_depth_excluding_casings_mm}:null;
  if(bo?.swing&&bp&&br){
-  const h=bo.swing.hinge_world_xy_mm,m=bp.working_estimates_mm,w=br.leaf_width_mm-16,t=m.leaf_thickness;
+  const h=bo.swing.hinge_world_xy_mm,m=bp.working_estimates_mm,w=bathMeasuredProfile?bathMeasuredProfile.span-6:br.leaf_width_mm-16,t=m.leaf_thickness;
   const refs=['face-3436814','face-3436594'],far=Math.max(...refs.flatMap(id=>r.architecture.find(a=>a.id===id).triangles.flat().map(p=>p[0])));
-  const pose=positiveDepthLeafPose(0,h[0],far,h[1]-8,w,t);
+  const pose=positiveDepthLeafPose(0,h[0],bathMeasuredProfile?h[0]+bathMeasuredProfile.depth:far,bathMeasuredProfile?bathMeasuredProfile.high-3:h[1]-8,w,t);
   const arc=r.plan_features.find(f=>f.entity_id==='bathroom-door-63'&&f.kind==='door_swing');
   assert(arc,'Missing bathroom opening observation arc');
   arc.points=pose.points;arc.radius_mm=w;arc.axis_status='calculated_working_not_measured';
@@ -2883,7 +2885,8 @@ function instantiateSharedInteriorDoors(db){
  }
  if(bo?.swing&&bp&&br){
   const h=bo.swing.hinge_world_xy_mm,w=br.leaf_width_mm,zz=bath.geometry.ceiling.world_z_mm-bath.geometry.ceiling.height_mm,t=bp.working_estimates_mm;
-  frameSpecs.push({id:'bathroom-door-63',room:2,prefix:'bath-door-shared-frame-',axis:1,inner:[h[1]-w+5,h[1]-5],outer:[h[1]-w+5-casing,h[1]-5+casing],wall:[h[0],Math.max(...archPts('face-3436814').map(p=>p[0]),...archPts('face-3436594').map(p=>p[0]))],floor:zz,head:zz+bo.top_mm-2,top:zz+bo.top_mm-2+casing,match:a=>/^bath-door-photo-(frame|trim)-|^bath-door-shared-frame-/.test(a.id)});
+  const inner=bathMeasuredProfile?[bathMeasuredProfile.high-bathMeasuredProfile.span,bathMeasuredProfile.high]:[h[1]-w+5,h[1]-5];
+  frameSpecs.push({id:'bathroom-door-63',room:2,prefix:'bath-door-shared-frame-',axis:1,inner,outer:[inner[0]-casing,inner[1]+casing],wall:[h[0],bathMeasuredProfile?h[0]+bathMeasuredProfile.depth:Math.max(...archPts('face-3436814').map(p=>p[0]),...archPts('face-3436594').map(p=>p[0]))],floor:zz,head:zz+bo.top_mm-2,top:zz+bo.top_mm-2+casing,match:a=>/^bath-door-photo-(frame|trim)-|^bath-door-shared-frame-/.test(a.id)});
  }
  if(office?.working?.door?.outer&&office.working.anchor){
   const w=office.working,od=w.door,[a,b]=od.outer,y=w.anchor[1],z=w.anchor[2];
@@ -4172,7 +4175,7 @@ function resolveDoorApertureEvidence(r){
  r.door_aperture_evidence=evidence;
 }
 
-function fitDoorCasingsAndLeafSections(r){
+function fitDoorCasingsAndLeafSections(r,ownerJunction=null){
  const plan=architecturalPlan(r),edges=plan.wall_boundary;
  const range=(p,j)=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))];
  const rect=(axis,u,U,v,V)=>axis===0?[[u,v],[U,v],[U,V],[u,V]]:[[v,u],[V,u],[V,U],[v,U]];
@@ -4202,10 +4205,12 @@ function fitDoorCasingsAndLeafSections(r){
     const pair=f.casings.slice(i,i+2),ends=[],faceAudit=[];
     for(let k=0;k<2;k++){
      const c=pair[k],mesh=r.architecture.find(q=>q.id===c.entity_id),prefix=c.entity_id.replace(/-edges$/,'-'),p=mesh.triangles.flat(),a=range(p,axis),b=range(p,dep),sign=k===0?-1:1,inner=a[k===0?1:0],nominal=a[1]-a[0];
-     let width=widthAt(axis,inner,sign,nominal,...b);
+     const measuredWidth=c.entity_id==='office-entry-shared-frame-trim-room-left-edges'?ownerJunction?.office?.corridor_side_left_casing_width_mm:c.entity_id==='bath-door-shared-frame-trim-room-right-edges'?ownerJunction?.bathroom?.room_side_left_casing_width_mm:null;
+     const requested=measuredWidth??nominal;
+     let width=widthAt(axis,inner,sign,requested,...b);
      assert(width>1,'No usable casing section '+c.entity_id);
      if(nominal-width>.01){
-      width=Math.max(1,width-.005);
+      width=Math.max(1,requested-width>.01?width-.005:width);
       for(const q of r.architecture.filter(q=>q.id.startsWith(prefix))){
        q.triangles=q.triangles.map(tr=>tr.map(v=>{const u=v.slice();u[axis]=inner+(u[axis]-inner)*width/nominal;return u;}));
        q.source_status='fitted_to_existing_wall_return_casing_width_not_field_verified';q.field_verified=false;
@@ -5241,7 +5246,12 @@ function openDatabase(D,db){
  applyBedroomDoorSurvey(db);
  syncDoorConstructionSections(db.records);
  resolveDoorApertureEvidence(db.records);
- fitDoorCasingsAndLeafSections(db.records);
+ const ownerJunction=db.survey.p0_junction_owner_measurements;
+ if(ownerJunction){
+  const row=db.records.door_aperture_evidence.find(q=>q.entity_id==='bathroom-door-63');
+  if(row){row.frame_body_span={observed_mm:ownerJunction.bathroom.maximum_inner_frame_body_span_mm,calculated_mm:row.clear_passage.width_mm,source_status:'owner_measured_maximum_body_span_working_anchor',observation_id:ownerJunction.id};row.clear_passage={...row.clear_passage,source_status:'working_frame_body_span_not_minimum_clear_passage',actual_minimum_width_mm:null};}
+ }
+ fitDoorCasingsAndLeafSections(db.records,db.survey.p0_junction_owner_measurements);
  auditLivingDoorSwing(db.records);
  completeCommonBaseboards(db);
  syncFinalLivingDimensions(db);
