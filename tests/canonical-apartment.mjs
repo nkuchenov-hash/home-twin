@@ -1353,7 +1353,22 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
  const frameSignature=(room)=>r.architecture.filter(a=>a.room_id===room&&a.material_id===template.id&&['frame','trim'].includes(a.kind)&&!a.id.includes('-leaf-')&&!a.id.startsWith('office-detail-door-shared-')).map(a=>[a.id.replace(/^(bedroom-entry-detail-|bath-door-shared-frame-|living-entry-shared-frame-|office-entry-shared-frame-|shower-entry-shared-frame-|kitchen-entry-shared-frame-)/,''),a.kind,a.color,a.triangles.length]).sort((a,b)=>a[0].localeCompare(b[0]));
  const fsig=frameSignature(1);assert.ok(fsig.length>12);
  const casing=template.frame_profile.visible_casing_width_mm;assert.equal(casing,r.rooms.find(x=>x.id===4).measurement.entrance.trim_width_mm);
- for(const room of [1,2,4,5,6,7]){const rows=r.architecture.filter(a=>a.room_id===room&&a.material_id===template.id&&a.kind==='trim'&&/-head-/.test(a.id));const pts=rows.flatMap(a=>a.triangles.flat());assert.ok(pts.length);assert.ok(Math.abs(Math.max(...pts.map(p=>p[2]))-Math.min(...pts.map(p=>p[2]))-(room===1?70:casing))<.01,'Visible header width differs in room '+room);}
+ for(const room of [1,2,4,5,6,7]){
+  const rows=r.architecture.filter(a=>a.room_id===room&&a.material_id===template.id&&a.kind==='trim'&&/-head-/.test(a.id));
+  const measured=room===6?r.rooms.find(q=>q.id===6).measurement.casing_observations:null;
+  if(measured){
+   // SH-Q03: room/hall in the shared mesh IDs are reversed relative to the physical shower faces.
+   for(const [side,target] of [['room',measured.corridor_casing_width_mm],['hall',measured.room_casing_width_mm]]){
+    assert.ok(Number.isFinite(target)&&target>0,'Missing measured shower casing profile '+side);
+    const pts=rows.filter(a=>a.id.includes('-trim-'+side+'-head-')).flatMap(a=>a.triangles.flat());
+    assert.ok(pts.length,'Missing shower header '+side);
+    assert.ok(Math.abs(Math.max(...pts.map(p=>p[2]))-Math.min(...pts.map(p=>p[2]))-target)<.01,'Measured shower header width differs on '+side);
+   }
+  }else{
+   const pts=rows.flatMap(a=>a.triangles.flat());assert.ok(pts.length);
+   assert.ok(Math.abs(Math.max(...pts.map(p=>p[2]))-Math.min(...pts.map(p=>p[2]))-(room===1?70:casing))<.01,'Visible header width differs in room '+room);
+  }
+ }
  for(const room of [2,4,5,6,7])assert.deepEqual(frameSignature(room),fsig,'Shared full door frame mismatch: room '+room);
  assert.ok(r.architecture.filter(a=>a.id.startsWith('office-entry-shared-frame-')).every(a=>view.working.surfaces.some(s=>s.entity_id===a.id&&s.material_id===template.id)));
  assert.ok(r.architecture.filter(a=>a.render_suppressed_by==='office-entry-shared-frame').every(a=>!view.working.surfaces.some(s=>s.entity_id===a.id)));
