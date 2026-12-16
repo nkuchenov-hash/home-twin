@@ -3995,6 +3995,41 @@ function resolveOfficeLivingPartition(db){
  r.office_living_partition_audit={body_id:id,legacy_section_id:legacy.id,removed_duplicate_plan_area_mm2:removed,north_junction_duplicate_plan_area_mm2:northRemoved,north_junction_id:north?.id??null,source_living_near_y_mm:livingStart,common_near_y_mm:ln[1],upper_office_skin_height_mm:oz[1]-hi,office_return_overlap:returnOverlap,hidden_closure_verified:false};
 }
 
+
+function normalizeLivingStraightCornerSkin(db){
+ const r=db.records,c=r.living_straight_corner_audit;if(!c)return;
+ const ids=['face-3438770','face-3438678','face-3438686','face-3438717'],x=c.new_inside_x_mm,start=c.range_y_mm[0];
+ const faces=ids.map(id=>r.architecture.find(q=>q.id===id));
+ assert(faces.every(q=>q?.triangles?.length),'living corner skin source faces');
+ const color=faces[3].color,areaYZ=t=>Math.abs((t[1][1]-t[0][1])*(t[2][2]-t[0][2])-(t[2][1]-t[0][1])*(t[1][2]-t[0][2]))/2;
+ const groups=faces.map(q=>{
+  const selected=q.triangles.map((t,i)=>({t,i})).filter(({t})=>t.every(p=>Math.abs(p[0]-x)<1e-8&&p[1]>=start-1e-8));
+  assert(selected.length,'living corner room-facing source '+q.id);
+  const pts=selected.flatMap(v=>v.t),ys=ext(pts,1),zs=ext(pts,2),A=selected.reduce((sum,v)=>sum+areaYZ(v.t),0);
+  assert(Math.abs(A-(ys[1]-ys[0])*(zs[1]-zs[0]))<1e-6,'living corner skin rectangle '+q.id);
+  return {q,selected,ys,zs,A};
+ });
+ assert(Math.abs(groups[0].ys[0]-start)<1e-8&&groups.slice(1).every((g,i)=>Math.abs(g.ys[0]-groups[i].ys[1])<1e-8),'living corner continuous surface intervals');
+ const levels=[...new Set(groups.flatMap(g=>g.zs))].sort((a,b)=>a-b);
+ const quad=(y,Y,z,Z)=>[[[x,y,z],[x,Y,z],[x,Y,Z]],[[x,y,z],[x,Y,Z],[x,y,Z]]];
+ for(const g of groups){
+  const keep=g.q.triangles.map((t,i)=>({t,color:g.q.triangle_colors?.[i]||g.q.color})).filter((_,i)=>!g.selected.some(v=>v.i===i));
+  const z=levels.filter(v=>v>=g.zs[0]&&v<=g.zs[1]),triangles=z.slice(0,-1).flatMap((v,i)=>quad(...g.ys,v,z[i+1]));
+  assert(Math.abs(triangles.reduce((sum,t)=>sum+areaYZ(t),0)-g.A)<1e-6,'living corner skin area conservation '+g.q.id);
+  g.q.triangles=[...keep.map(q=>q.t),...triangles];
+  g.q.triangle_colors=[...keep.map(q=>q.color),...triangles.map(()=>color.slice())];
+ }
+ const room=r.rooms.find(q=>q.id===5),floor=r.floors.find(q=>q.id===room.geometry.floor_id),floorFace=r.architecture.find(q=>q.id==='floor-room-5');
+ const y0=groups[0].ys[0],y1=groups.at(-1).ys[1],width=y1-y0,height=room.geometry.ceiling_plane_z_mm-floorFace.triangles[0][0][2];
+ assert(Math.abs(Math.max(...floor.rings.flat().map(p=>p[1]))-y1)<1e-6&&height>0,'living corner elevation physical endpoints');
+ const e=r.elevations.find(q=>q.id==='living-left-wall'),g=e.geometry;
+ g.archive_width_mm??=g.width;g.width=width;g.height=height;g.faces=faces.map(q=>q.source_ref);g.rings=[[[[0,0],[width,0],[width,height],[0,height]]]];
+ g.source_status='calculated_from_continuous_room_facing_wall_not_field_measured';
+ const row=e.measurements.find(q=>q[0]==='Длина основной плоскости');assert(row,'living left elevation measurement');
+ row[1]=Math.round(width*1000)/1000;row[2]='расчёт по итоговой геометрии, не обмер';
+ r.living_straight_corner_skin_audit={source_refs:ids,finish_reference:faces[3].id,intervals_mm:groups.map(g=>g.ys),vertical_levels_mm:levels,projected_area_mm2:groups.reduce((sum,g)=>sum+g.A,0),elevation_width_mm:width,source_status:'calculated_from_existing_room_facing_planes',field_verified:false};
+}
+
 function architecturalPlan(r){
  const bodies=[...(r.resolved_geometry?.solids||[]),...(r.resolved_geometry?.partial_solids||[])],bodyIds=new Set(bodies.map(b=>b.id));
  const sectionById=new Map(bodies.map(b=>[b.id,prismWallRecord(b,PLAN_CUT_WORLD_Z_MM)]));
@@ -4454,6 +4489,7 @@ function openDatabase(D,db){
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  resolveOfficeLivingPartition(db);
+ normalizeLivingStraightCornerSkin(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
  const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));
