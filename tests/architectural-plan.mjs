@@ -1440,7 +1440,13 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
    holes+=area;
   }
   close(plan.ceiling_mesh_m2,projected(ceiling.triangles),'Shower ceiling net mesh');
-  close(plan.ceiling_mesh_m2,projected(view.working.surfaces.filter(x=>x.entity_id===ceiling.id).map(x=>x.pts)),'Shower rendered net ceiling');
+  const rendered=view.working.surfaces.filter(x=>x.entity_id===ceiling.id);
+  assert.equal(ceiling.exact_partition,true);
+  assert.ok(rendered.every(s=>s.exact_partition===true));
+  const triangleKey=t=>JSON.stringify(t.map(p=>p.join(',')).sort());
+  assert.deepEqual(rendered.map(s=>triangleKey(s.pts)).sort(),ceiling.triangles.map(triangleKey).sort(),'Every exact ceiling partition cell must survive the display pipeline');
+  assert.equal(new Set(rendered.map(s=>triangleKey(s.pts))).size,rendered.length,'Duplicate shower ceiling triangles');
+  close(plan.ceiling_mesh_m2,projected(rendered.map(x=>x.pts)),'Shower rendered net ceiling');
   close(plan.ceiling_openings_m2,holes,'Shower aperture area schedule');
   close(g.ceiling.preview_apertures_area_mm2/1e6,holes,'Shower removed mesh area');
   close(plan.ceiling_gross_projected_m2,plan.ceiling_mesh_m2+holes,'Shower gross ceiling');

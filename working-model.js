@@ -2206,11 +2206,15 @@ function uniqueRenderTriangles(surfaces){
   for(let i=1;i+1<poly.length;i++){
    const pts=[poly[0],poly[i],poly[i+1]];
    if(pts.some(p=>!Array.isArray(p)||p.length!==3||p.some(x=>!Number.isFinite(x))))continue;
-   // Drop mesh slivers below 0.01 mm² from the display only, not the canonical records.
+   // Imported meshes retain their existing display-only sliver filter.
+   // An exact constructive partition has real, non-overlapping small cells;
+   // discarding them opens holes in the physical surface. Keep every nonzero
+   // cell and deduplicate only exact coordinates for that canonical partition.
    const u=pts[1].map((v,j)=>v-pts[0][j]),v=pts[2].map((n,j)=>n-pts[0][j]);
    const twiceArea=Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]);
-   if(twiceArea<0.02)continue;
-   const token=f.kind+'|'+(f.color||[]).join(',')+'|'+pts.map(p=>p.map(x=>Math.round(x*scale)).join(':')).sort().join(';');
+   const exact=f.exact_partition===true;
+   if(exact?twiceArea===0:twiceArea<0.02)continue;
+   const token=(exact?'exact|':'')+f.kind+'|'+(f.color||[]).join(',')+'|'+pts.map(p=>p.map(x=>exact?x:Math.round(x*scale)).join(':')).sort().join(';');
    if(seen.has(token))continue;
    seen.add(token);out.push({...f,pts});
   }
@@ -5696,6 +5700,7 @@ function syncShowerMeasuredFinish(db){
   assert(Math.abs(gross-net-fixtures.length*ringArea(R))<.01,'Shower ceiling aperture area must be exact');
   const ceilingSurface=r.architecture.find(q=>q.id===id);
   ceilingSurface.triangles=visible;
+  ceilingSurface.exact_partition=true;
   // Register each physical cutout on the same surface consumed by the shared
   // final-room area audit. Derive from the exact polygon already subtracted;
   // this is working geometry, not an owner-measured cutout diameter.
@@ -6314,7 +6319,7 @@ function openDatabase(D,db){
  const seatedDiagnostic=bathroomSeatedAdultDiagnostic(r);
  if(seatedDiagnostic)D.photo_layer.objects.push(seatedDiagnostic);
  D.room_measurements=room_measurements;
- D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&a.boundary_role!=='internal_wall_contact'&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
+ D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&a.boundary_role!=='internal_wall_contact'&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id,...(a.exact_partition===true?{exact_partition:true}:{})}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
  // A migrated body may not be independently changed by a legacy transform.
  for(const body of r.resolved_geometry?.solids||[]){
   const mesh=r.architecture.find(q=>q.id===body.id),section=r.walls.find(q=>q.id===body.id),expected=prismWallRecord(body,PLAN_CUT_WORLD_Z_MM);
