@@ -1252,6 +1252,48 @@ assert.ok(Math.abs(changedBathEnd.length_mm-report.bath_narrow_casing_jamb_end.l
 const noBathEnd={working:{...view.working,surfaces:view.working.surfaces.filter(q=>!(q.entity_id===report.bath_narrow_casing_jamb_end.jamb_id&&q.pts.every(p=>Math.abs(p[0]-report.bath_narrow_casing_jamb_end.edge[0][0])<EPS)))}};
 assert.throws(()=>verifyBathNarrowCasingJambEnd(db,noBathEnd));
 
+// CORE-P58: partition the still-unexplained intervals once more using
+// active casing backs belonging to the candidate door and wall. A casing
+// contact is not hidden masonry evidence; retain the raw structural metric.
+function classifyCasingBackContacts(db,view,report,apertureReport){
+ const r=db.records,z=report.cut_world_z_mm,tol=1e-6,rows=[];
+ const specs=(r.door_aperture_evidence||[]).flatMap(a=>{
+  const f=r.plan_features.find(q=>q.entity_id===a.entity_id&&q.kind==='door_opening_symbol');
+  if(!f?.jambs?.length)return [];
+  const axis=a.axis,dep=1-axis,depth=f.jambs.flat().map(p=>p[dep]),bounds=[Math.min(...depth),Math.max(...depth)];
+  return (f.casings||[]).flatMap(c=>{
+   const base=r.architecture.find(q=>q.id===c.entity_id&&q.kind==='trim'&&q.parent_opening_id===a.entity_id);
+   if(!base)return [];
+   const ps=base.triangles.flat(),ds=ps.map(p=>p[dep]),lo=Math.min(...ds),hi=Math.max(...ds);
+   const contacts=[Math.abs(hi-bounds[0])<tol?hi:null,Math.abs(lo-bounds[1])<tol?lo:null].filter(v=>v!=null);
+   if(contacts.length!==1)return [];
+   const plane=contacts[0],prefix=base.id.replace(/-edges$/,'-texture-');
+   const ids=r.architecture.filter(q=>q.kind==='trim'&&q.parent_opening_id===a.entity_id&&(q.id===base.id||q.id.startsWith(prefix))).map(q=>q.id);
+   const surfaces=view.working.surfaces.filter(q=>q.kind==='trim'&&ids.includes(q.entity_id)&&q.pts.every(p=>Math.abs(p[dep]-plane)<tol));
+   const span=c.points.map(p=>p[axis]),A=[0,0],B=[0,0];A[axis]=Math.min(...span);B[axis]=Math.max(...span);A[dep]=B[dep]=plane;
+   return [{opening:a.entity_id,wallIds:a.candidate_wall_ids,casing:base.id,edge:{a:A,b:B},mesh:meshSection(surfaces,z,['trim']).edges}];
+  });
+ });
+ for(const q of apertureReport.rows)for(const g of q.unexplained_segments){
+  const n=length(g),parents=report.plan_edges.filter(e=>coverage(g,[e],tol).matched_mm>=n-EPS);
+  const owners=[...new Set(parents.flatMap(e=>e.plan_candidate_ids))];
+  const candidates=specs.filter(s=>s.wallIds.some(id=>owners.includes(id))&&coverage(g,[s.edge],tol).matched_mm>=n-EPS);
+  const contact=candidates.length===1?coverage(g,candidates[0].mesh,tol):coverage(g,[],tol);
+  rows.push({a:g.a,b:g.b,length_mm:n,wall_candidate_ids:owners,casing_id:candidates.length===1?candidates[0].casing:null,opening_id:candidates.length===1?candidates[0].opening:null,casing_back_contact_mm:contact.matched_mm,source_ids:contact.source_ids,unexplained_mm:n-contact.matched_mm,unexplained_segments:contact.unmatched,concealed_masonry_verified:false});
+ }
+ const raw=rows.reduce((n,q)=>n+q.length_mm,0),matched=rows.reduce((n,q)=>n+q.casing_back_contact_mm,0),rest=rows.reduce((n,q)=>n+q.unexplained_mm,0);
+ assert.ok(Math.abs(raw-apertureReport.unexplained_mm)<1e-6&&Math.abs(raw-matched-rest)<1e-6,'Casing contact partition must conserve structural residual');
+ return {cut_world_z_mm:z,structural_unmatched_mm:report.plan.unmatched_mm,installed_jamb_contact_mm:apertureReport.installed_jamb_contact_mm,casing_back_contact_mm:matched,unexplained_mm:rest,rows,field_verified:false,limits:'Only active back faces on the matching jamb depth and canonical casing span, with candidate wall identity. No structural volume or actual concealed material is certified.'};
+}
+report.casing_back_classification=classifyCasingBackContacts(db,view,report,report.aperture_contact_classification);
+const officeBackRemoved={working:{...view.working,surfaces:view.working.surfaces.filter(q=>!/^office-entry-shared-frame-trim-hall-left-/.test(q.entity_id))}};
+const missingBack=classifyCasingBackContacts(db,officeBackRemoved,report,report.aperture_contact_classification);
+const leftBack=report.casing_back_classification.rows.filter(q=>q.casing_id==='office-entry-shared-frame-trim-hall-left-edges').reduce((n,q)=>n+q.casing_back_contact_mm,0);
+assert.ok(leftBack>0&&Math.abs(missingBack.unexplained_mm-report.casing_back_classification.unexplained_mm-leftBack)<1e-6,'Missing active casing must not be explained by plan metadata');
+const wrongBackOwner={records:{...db.records,architecture:db.records.architecture.map(q=>/^office-entry-shared-frame-trim-hall-left-/.test(q.id)?{...q,parent_opening_id:'different-opening'}:q)}};
+assert.ok(Math.abs(classifyCasingBackContacts(wrongBackOwner,view,report,report.aperture_contact_classification).unexplained_mm-missingBack.unexplained_mm)<1e-6,'Wrong casing ownership cannot account for gap');
+console.error('CASING_BACK_CLASSIFICATION '+JSON.stringify((({rows,...q})=>q)(report.casing_back_classification)));
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));

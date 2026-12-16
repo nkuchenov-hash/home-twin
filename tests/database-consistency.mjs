@@ -372,6 +372,20 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
   };
   const room=faceRun(floor(4),y[1]),hall=faceRun(floor(3),y[0]);
   report('office-room-left-corner-to-casing',room[1]-rc.span[1],office.room_side_left_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
+  // CORE-P58: the room-side 800 mm casing span and the separately measured
+  // 800 mm leaf plus reported 20 mm offsets are not interchangeable facts.
+  // Keep the conflict visible; offsets include the adjoining strip, not a gap.
+  const source=db.survey.entrance,side=source.owner_side_profile_2026_12_16?.office_side;
+  if(side?.left_and_right_reported===true&&Number.isFinite(side.leaf_edge_to_casing_mm)){
+   const left=casing(f,'office-entry-shared-frame-trim-hall-left-edges',0),leaf=range(f.closed_leaf,0);
+   const span=rc.span[0]-left.span[1],leafWidth=leaf[1]-leaf[0],offset=side.leaf_edge_to_casing_mm;
+   report('office-room-side-casing-span',span,source.inner_span_mm,p.linear_tolerance_mm,'mm');
+   report('office-room-side-leaf-width',leafWidth,source.leaf_width_mm,p.linear_tolerance_mm,'mm');
+   report('office-room-side-leaf-to-casing-low-x',leaf[0]-left.span[1],offset,p.linear_tolerance_mm,'mm');
+   report('office-room-side-leaf-to-casing-high-x',rc.span[0]-leaf[1],offset,p.linear_tolerance_mm,'mm');
+   report('office-room-side-owner-dimension-chain',source.inner_span_mm,source.leaf_width_mm+2*offset,p.linear_tolerance_mm,'mm');
+  }
+
   report('office-corridor-left-corner-to-casing',cl.span[0]-hall[0],office.corridor_side_left_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
   report('office-corridor-right-corner-to-casing',hall[1]-cr.span[1],office.corridor_side_right_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
   if(office.corridor_side_inner_casing_span_mm!=null){
