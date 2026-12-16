@@ -1657,6 +1657,38 @@ function reconcileWardrobeNearPierContact(db){
  r.wardrobe_near_pier_contact_audit=c;
 }
 
+// C05: two different source IDs may cover the very same archived top
+// plane. Preserve the archive owner and subtract only its proven overlap
+// from the generated right-wall cap, independently of hidden material layers.
+function auditWardrobeRightCapOwnership(db){
+ const r=db.records,near=r.uncertain_walls.find(q=>q.id==='wall-living-right-near'),block=r.walls.find(q=>q.id==='wall-section-14'),src=r.architecture.find(q=>q.id==='face-3437199');
+ delete r.wardrobe_right_cap_ownership_audit;
+ if(!near||!block||!src||src.render_suppressed_by||src.boundary_role==='internal_wall_contact')return;
+ const [x,y,X,Y]=bounds(near.rings[0]),[bx,by,bX,bY]=bounds(block.rings[0]),range=near.vertical_range_mm??db.meta.working.wall_sections.find(q=>q.id===near.id)?.vertical_range_mm;
+ if(!range)return;
+ const z=range[1],same=(a,b)=>Math.abs(a-b)<1e-8,rect=(p,u,v,U,V)=>p.every(q=>(same(q[0],u)||same(q[0],U))&&(same(q[1],v)||same(q[1],V)));
+ if(near.rings.length!==1||near.rings[0].length!==5||!rect(near.rings[0],x,y,X,Y)||new Set(near.rings[0].map(q=>q.slice(0,2).join(','))).size!==4)return;
+ const lo=Math.max(x,bx),hi=Math.min(X,bX),bot=Math.max(y,by),top=Math.min(Y,bY);
+ if(!(hi>lo&&top>bot))return;
+ const area=t=>Math.abs((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[2][0]-t[0][0])*(t[1][1]-t[0][1]))/2;
+ const ts=src.triangles.filter(t=>t.every(q=>same(q[2],z))&&area(t)>1e-9);
+ let owner=null;
+ for(let i=0;i<ts.length&&!owner;i++)for(let j=i+1;j<ts.length&&!owner;j++){
+  const a=ts[i],b=ts[j],pts=[...a,...b],[u,v,U,V]=bounds(pts);
+  if(u>lo+1e-8||U<hi-1e-8||v>bot+1e-8||V<top-1e-8||!rect(pts,u,v,U,V))continue;
+  const keys=t=>new Set(t.map(p=>p.slice(0,2).join(','))),ka=keys(a),kb=keys(b),common=[...ka].filter(k=>kb.has(k));
+  if(new Set([...ka,...kb]).size!==4||common.length!==2)continue;
+  const [A,B]=common.map(k=>k.split(',').map(Number));
+  if(same(A[0],B[0])||same(A[1],B[1])||Math.abs(area(a)+area(b)-(U-u)*(V-v))>1e-6)continue;
+  owner={bounds:[u,v,U,V],triangles:[a,b]};
+ }
+ if(!owner)return; // Never subtract a cap unless actual archive coverage is proven.
+ const remain=[[x,y,lo,Y],[hi,y,X,Y],[lo,y,hi,bot],[lo,top,hi,Y]].filter(([a,b,c,d])=>c>a&&d>b);
+ const removed=(hi-lo)*(top-bot),total=(X-x)*(Y-y),rest=remain.reduce((n,[a,b,c,d])=>n+(c-a)*(d-b),0);
+ assert(Math.abs(total-rest-removed)<1e-6,'C05 top cap area conservation');
+ r.wardrobe_right_cap_ownership_audit={source_refs:[src.id,block.id,near.id],archive_owner_id:src.id,generated_owner_id:near.id,plane_z_mm:z,overlap_xy_mm:[lo,bot,hi,top],source_rectangle_xy_mm:owner.bounds,remaining_rectangles_xy_mm:remain,source_generated_area_mm2:total,retained_generated_area_mm2:rest,removed_duplicate_area_mm2:removed,material_boundary_verified:false,concealed_upper_contact_verified:false};
+}
+
 function rightWallSurfaces(db){
  const r=db.records,records=[...r.walls,...r.uncertain_walls].filter(w=>w.id?.startsWith('wall-living-right-')),out=[];
  for(const w of records){const range=w.vertical_range_mm??db.meta.working.wall_sections?.find(x=>x.id===w.id)?.vertical_range_mm;if(!range)continue;const [z0,z1]=range,p=w.rings[0].slice(0,-1),col=[35,65,52,255],add=pts=>out.push({pts,color:col,kind:'wall',status:w.source_status||'calculated_unverified',entity_id:w.id});
@@ -1679,7 +1711,12 @@ function rightWallSurfaces(db){
     for(const quad of wardrobeContactRemainder(a[0],Math.min(a[1],b[1]),Math.max(a[1],b[1]),z0,z1,{y_mm:yr,z_mm:zr},a[1]>b[1]))add(quad);
    }else add([[...a,z0],[...b,z0],[...b,z1],[...a,z1]]);
   }else add([[...a,z0],[...b,z0],[...b,z1],[...a,z1]]);}
-  for(const z of [z0,z1])for(const pts of triangulateFace([(north&&z===z0?north.original_far_ring.slice(0,-1):p).map(q=>[...q,z])],[0,0,1]))add(pts);
+  for(const z of [z0,z1]){
+   const cap=r.wardrobe_right_cap_ownership_audit;
+   if(w.id===cap?.generated_owner_id&&z===cap.plane_z_mm&&z===z1){
+    for(const [a,b,A,B] of cap.remaining_rectangles_xy_mm)for(const pts of triangulateFace([[[a,b,z],[A,b,z],[A,B,z],[a,B,z]]],[0,0,1]))add(pts);
+   }else for(const pts of triangulateFace([(north&&z===z0?north.original_far_ring.slice(0,-1):p).map(q=>[...q,z])],[0,0,1]))add(pts);
+  }
  }
  for(const w of records)for(const pts of [...(w.living_finished_upper_skin?.faces||[]),...(w.kitchen_finished_upper_skin?.faces||[])])out.push({pts,color:[35,65,52,255],kind:'wall',status:'owner_confirmed_height_existing_visible_wall_skin_hidden_top_unverified',entity_id:w.id});
  return out;
@@ -6879,6 +6916,7 @@ function openDatabase(D,db){
  classifyLivingHeightCornerContact(db);
  classifyLivingHeightPartitionCap(db);
  removeCupboardEdgeFacetDuplicates(db);
+ auditWardrobeRightCapOwnership(db);
  retainOfficeCorridorWallSkins(db.records);
  deriveBalconyPartitionEvidence(db.records);
  completeKitchenCheckerboard(db);

@@ -1375,6 +1375,50 @@ console.log('Office return overlap, source preservation, mutation, reopening and
 }
 console.log('C05 corridor ceiling outer skin: 374 probes, depth and ceiling mutations, reopen and negative controls passed');
 
+// C05: archive and generated top caps must have one physical owner
+// across their shared footprint. This is separate from hidden wall height.
+{
+ const verify=(d,v)=>{
+  const r=d.records,a=r.wardrobe_right_cap_ownership_audit;
+  assert.ok(a&&a.archive_owner_id==='face-3437199'&&a.generated_owner_id==='wall-living-right-near','C05 top cap ownership audit missing');
+  const box=pts=>[Math.min(...pts.map(p=>p[0])),Math.min(...pts.map(p=>p[1])),Math.max(...pts.map(p=>p[0])),Math.max(...pts.map(p=>p[1]))];
+  const [x,y,X,Y]=box(r.uncertain_walls.find(q=>q.id===a.generated_owner_id).rings[0]),[bx,by,bX,bY]=box(r.walls.find(q=>q.id==='wall-section-14').rings[0]);
+  const l=Math.max(x,bx),b=Math.max(y,by),h=Math.min(X,bX),H=Math.min(Y,bY);
+  assert.deepEqual(a.overlap_xy_mm,[l,b,h,H]);
+  assert.ok(Math.abs(a.removed_duplicate_area_mm2-(h-l)*(H-b))<1e-6);
+  assert.ok(Math.abs(a.source_generated_area_mm2-a.retained_generated_area_mm2-a.removed_duplicate_area_mm2)<1e-6);
+  assert.equal(a.material_boundary_verified,false);assert.equal(a.concealed_upper_contact_verified,false);
+  const ts=v.working.surfaces.filter(q=>q.pts.every(p=>Math.abs(p[2]-a.plane_z_mm)<1e-8));
+  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  const hit=(t,p)=>{const s=t.map((q,i)=>cross(q,t[(i+1)%t.length],p));return s.every(q=>q>1e-8)||s.every(q=>q< -1e-8);};
+  const check=(l,b,h,H,id)=>{
+   assert.ok(h>l&&H>b,'C05 invalid probe bounds');
+   for(let i=0;i<17;i++)for(let j=0;j<19;j++){
+    const p=[l+(h-l)*(i+.37)/17,b+(H-b)*(j+.41)/19];
+    assert.deepEqual(ts.filter(q=>hit(q.pts,p)).map(q=>q.entity_id),[id],'C05 cap double ownership or gap');
+   }
+  };
+  check(l,b,h,H,a.archive_owner_id);
+  check(x,H,X,Y,a.generated_owner_id);
+  check(h,y,X,H,a.generated_owner_id);
+  check(bx+100,by,l,bY,a.archive_owner_id);
+  const top=ts.filter(q=>q.entity_id===a.generated_owner_id),area=t=>Math.abs(cross(...t.pts))/2;
+  assert.ok(Math.abs(top.reduce((n,t)=>n+area(t),0)-a.retained_generated_area_mm2)<1e-6,'C05 generated cap area');
+  return a;
+ };
+ const before=verify(db,view),[x,y,X,Y]=before.overlap_xy_mm,z=before.plane_z_mm;
+ const extra={entity_id:before.generated_owner_id,kind:'wall',pts:[[x,y,z],[X,y,z],[X,Y,z]]};
+ const bad={...view,working:{...view.working,surfaces:[...view.working.surfaces,extra]}};
+ assert.throws(()=>verify(db,bad),/C05 cap double ownership or gap/);
+ const missing={...view,working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!==before.archive_owner_id)}};
+ assert.throws(()=>verify(db,missing),/C05 cap double ownership or gap/);
+ const fixture=JSON.parse(read('apartment-db.json')),changed={};
+ fixture.survey.living_main_zone_depth.value_mm+=20;
+ win.HomeTwinWorking.openDatabase(changed,fixture);assert.deepEqual(verify(fixture,changed),before,'C05 cap depends on unrelated wardrobe datum');
+ win.HomeTwinWorking.openDatabase(changed,fixture);assert.deepEqual(verify(fixture,changed),before,'C05 cap changes on reopen');
+}
+console.log('C05 cross-ID top cap: 1292 probes, area conservation, depth mutation, reopen and negative controls passed');
+
 // Right wall and foam-block overlap: exclude only the internal side intervals
 // evidenced by existing cupboard rear faces, not an assumed full-height wall.
 {
