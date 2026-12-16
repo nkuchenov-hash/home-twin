@@ -1439,12 +1439,19 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
   assert.ok(entry.every(a=>transition.surface_ids.includes(a.id))&&transition.source_surface_ids.includes(source.id),'Kitchen threshold ownership lost');
   assert.ok(Math.abs(area-floor.area*1e6)<.01,'Kitchen finish does not preserve floor area');
   const [x,y,X,Y]=room.geometry.bounds,z=base.triangles[0][0][2],pitch=f.actual_dimensions_mm[0]+f.actual_joint_mm;
-  assert.deepEqual(f.runtime_texture_grid,{grid_mm:[x,y,pitch,pitch],joint_mm:f.actual_joint_mm,field_verified:false});
+  // Field origin is still unknown; verify the photo-based working datum independently of its runtime implementation.
+  const [ox,oy,px,py]=f.runtime_texture_grid.grid_mm;
+  assert.equal(ox,x);assert.ok(oy>=y&&oy<y+pitch);
+  assert.deepEqual([px,py],[pitch,pitch]);assert.equal(f.runtime_texture_grid.joint_mm,f.actual_joint_mm);assert.equal(f.runtime_texture_grid.field_verified,false);
+  const photoOffset=f.working_window_wall_joint.distance_from_baseboard_face_mm;
+  const lastJoint=oy+Math.floor((Y-oy)/pitch)*pitch;
+  assert.ok(Math.abs(Y-r.baseboard_standard.kitchen.actual_projection_mm-lastJoint-photoOffset)<1e-6,'Kitchen photo joint datum must match the generated grid');
   assert.ok(surfaces.every(s=>s.pts.every(p=>p[2]===z&&p[0]>=x-1e-7&&p[0]<=X+1e-7&&p[1]>=y-1e-7&&p[1]<=Y+1e-7)));
   const at=p=>surfaces.filter(s=>{const [a,b,c]=s.pts,k=[cross(a,b,p),cross(b,c,p),cross(c,a,p)];return k.every(v=>v>1e-7)||k.every(v=>v< -1e-7)});
-  for(let i=0;i<Math.floor((X-x)/pitch);i++)for(let j=0;j<Math.floor((Y-y)/pitch);j++){
-   const p=[x+(i+.39)*pitch,y+(j+.53)*pitch],s=at(p);
-   assert.equal(s.length,1,'Kitchen tile gap or overlap');assert.deepEqual(s[0].color,f.colors[(i+j+f.working_phase)%2]);
+  for(let i=Math.floor((x-ox)/pitch);ox+i*pitch<X;i++)for(let j=Math.floor((y-oy)/pitch);oy+j*pitch<Y;j++){
+   const p=[ox+(i+.39)*pitch,oy+(j+.53)*pitch];if(p[0]<=x||p[0]>=X||p[1]<=y||p[1]>=Y)continue;
+   const s=at(p);
+   assert.equal(s.length,1,'Kitchen tile gap or overlap');assert.deepEqual(s[0].color,f.colors[((i+j+f.working_phase)%2+2)%2]);
   }
   for(let i=0;i<19;i++)for(let j=0;j<17;j++)assert.equal(at([x+(X-x)*(i+.37)/19,y+(Y-y)*(j+.61)/17]).length,1,'Kitchen floor coverage');
   return {area,count:surfaces.length};
