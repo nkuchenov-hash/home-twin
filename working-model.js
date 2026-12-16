@@ -3499,6 +3499,20 @@ function deriveRemainingArchiveFloorPlanes(db){
    win.width=X-x;win.depth=Y-y;win.z=pts[0][2];
    win.source_refs=[f.id];win.source_status='derived_from_existing_balcony_window_sill';
   }
+  // The kitchen audit is a runtime projection, not a second geometry source.
+  // Preserve the imported report separately and regenerate its dependent data.
+  const windowAudit=r.kitchen_geometry_audit?.archive_window;
+  if(windowAudit){
+   const sections=windowAudit.source_section_ids.map(id=>r.windows.find(w=>w.id===id));
+   assert(sections.every(Boolean),'Kitchen window audit source section missing');
+   const boxes=sections.map(w=>bounds(w.rings.flat())).sort((a,b)=>a[1]-b[1]);
+   assert(boxes.length===2&&boxes[0][0]===boxes[1][0]&&boxes[0][2]===boxes[1][2],'Kitchen window sections must share horizontal span');
+   if(!windowAudit.imported_transcription)windowAudit.imported_transcription={shared_span_mm:windowAudit.shared_span_mm,section_depths_mm:windowAudit.section_depths_mm.slice(),section_joint_residual_mm:windowAudit.section_joint_residual_mm};
+   windowAudit.shared_span_mm=boxes[0][2]-boxes[0][0];
+   windowAudit.section_depths_mm=sections.map(w=>w.depth);
+   windowAudit.section_joint_residual_mm=boxes[1][1]-boxes[0][3];
+   windowAudit.source_status='derived_from_runtime_window_sections_not_field_verified';
+  }
   for(const id of ['wall-section-16','wall-section-18']){
    const q=r.walls.find(w=>w.id===id);if(!q||q.field_verified!==false)continue;
    q.rings=q.rings.map(ring=>ring.map(p=>exact(p,sourcePoints)).filter((p,i,arr)=>!i||dist(p,arr[i-1])>1e-8));

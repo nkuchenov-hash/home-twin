@@ -764,7 +764,13 @@ function verifyBalconyApertureChain(db,view){
  assert.equal(rects[0][2],Math.min(...door.points.map(v=>v[0])));
  assert.equal(Math.max(...p.wall_sections.find(q=>q.id==='wall-section-16').rings.flat().map(v=>v[0])),rects[0][0]);
  assert.equal(Math.min(...p.wall_sections.find(q=>q.id==='wall-section-18').rings.flat().map(v=>v[0])),Math.max(...door.points.map(v=>v[0])));
- return {window_ids:[3439242,3439253],rects,field_verified:false};
+ const k=r.kitchen_geometry_audit.archive_window;
+ assert.equal(k.shared_span_mm,rects[0][2]-rects[0][0]);
+ assert.deepEqual(k.section_depths_mm,rects.map(q=>q[3]-q[1]));
+ assert.equal(k.section_joint_residual_mm,rects[1][1]-rects[0][3]);
+ assert.equal(k.source_status,'derived_from_runtime_window_sections_not_field_verified');
+ assert.ok(Math.abs(k.imported_transcription.shared_span_mm-k.shared_span_mm)<.01);
+ return {window_ids:[3439242,3439253],rects,shared_span_mm:k.shared_span_mm,field_verified:false};
 }
 report.balcony_aperture_chain=verifyBalconyApertureChain(db,view);
 assert.deepEqual(verifyBalconyApertureChain(reopened,reopenedView),report.balcony_aperture_chain);
