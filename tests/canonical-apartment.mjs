@@ -51,6 +51,26 @@ const r = db.records;
  assert.ok(ceiling.triangles.length&&ceiling.triangles.flat().every(v=>Math.abs(v[2]-p.base_floor_z_mm-2480)<1e-7));
  assert.equal(room.geometry.ceiling.height_mm,2480);
  assert.ok(result.working.surfaces.some(s=>s.entity_id===ceiling.id));
+ const profile=room.ceiling_construction.photo_preview_luminaires;
+ if(profile){
+  const g=room.geometry.ceiling,layout=g.luminaire_layout;
+  assert.equal(layout.actual_count,null);assert.equal(layout.fixtures.length,2);assert.equal(layout.field_verified,false);
+  assert.ok(geometry.skipObjects.has(7));assert.equal(r.objects.find(q=>q.id===7).current_model,false);
+  const a2=t=>Math.abs((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[1][1]-t[0][1])*(t[2][0]-t[0][0]))/2;
+  const sum=ceiling.triangles.reduce((n,t)=>n+a2(t),0);
+  const polygonArea=p=>p.reduce((n,a,i)=>{const b=p[(i+1)%p.length];return n+a[0]*b[1]-a[1]*b[0];},0)/2;
+  assert.ok(Math.abs(g.gross_area_m2*1e6-sum-layout.fixtures.reduce((n,f)=>n+polygonArea(f.aperture_ring),0))<.01);
+  for(const f of layout.fixtures){
+   assert.equal(f.actual_center_mm,null);assert.equal(f.actual_outer_diameter_mm,null);
+   const [cx,cy]=f.working_center_xy_mm;
+   assert.ok(f.aperture_ring.every(q=>Math.abs(Math.hypot(q[0]-cx,q[1]-cy)-f.working_outer_diameter_mm/2)<1e-7));
+   assert.ok(f.surface_ids.every(id=>r.architecture.some(q=>q.id===id)&&result.working.surfaces.some(q=>q.entity_id===id)));
+   // Actual finished ceiling triangles cannot cover the lens centre.
+   const cross=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+   assert.ok(ceiling.triangles.every(t=>{const s=t.map((a,i)=>cross(a,t[(i+1)%3],[cx,cy]));return !(s.every(v=>v>=-1e-7)||s.every(v=>v<=1e-7));}));
+  }
+ }
+
  const triArea=t=>{const [a,b,c]=t,u=b.map((x,i)=>x-a[i]),v=c.map((x,i)=>x-a[i]);return Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])/2;};
  for(const id of p.source_surface_ids){
   const source=r.architecture.find(a=>a.id===id),out=result.working.surfaces.filter(s=>s.entity_id===id);

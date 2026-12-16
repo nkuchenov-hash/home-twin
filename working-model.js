@@ -5647,6 +5647,57 @@ function syncShowerMeasuredFinish(db){
  room.ceiling_actual_mm=h;room.ceiling_construction.actual_finished_height_mm=h;
  room.geometry.ceiling={height_mm:h,actual_height_mm:h,world_z_mm:Z,area_m2:ceiling.reduce((n,t)=>n+area(t)/1e6,0),source_status:'owner_measured_height_archive_plan_extent',construction_type:'lowered_gypsum_board',layout_verified:false};
  room.geometry.ceiling_plane_z_mm=Z;
+ // Photo 01 shows two circular recessed spots, not the suspended archive
+ // rail. Keep the source asset, suppress its outdated active representation.
+ const profile=room.ceiling_construction.photo_preview_luminaires;
+ if(profile){
+  const archive=r.objects.find(q=>q.id===profile.superseded_archive_id);
+  assert(archive?.category==='lighting','Shower archive lighting identity');
+  archive.current_model=false;archive.source_status='superseded_photo_representation';archive.render_suppressed_by=profile.id;
+  db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,archive.id])];
+  r.architecture=r.architecture.filter(q=>!q.id.startsWith('shower-recessed-light-'));
+  const R=profile.working_outer_diameter_mm/2,L=profile.working_lens_diameter_mm/2,T=profile.working_trim_projection_mm,D=profile.working_lens_recess_mm,N=48;
+  assert(R>L&&L>0&&T>0&&D>=0&&profile.fixtures.length===profile.observed_count_minimum,'Shower visible recessed fixture profile');
+  const limits=[ext(ceiling.flat(),0),ext(ceiling.flat(),1)],cross=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+  const slice=(poly,a,b,sign)=>{
+   const out=[];for(let i=0;i<poly.length;i++){
+    const p=poly[i],q=poly[(i+1)%poly.length],u=sign*cross(a,b,p),v=sign*cross(a,b,q);
+    if(u>=0)out.push(p);
+    if((u>=0)!==(v>=0)){const t=u/(u-v);out.push(p.map((x,j)=>x+(q[j]-x)*t));}
+   }return out;
+  };
+  const circle=(cx,cy,r,z)=>Array.from({length:N},(_,i)=>[cx+r*Math.cos(i*2*Math.PI/N),cy+r*Math.sin(i*2*Math.PI/N),z]);
+  const ringArea=radius=>N*radius*radius*Math.sin(2*Math.PI/N)/2;
+  let visible=ceiling,fixtures=[],holes=[];
+  for(const f of profile.fixtures){
+   const [cx,cy]=f.working_fraction_xy.map((v,k)=>mix(limits[k][0],limits[k][1],v));
+   assert([cx,cy].every((v,k)=>v-R>limits[k][0]&&v+R<limits[k][1]),'Shower spot must remain in ceiling');
+   assert(fixtures.every(q=>Math.hypot(cx-q.working_center_xy_mm[0],cy-q.working_center_xy_mm[1])>2*R),'Shower spots must not overlap');
+   const hole=circle(cx,cy,R,Z),outside=[];
+   // Subtract the convex aperture by disjoint outside half-plane partitions.
+   for(const tri of visible){let inside=tri;
+    for(let i=0;i<N&&inside.length>=3;i++){
+     const a=hole[i],b=hole[(i+1)%N];
+     outside.push(...fan(slice(inside,a,b,-1),[0,1]));
+     inside=slice(inside,a,b,1);
+    }
+   }
+   visible=outside;holes.push(hole);
+   const outer=circle(cx,cy,R,Z-T),inner=circle(cx,cy,L,Z-T),lens=circle(cx,cy,L,Z+D),trim=[],glass=[];
+   for(let i=0;i<N;i++){const j=(i+1)%N;
+    trim.push([outer[i],inner[i],inner[j]],[outer[i],inner[j],outer[j]],[outer[i],outer[j],hole[j]],[outer[i],hole[j],hole[i]],[inner[i],lens[j],lens[i]],[inner[i],inner[j],lens[j]]);
+    glass.push([[cx,cy,Z+D],lens[j],lens[i]]);
+   }
+   const add=(suffix,triangles,color,material_id)=>r.architecture.push({id:f.id+'-'+suffix,room_id:6,kind:'lighting',source_status:profile.source_status,source_refs:f.source_refs,material_id,color,triangles,field_verified:false,render_only:true});
+   add('trim',trim,[210,208,200,255],'shower-recessed-metal-preview');add('lens',glass,[250,244,226,255],'shower-recessed-lens-preview');
+   fixtures.push({id:f.id,source_refs:f.source_refs,source_status:profile.source_status,actual_center_mm:f.actual_center_mm,actual_outer_diameter_mm:profile.outer_diameter_mm,working_center_xy_mm:[cx,cy],working_outer_diameter_mm:2*R,working_lens_diameter_mm:2*L,ceiling_z_mm:Z,visible_bounds_z_mm:[Z-T,Z+D],aperture_ring:hole.map(v=>v.slice(0,2)),surface_ids:[f.id+'-trim',f.id+'-lens'],field_verified:false});
+  }
+  const net=visible.reduce((n,t)=>n+area(t),0),gross=ceiling.reduce((n,t)=>n+area(t),0);
+  assert(Math.abs(gross-net-fixtures.length*ringArea(R))<.01,'Shower ceiling aperture area must be exact');
+  r.architecture.find(q=>q.id===id).triangles=visible;
+  Object.assign(room.geometry.ceiling,{gross_area_m2:gross/1e6,visible_gypsum_area_m2:net/1e6,preview_apertures_area_mm2:gross-net,luminaire_layout:{source_id:profile.id,actual_count:profile.actual_count,observed_count_minimum:profile.observed_count_minimum,fixtures,field_verified:false,lighting_simulated:false}});
+ }
+
  const wall=r.wall_finishes.find(f=>f.id==='shower-wall-tile'),ff=r.floor_finishes.find(f=>f.id==='shower-floor-tile');
  for(const [f,s] of [[wall,m.wall_tile],[ff,m.floor_tile]]){
   Object.assign(f,{tile_width_mm:s.width_mm,tile_height_mm:s.height_mm,grout_mm:s.grout_mm,actual_tile_width_mm:s.width_mm,actual_tile_height_mm:s.height_mm,actual_grout_mm:s.grout_mm,pitch_mm:[s.width_mm+s.grout_mm,s.height_mm+s.grout_mm]});
