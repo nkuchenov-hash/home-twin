@@ -312,10 +312,10 @@ if(shard==='structure'){
   const rear=records.architecture.find(q=>q.id==='face-3437056'),rearPts=rear.triangles.flat(),minX=Math.min(...rearPts.map(p=>p[0])),maxX=Math.max(...rearPts.map(p=>p[0])),rearY=rearPts[0][1],front=records.living_entrance_front_audit.front_y_mm;
   const dark=records.architecture.find(q=>q.id==='entry-cupboard-lining-rear').color;
   const photo=records.small_cupboard_photo_audit?.source_id==='HT-Z6-C06-PHOTO-01';
-  const recess=surfaces.filter(s=>s.entity_id===ids[0]&&s.pts.some(p=>p[1]<start-1e-6));
-  const inside=s=>s.pts.every(p=>p[0]>=minX-.001&&p[0]<=maxX+.001&&p[1]>=front-.001&&p[1]<=rearY+.001);
-  assert.ok(recess.some(inside)&&recess.some(s=>!inside(s)),'Zone 7/C06 finish boundary not tested');
-  for(const s of recess)assert.deepEqual(s.color,photo&&inside(s)?dark:oldFace.color,'Unrelated corridor/recess finish changed');
+  const finishRecess=surfaces.filter(s=>s.entity_id===ids[0]&&s.pts.some(p=>p[1]<start-1e-6));
+  const insideCupboard=s=>s.pts.every(p=>p[0]>=minX-.001&&p[0]<=maxX+.001&&p[1]>=front-.001&&p[1]<=rearY+.001);
+  assert.ok(finishRecess.some(insideCupboard)&&finishRecess.some(s=>!insideCupboard(s)),'Zone 7/C06 finish boundary not tested');
+  for(const s of finishRecess)assert.deepEqual(s.color,photo&&insideCupboard(s)?dark:oldFace.color,'Unrelated corridor/recess finish changed');
   const e=records.elevations.find(q=>q.id==='living-left-wall').geometry,width=Math.max(...floor.rings.flat().map(p=>p[1]))-start;
   assert.ok(Math.abs(e.width-width)<1e-8&&Math.abs(e.rings[0][0][1][0]-width)<1e-8,'Living left elevation omits physical return');
   assert.deepEqual(e.faces,[3438770,3438678,3438686,3438717]);
