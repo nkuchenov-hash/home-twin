@@ -3716,7 +3716,9 @@ function reconcileArchiveSharedFloorNodes(db){
  };
  map(wall('wall-section-2'),hallContact);map(floor(3439849),hallContact);
 
- const entryRefs=['face-3435117','face-3435161','face-3435868'],entry=snap(points(entryRefs));
+ // Include the two actual entrance return skins and their common cap.
+ // Rounded archive section nodes must follow the same physical junction as the floor.
+ const entryRefs=['face-3435117','face-3435161','face-3435868','face-3435063','face-3435854','face-3435795'],entry=snap(points(entryRefs));
  map(wall('wall-section-10'),entry);map(floor(3439849),entry);
  for(const id of [3,6]){
   const room=r.rooms.find(q=>q.id===id),f=floor(room.geometry.floor_id),mesh=face('face-'+f.id),z=mesh.triangles[0][0][2];

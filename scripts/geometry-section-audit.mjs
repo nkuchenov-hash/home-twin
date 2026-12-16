@@ -1300,6 +1300,27 @@ const wrongBackOwner={records:{...db.records,architecture:db.records.architectur
 assert.ok(Math.abs(classifyCasingBackContacts(wrongBackOwner,view,report,report.aperture_contact_classification).unexplained_mm-missingBack.unexplained_mm)<1e-6,'Wrong casing ownership cannot account for gap');
 console.error('CASING_BACK_CLASSIFICATION '+JSON.stringify((({rows,...q})=>q)(report.casing_back_classification)));
 
+
+// CORE-P60: the entrance return is an existing shared physical vertex,
+// not a new survey dimension. The independent section must use that node.
+function verifyEntranceReturnNode(db,view){
+ const ids=['face-3435063','face-3435854','face-3435795'];
+ const points=ids.map(id=>db.records.architecture.find(q=>q.id===id).triangles.flat().map(p=>p.slice(0,2)));
+ const common=[...new Map(points[0].filter(p=>points.slice(1).every(ps=>ps.some(q=>dist(p,q)<EPS))).map(p=>[p.join(','),p])).values()];
+ assert.equal(common.length,1,'Entrance return must resolve one shared source node');
+ const p=common[0],wall=db.records.walls.find(q=>q.id==='wall-section-10');
+ assert.ok(wall.rings.flat().some(q=>dist(p,q)<EPS),'Rounded entrance section vertex');
+ const boundary=view.working.architectural_plan.wall_boundary;
+ assert.ok(boundary.some(e=>[e.a,e.b].some(q=>dist(p,q)<EPS)),'Entrance return absent from architectural boundary');
+ const z=view.working.architectural_plan.cut_height_mm,edges=meshSection(view.working.surfaces,z).edges;
+ for(const id of ids.slice(0,2))assert.ok(edges.some(e=>e.id===id&&[e.a,e.b].some(q=>dist(p,q)<EPS)),'Entrance return missing from active mesh '+id);
+ return {point_mm:p,source_refs:ids,field_verified:false};
+}
+report.entrance_return_node=verifyEntranceReturnNode(db,view);
+assert.deepEqual(verifyEntranceReturnNode(reopened,reopenedView),report.entrance_return_node);
+const badEntrance={records:{...db.records,walls:db.records.walls.map(w=>w.id==='wall-section-10'?{...w,rings:w.rings.map(r=>r.map(p=>dist(p,report.entrance_return_node.point_mm)<EPS?[p[0]-.002,p[1]]:p))}:w)}};
+assert.throws(()=>verifyEntranceReturnNode(badEntrance,view),/Rounded entrance section vertex/);
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
