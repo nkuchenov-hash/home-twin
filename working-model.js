@@ -5655,7 +5655,7 @@ function restoreCorridorCeilingWallFaces(db){
 function reconcileCorridorEntryCeilingWallFaces(db){
  const r=db.records,c=r.corridor_ceiling_datum_audit;
  if(!c)return;
- const Z=c.working_ceiling_world_z_mm,ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958","face-3436650","face-3438705","face-3438733"],source=r.corridor_ceiling_wall_source={},contacts=[];
+ const Z=c.working_ceiling_world_z_mm,ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958","face-3436650","face-3438705","face-3438733","face-3436151","bedroom-entry-flush-right-return","bedroom-entry-flush-bath-return"],source=r.corridor_ceiling_wall_source={},contacts=[];
  for(const id of ids){
   const q=r.architecture.find(q=>q.id===id);
   assert(q?.triangles.length&&!q.render_suppressed_by,'Corridor entry existing face '+id);
@@ -5718,6 +5718,36 @@ function reconcileOfficeHeaderElevation(db){
   const g=r.elevations.find(q=>q.id===id)?.geometry;
   assert(g,'Office header elevation '+id);
   Object.assign(g,{rings,width:hi-lo,height,plane_offset:plane,source_status:'derived_from_active_wall_and_installed_frame_projection',active_source_groups:groups.map(q=>({kind:q.kind,ids:q.ids})),field_verified:false});
+ }
+}
+
+// CORE-P61j: reproject the active flush entry returns after the upper
+// contact is reconciled. Preserve each distinct source plane as a layer;
+// the remaining archived low bands are not a measured finished wall.
+function reconcileBedroomHallReturnElevations(db){
+ const r=db.records;
+ const specs=[
+  {ids:['22','93','96'],axis:0,groups:[['face-3436151','bedroom-entry-flush-right-return'],['face-3434834']]},
+  {ids:['113','210','211'],axis:1,groups:[['bedroom-entry-flush-bath-return'],['face-3438292','face-3438299']]}
+ ];
+ for(const s of specs){
+  const groups=s.groups.map(ids=>ids.flatMap(id=>{
+   const q=r.architecture.find(q=>q.id===id);
+   assert(q?.triangles.length&&!q.render_suppressed_by,'Bedroom hall active elevation source '+id);
+   return q.triangles;
+  }));
+  const pts=groups.flat(2),hi=Math.max(...pts.map(p=>p[s.axis])),lo=Math.min(...pts.map(p=>p[s.axis]));
+  const rings=groups.map(ts=>{
+   const localHi=Math.max(...ts.flat().map(p=>p[s.axis])),p=projectedWallOutline(ts,s.axis,true);
+   return p.rings.map(ring=>ring.map(p=>[p[0]+hi-localHi,p[1]]));
+  });
+  const height=Math.max(...pts.map(p=>p[2]))-Math.min(...pts.map(p=>p[2]));
+  const sourcePlanes=groups.map(ts=>ext(ts.flat(),1-s.axis));
+  for(const id of s.ids){
+   const g=r.elevations.find(q=>q.id===id)?.geometry;
+   assert(g,'Bedroom hall elevation '+id);
+   Object.assign(g,{rings,width:hi-lo,height,plane_offset:-sourcePlanes[0][0],active_source_groups:s.groups.map((ids,i)=>({ids,world_plane_range_mm:sourcePlanes[i]})),source_status:'derived_from_active_flush_return_and_archive_low_band_projection',field_verified:false});
+  }
  }
 }
 
@@ -6967,6 +6997,7 @@ function openDatabase(D,db){
  auditWardrobeRightCapOwnership(db);
  retainOfficeCorridorWallSkins(db.records);
  reconcileOfficeHeaderElevation(db);
+ reconcileBedroomHallReturnElevations(db);
  deriveBalconyPartitionEvidence(db.records);
  completeKitchenCheckerboard(db);
  completeKitchenBaseboard(db);

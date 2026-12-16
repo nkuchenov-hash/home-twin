@@ -1542,7 +1542,7 @@ assert.deepEqual(inspectCorridorCeilingContacts(reopened,reopenedView),report.co
 // elevations with their preserved physical source, not a copied height.
 function verifyCorridorEntryUpperFaces(db,view){
  const r=db.records,a=r.corridor_ceiling_wall_contact_audit,Z=r.corridor_ceiling_datum_audit.working_ceiling_world_z_mm;
- const ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958","face-3436650","face-3438705","face-3438733"];
+ const ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958","face-3436650","face-3438705","face-3438733","face-3436151","bedroom-entry-flush-right-return","bedroom-entry-flush-bath-return"];
  const vertices=id=>view.working.surfaces.filter(q=>q.entity_id===id).flatMap(q=>q.pts);
  const keys=pts=>[...new Set(pts.map(p=>p.join(',')))].sort();
  assert.deepEqual(a.contacts.map(q=>q.id),ids);
@@ -1656,6 +1656,47 @@ report.office_header_elevation=verifyOfficeHeaderElevation(db,view);
 assert.deepEqual(verifyOfficeHeaderElevation(reopened,reopenedView),report.office_header_elevation);
 const loweredOffice={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3438733'?{...q,pts:q.pts.map(p=>Math.abs(p[2]-eastZ)<EPS?[p[0],p[1],p[2]-2]:p)}:q)}};
 assert.throws(()=>verifyOfficeHeaderElevation(db,loweredOffice),/Office header upper contact missing/);
+
+// CORE-P61j: compare each active projected layer with emitted triangles.
+function verifyBedroomHallReturnElevations(db,view){
+ const r=db.records,active=view.working.surfaces;
+ const specs=[
+  {ids:['22','93','96'],axis:0,groups:[['face-3436151','bedroom-entry-flush-right-return'],['face-3434834']]},
+  {ids:['113','210','211'],axis:1,groups:[['bedroom-entry-flush-bath-return'],['face-3438292','face-3438299']]}
+ ];
+ const signed=ring=>ring.reduce((n,p,i)=>{const q=ring[(i+1)%ring.length];return n+p[0]*q[1]-p[1]*q[0];},0)/2;
+ const contains=(p,ring)=>ring.reduce((v,a,i)=>{const b=ring[(i+1)%ring.length];return (a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]?!v:v;},false);
+ assert.ok(!active.some(q=>['face-3436119','face-3436594'].includes(q.entity_id)),'Bedroom hall suppressed archive face emitted');
+ const Z=r.corridor_ceiling_datum_audit.working_ceiling_world_z_mm;
+ return specs.flatMap(s=>{
+  const groups=s.groups.map(ids=>active.filter(q=>ids.includes(q.entity_id)));
+  const pts=groups.flat().flatMap(q=>q.pts),hi=Math.max(...pts.map(p=>p[s.axis])),lo=Math.min(...pts.map(p=>p[s.axis]));
+  const z0=Math.min(...pts.map(p=>p[2])),z1=Math.max(...pts.map(p=>p[2]));
+  assert.ok(Math.abs(z1-Z)<EPS,'Bedroom hall upper contact missing');
+  return s.ids.map(id=>{
+   const g=r.elevations.find(q=>q.id===id).geometry;
+   assert.deepEqual(g.active_source_groups.map(q=>q.ids),s.groups);
+   assert.ok(Math.abs(g.width-(hi-lo))<EPS&&Math.abs(g.height-(z1-z0))<EPS,'Bedroom hall elevation extent '+id);
+   const areas=groups.map((surfaces,i)=>{
+    const p=surfaces.flatMap(q=>q.pts),axis=1-s.axis,planes=[Math.min(...p.map(p=>p[axis])),Math.max(...p.map(p=>p[axis]))];
+    assert.deepEqual(g.active_source_groups[i].world_plane_range_mm,planes);
+    const mesh=surfaces.reduce((n,q)=>n+Math.abs(signed(q.pts.map(p=>[hi-p[s.axis],p[2]]))),0);
+    const outline=g.rings[i].reduce((n,q)=>n+Math.abs(signed(q)),0);
+    assert.ok(Math.abs(mesh-outline)<1e-5,'Bedroom hall projected area mismatch '+id);
+    return outline;
+   });
+   if(s.axis===0){
+    const header=active.filter(q=>q.entity_id==='face-3436151').flatMap(q=>q.pts),mid=hi-(Math.min(...header.map(p=>p[0]))+Math.max(...header.map(p=>p[0])))/2;
+    assert.ok(!g.rings.flat().some(q=>contains([mid,1000],q))&&g.rings[0].some(q=>contains([mid,2300],q)),'Bedroom hall opening lost '+id);
+   }
+   return {id,width_mm:g.width,height_mm:g.height,projected_component_areas_mm2:areas};
+  });
+ });
+}
+report.bedroom_hall_return_elevations=verifyBedroomHallReturnElevations(db,view);
+assert.deepEqual(verifyBedroomHallReturnElevations(reopened,reopenedView),report.bedroom_hall_return_elevations);
+const loweredBedroomHall={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='bedroom-entry-flush-bath-return'?{...q,pts:q.pts.map(p=>Math.abs(p[2]-eastZ)<EPS?[p[0],p[1],p[2]-2]:p)}:q)}};
+assert.throws(()=>verifyBedroomHallReturnElevations(db,loweredBedroomHall),/Bedroom hall upper contact missing/);
 
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
