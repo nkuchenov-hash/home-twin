@@ -3764,6 +3764,95 @@ function fitExistingDoorReturns(r){
 
 /* Owner survey is per opening, not a rescaling of the shared template.
    Keep the archive wall return pending reconciliation; expose its depth residual. */
+
+/* Undo only the local derived geometry before legacy source reconciliation.
+   This snapshot is of working archive nodes, never of owner measurements. */
+function restoreBedroomEntryDepth(db){
+ const r=db.records,old=r.bedroom_entry_depth_source;
+ if(!old)return;
+ for(const key of ['architecture','walls','uncertain_walls','floors']){
+  const saved=new Map(old[key].map(q=>[q.id,q]));
+  r[key]=r[key].filter(q=>!['bedroom-entry-flush-right-return','bedroom-entry-flush-bath-return'].includes(q.id)).map(q=>saved.has(q.id)?JSON.parse(JSON.stringify(saved.get(q.id))):q);
+ }
+ for(const v of old.rooms){const room=r.rooms.find(q=>q.id===v.id);room.geometry.bounds=v.bounds;room.geometry.area_m2=v.area;}
+ delete r.bedroom_entry_depth_constraint;delete r.bedroom_entry_depth_source;
+}
+
+function reconcileBedroomEntryDepth(db){
+ const r=db.records,p=db.survey.photo_surveys.find(q=>q.room_id===1)?.door_photo_profile?.owner_survey_2026_12_16;
+ if(!p||!Number.isFinite(p.corridor_wall_step_mm))return;
+ assert(p.corridor_wall_step_mm===0,'Bedroom flush solver requires confirmed zero step');
+ const room=r.rooms.find(q=>q.id===1),d=room.geometry.openings.find(q=>q.id==='bedroom-entry');
+ const [x,y,z,X,Y,Z]=d.working_opening_bounds_mm,face=id=>r.architecture.find(q=>q.id===id);
+ const hall=ext(face('face-3435161').triangles.flat(),1)[0]+p.corridor_wall_step_mm,back=hall-p.frame_depth_mm;
+ const left=face('face-3436129'),right=face('face-3434623'),head=face('face-3436164');
+ const lx=ext(left.triangles.flat().filter(v=>Math.abs(v[1]-Y)<.01),0)[0],rx=ext(right.triangles.flat().filter(v=>Math.abs(v[1]-Y)<.01),0)[0];
+ const corner=ext(face('face-3436594').triangles.flat(),0)[0];
+ const near=(a,b)=>Math.abs(a-b)<.02,moveBack=v=>near(v[1],y)&&v[0]>=100&&v[0]<=3520?[v[0],back,...v.slice(2)]:v;
+ const copy=v=>JSON.parse(JSON.stringify(v));
+ const explicit=new Set(['face-3436129','face-3434623','face-3436164','face-3436151','face-3436157','face-3436143','face-3435233','face-3434632','face-3436119','face-3435161','face-3436594']);
+ const source={architecture:r.architecture.filter(a=>a.id.startsWith('face-')&&(explicit.has(a.id)||a.triangles?.some(t=>t.some(v=>moveBack(v)!==v)))),walls:r.walls.filter(a=>['wall-section-10','wall-section-11','derived-wall-cut-bedroom-entry-pier'].includes(a.id)||a.rings.some(t=>t.some(v=>moveBack(v)!==v))),uncertain_walls:r.uncertain_walls.filter(a=>a.rings.some(t=>t.some(v=>moveBack(v)!==v))),floors:r.floors.filter(a=>a.id===3439849||a.rings.some(t=>t.some(v=>moveBack(v)!==v))),rooms:r.rooms.filter(q=>[1,3].includes(q.id)).map(q=>({id:q.id,bounds:q.geometry.bounds,area:q.geometry.area_m2}))};
+ r.bedroom_entry_depth_source=copy(source);
+ // Move the shared archive-derived bedroom-side plane, not the measured
+ // corridor plane. The room floor and adjacent wall use the same nodes.
+ for(const a of r.architecture){
+  if(!a.id.startsWith('face-')||!a.triangles?.length)continue;
+  a.triangles=a.triangles.map(t=>t.map(moveBack));
+ }
+ for(const a of [...r.walls,...r.uncertain_walls,...r.floors]){
+  a.rings=a.rings.map(ring=>ring.map(moveBack));
+  if(a.stepped_return)a.stepped_return.points=a.stepped_return.points.map(moveBack);
+  if(a.junction_contacts)a.junction_contacts.edges=a.junction_contacts.edges.map(e=>e.map(moveBack));
+ }
+ const stretch=v=>near(v[1],Y)?[v[0],hall,...v.slice(2)]:v;
+ for(const a of [left,right,head,face('face-3436151'),face('face-3436157'),face('face-3436143')])a.triangles=a.triangles.map(t=>t.map(stretch));
+ for(const id of ['face-3435233','face-3434632','face-3436119'])face(id).render_suppressed_by='bedroom-entry-flush-survey';
+ const front=face('face-3435161'),frontOld=ext(front.triangles.flat(),0)[0];
+ front.triangles=front.triangles.map(t=>t.map(v=>near(v[0],frontOld)?[rx,v[1],v[2]]:v));
+ const side=face('face-3436594'),sideTop=ext(side.triangles.flat(),2)[1],sideEnd=ext(side.triangles.flat(),1)[1];
+ const quad=(a,b,c,e)=>[[a,b,c],[a,c,e]];
+ side.render_suppressed_by='bedroom-entry-flush-survey';
+ const bathReturn='bedroom-entry-flush-bath-return';
+ r.architecture=r.architecture.filter(a=>a.id!==bathReturn);
+ const exposed={...side,id:bathReturn,source_status:'calculated_from_owner_confirmed_flush_plane_archive_corner_provisional',field_verified:false,triangles:quad([corner,hall,z],[corner,sideEnd,z],[corner,sideEnd,sideTop],[corner,hall,sideTop])};
+ delete exposed.render_suppressed_by;r.architecture.push(exposed);
+ const id='bedroom-entry-flush-right-return';
+ r.architecture=r.architecture.filter(a=>a.id!==id);
+ r.architecture.push({...exposed,id,triangles:quad([corner,hall,z],[lx,hall,z],[lx,hall,sideTop],[corner,hall,sideTop])});
+ const rw=r.walls.find(q=>q.id==='wall-section-10');
+ rw.rings=rw.rings.map(ring=>ring.filter(v=>!near(v[0],frontOld)).map(v=>near(v[0],rx)&&near(v[1],Y)?[rx,hall]:v));
+ const pier=r.walls.find(q=>q.id==='derived-wall-cut-bedroom-entry-pier');
+ const px=ext(pier.rings.flat(),0)[0];
+ const [A,B,C,D]=pier.stepped_bathroom_contact.points,oldPier=pier.rings[0],oldSouth=r.corridor_face_chain_audit.south;
+ const join=oldPier.findIndex(v=>Math.hypot(v[0]-C[0],v[1]-C[1])<.001);
+ assert(join>=0,'Bedroom pier internal contact');
+ const chain=oldSouth.filter(v=>v[1]<=hall).slice().reverse();
+ pier.rings=[[[px,back],[x,back],[lx,hall],[corner,hall],...chain,...oldPier.slice(join+1)]];
+ // The former short exposed end C-D and sloped bathroom chain are now
+ // material contacts within the enlarged pier, not visible corridor walls.
+ const bath=r.walls.find(q=>q.id==='wall-section-11');
+ const bathRing=bath.rings[0],end=bathRing.findIndex(v=>near(v[0],corner)&&v[1]>hall+100);
+ assert(end>0,'Bedroom bath contact end');
+ bathRing.splice(end,0,[corner,hall]);
+ pier.flush_corridor_contact={old_pier_end:[C,D],internal_chain:oldSouth.filter(v=>v[1]<=hall).concat([[corner,hall]]),outer_edge:[[corner,hall],[lx,hall]],field_verified:false};
+ r.corridor_face_chain_audit.archive_south=oldSouth;r.corridor_face_chain_audit.south=[[corner,hall],[corner,sideEnd]];
+ r.corridor_face_chain_audit.south_floor_chain=[[lx,hall],[corner,hall],[corner,sideEnd]];
+ const cf=r.floors.find(q=>q.id===3439849),ring=cf.rings[0],i=ring.findIndex(v=>near(v[0],frontOld)&&near(v[1],hall)),j=ring.findIndex(v=>near(v[0],corner)&&v[1]>hall+100);
+ assert(i>=0&&j>i,'Bedroom hall floor return nodes');
+ cf.rings=[ring.slice(0,i).concat([[rx,hall],[lx,hall],[corner,hall]],ring.slice(j))];
+ for(const rid of [1,3]){
+  const rr=r.rooms.find(q=>q.id===rid),floor=r.floors.find(q=>q.id===rr.geometry.floor_id),mesh=face('face-'+floor.id),fz=mesh.triangles[0][0][2];
+  mesh.triangles=triangulateFace(floor.rings.map(ring=>ring.map(v=>[...v,fz])),[0,0,1]);
+  rr.geometry.bounds=bounds(floor.rings.flat());
+  floor.area=rr.geometry.area_m2=floor.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);
+ }
+ d.working_opening_bounds_mm=[x,back,z,X,hall,Z];
+ r.bedroom_entry_depth_constraint={field_verified:false,confirmed_wall_step_mm:p.corridor_wall_step_mm,corridor_y_mm:hall,bedroom_y_mm:back,archive_bedroom_y_mm:y,archive_return_y_mm:Y,corner_x_mm:corner,source_refs:['face-3435161','face-3436594',p.id]};
+ completeSharedWoodFloor(db);completeDoorwayFloorTransitions(db);
+ const bridge=face('shared-wood-floor-doorway-bedroom'),fz=bridge.triangles[0][0][2];
+ bridge.triangles=quad([x,back,fz],[X,back,fz],[rx,hall,fz],[lx,hall,fz]);
+}
+
 function applyBedroomDoorSurvey(db){
  const r=db.records,p=db.survey.photo_surveys.find(q=>q.room_id===1)?.door_photo_profile?.owner_survey_2026_12_16;
  if(!p)return;
@@ -3771,7 +3860,7 @@ function applyBedroomDoorSurvey(db){
  const [x,y,z,X,Y,Z]=d.working_opening_bounds_mm,span=(items,k)=>ext(items.flatMap(q=>q.triangles.flat()),k),part=n=>r.architecture.filter(q=>q.id.startsWith(pre+n+'-'));
  const map=(items,fn)=>{for(const q of items){q.triangles=q.triangles.map(tr=>tr.map(fn));q.field_verified=false;q.source_status='owner_measured_dimensions_archive_position_provisional';}};
  const fit=(items,k,a,b)=>{const [l,h]=span(items,k);assert(h>l,'bedroom survey part');map(items,v=>{const q=v.slice();q[k]=mix(a,b,(v[k]-l)/(h-l));return q;});};
- const center=(f.points[0][0]+f.points[1][0])/2,il=center-p.clear_width_mm/2,ir=center+p.clear_width_mm/2,head=z+p.clear_height_mm,top=head+p.top_casing_height_mm;
+ const anchor=r.bedroom_entry_depth_constraint,center=anchor?anchor.corner_x_mm+p.corridor_right_casing_to_corner_mm+p.corridor_casing_right_mm+(p.corridor_outer_width_mm-p.corridor_casing_left_mm-p.corridor_casing_right_mm)/2:(f.points[0][0]+f.points[1][0])/2,il=center-p.clear_width_mm/2,ir=center+p.clear_width_mm/2,head=z+p.clear_height_mm,top=head+p.top_casing_height_mm;
  const old=d.working_leaf_dimensions_mm.slice(),hinge=f.swing.points[0],leafLeft=center-p.leaf_width_mm/2,leafRight=center+p.leaf_width_mm/2,bottom=z+p.bottom_gap_mm;
  // Casing opening and clear passage are physically different sections.
  // Photos show a stepped profile; allocation of the 10 mm difference
@@ -3785,7 +3874,7 @@ function applyBedroomDoorSurvey(db){
  map(r.architecture.filter(q=>q.id.startsWith(pre+'leaf-')),v=>[leafRight+(v[0]-hinge[0])*p.leaf_width_mm/old[0],leafFront+(v[1]-hinge[1])*p.leaf_thickness_mm/old[1],bottom+(v[2]-z-10)*p.leaf_height_mm/old[2]]);
  const left=part('jamb-left'),right=part('jamb-right'),header=part('jamb-head'),th=span(header,2)[1]-span(header,2)[0];
  fit(left,0,span(left,0)[0],il);fit(right,0,ir,span(right,0)[1]);fit(header,0,il,ir);
- for(const q of [left,right])fit(q,2,z,head+th);fit(header,2,head,head+th);
+ for(const q of [left,right,header]){fit(q,1,y,Y);if(q!==header)fit(q,2,z,head+th);}fit(header,2,head,head+th);
  for(const [side,a,b,dep0,dep1] of [['room',p.bedroom_casing_left_mm,p.bedroom_casing_right_mm,y-p.casing_thickness_mm,y],['hall',p.corridor_casing_right_mm,p.corridor_casing_left_mm,Y,Y+p.casing_thickness_mm]]){
   const ll=part('trim-'+side+'-left'),rr=part('trim-'+side+'-right'),hh=part('trim-'+side+'-head');
   const l=side==='hall'?frontL:il,u=side==='hall'?frontR:ir;
@@ -3813,7 +3902,7 @@ function applyBedroomDoorSurvey(db){
  Object.assign(f,{points:[[il,y],[ir,y],[ir,Y],[il,Y]],width_mm:p.clear_width_mm,closed_leaf:closed,swing,status:'owner_measured_clear_width_archive_placement_provisional'});
  Object.assign(d,{actual_leaf_dimensions_mm:[p.leaf_width_mm,p.leaf_thickness_mm,p.leaf_height_mm],working_leaf_dimensions_mm:[p.leaf_width_mm,p.leaf_thickness_mm,p.leaf_height_mm],actual_opening_direction:p.opening_direction,actual_hinge_side:p.hinge_side_from_corridor+'_from_corridor',owner_survey_id:p.id,actual_clear_width_mm:p.clear_width_mm,actual_clear_height_mm:p.clear_height_mm,actual_frame_depth_mm:p.frame_depth_mm});
  Object.assign(r.local_door_rebate_audit.find(q=>q.id===d.id),{opening_width_mm:p.clear_width_mm,leaf_width_mm:p.leaf_width_mm,side_gaps_mm:[leafLeft-il,ir-leafRight],head_gap_mm:head-bottom-p.leaf_height_mm});
- r.bedroom_door_survey_audit={id:d.id,survey_id:p.id,field_verified:false,anchor_status:'archive_clear_center_and_bedroom_wall_face_provisional',working_frame_depth_mm:Y-y,measured_frame_depth_mm:p.frame_depth_mm,frame_depth_residual_mm:p.frame_depth_mm-(Y-y),target_corridor_wall_y_mm:y+p.frame_depth_mm,archive_corridor_return_y_mm:Y,clear_width_mm:p.clear_width_mm,clear_height_mm:p.clear_height_mm,outer_trim_height_mm:p.clear_height_mm+p.top_casing_height_mm,measured_corridor_outer_width_mm:p.corridor_outer_width_mm,unallocated_casing_to_clear_width_mm:extra,corridor_casing_inner_width_mm:frontOpening,working_casing_to_clear_side_offsets_mm:[offset,offset],side_offset_status:'equal_preview_split_not_field_measured',leaf_face_reference_status:'corridor_facing_leaf_surface_interpreted_from_measurement',unresolved:['corridor wall return depth and absolute corner anchor','individual side offsets between 840 mm casing opening and 830 mm clear opening','concealed rough opening and rebate profile'],source_refs:['face-3436129','face-3434623','face-3436164','face-3434118']};
+ r.bedroom_door_survey_audit={id:d.id,survey_id:p.id,field_verified:false,anchor_status:anchor?'owner_measured_local_profile_archive_world_corner_provisional':'archive_clear_center_and_bedroom_wall_face_provisional',working_frame_depth_mm:Y-y,measured_frame_depth_mm:p.frame_depth_mm,frame_depth_residual_mm:p.frame_depth_mm-(Y-y),target_corridor_wall_y_mm:y+p.frame_depth_mm,archive_corridor_return_y_mm:anchor?.archive_return_y_mm??Y,confirmed_wall_step_mm:p.corridor_wall_step_mm??null,clear_width_mm:p.clear_width_mm,clear_height_mm:p.clear_height_mm,outer_trim_height_mm:p.clear_height_mm+p.top_casing_height_mm,measured_corridor_outer_width_mm:p.corridor_outer_width_mm,unallocated_casing_to_clear_width_mm:extra,corridor_casing_inner_width_mm:frontOpening,working_casing_to_clear_side_offsets_mm:[offset,offset],side_offset_status:'equal_preview_split_not_field_measured',leaf_face_reference_status:'corridor_facing_leaf_surface_interpreted_from_measurement',unresolved:[...(anchor?['absolute corner anchor']:['corridor wall return depth and absolute corner anchor']),'individual side offsets between 840 mm casing opening and 830 mm clear opening','concealed rough opening and rebate profile'],source_refs:['face-3436129','face-3434623','face-3436164','face-3434118']};
 }
 
 function syncDoorConstructionSections(r){
@@ -4170,7 +4259,7 @@ function fitDoorCasingsAndLeafSections(r){
   const F=ext(f.closed_leaf,1),J=ext(f.jambs.flat(),1);
   const wall=r.architecture.find(q=>q.id==='face-3435161'),side=r.architecture.find(q=>q.id==='face-3436594');
   const wallY=ext(wall.triangles.flat(),1)[0],cornerX=ext(side.triangles.flat(),0)[0];
-  Object.assign(bed,{working_casing_inner_width_mm:R[0]-L[1],working_corridor_outer_width_mm:R[1]-L[0],working_corridor_casing_widths_right_left_mm:[L[1]-L[0],R[1]-R[0]],working_leaf_depth_from_casing_face_mm:Y[1]-F[1],working_frame_depth_mm:J[1]-J[0],corridor_main_wall_reference_y_mm:wallY,corridor_main_wall_reference_source:'face-3435161',candidate_wall_depth_if_flush_mm:wallY-J[0],candidate_depth_residual_if_flush_mm:bed.measured_frame_depth_mm-(wallY-J[0]),candidate_right_corner_reference_x_mm:cornerX,candidate_corner_source:'face-3436594',candidate_corner_field_verified:false});
+  Object.assign(bed,{working_casing_inner_width_mm:R[0]-L[1],working_corridor_outer_width_mm:R[1]-L[0],working_corridor_casing_widths_right_left_mm:[L[1]-L[0],R[1]-R[0]],working_leaf_depth_from_casing_face_mm:Y[1]-F[1],working_frame_depth_mm:J[1]-J[0],frame_depth_residual_mm:bed.measured_frame_depth_mm-(J[1]-J[0]),working_corridor_wall_step_mm:Y[0]-wallY,working_right_casing_to_corner_mm:L[0]-cornerX,corridor_main_wall_reference_y_mm:wallY,corridor_main_wall_reference_source:'face-3435161',candidate_wall_depth_if_flush_mm:wallY-J[0],candidate_depth_residual_if_flush_mm:bed.measured_frame_depth_mm-(wallY-J[0]),candidate_right_corner_reference_x_mm:cornerX,candidate_corner_source:'face-3436594',candidate_corner_field_verified:false});
   // The target local envelope is fully constrained by measured outer,
   // clear and casing dimensions; the global pose is not yet resolved.
   const target=bed.measured_corridor_outer_width_mm;
@@ -4976,6 +5065,7 @@ function syncMeasuredEntryCoatRack(db){
 
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
+ restoreBedroomEntryDepth(db);
  // Runtime derived bodies must be rebuilt from source on every load.
  delete db.records.resolved_geometry;
  restoreBathroomFloor(db);
@@ -5025,6 +5115,7 @@ function openDatabase(D,db){
  reconcileWardrobeNearPierContact(db);
  syncCupboardFrontReturns(db);
  reconcileExactReturnNodes(db);
+ reconcileBedroomEntryDepth(db);
  applyBedroomDoorSurvey(db);
  syncDoorConstructionSections(db.records);
  resolveDoorApertureEvidence(db.records);

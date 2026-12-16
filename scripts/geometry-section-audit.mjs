@@ -526,7 +526,7 @@ function verifyBedroomPierStep(d,v){
   for(const w of [pier,bath])assert.ok(length(e)-coverage(e,ringEdges([w]),1e-6).matched_mm<1e-6,'Missing common stepped contact');
   assert.ok(coverage(e,boundary,1e-6).matched_mm<1e-6,'Internal stepped seam leaked into plan');
  }
- const outer={a:C,b:D},floor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3).geometry.floor_id);
+ const outer=pier.flush_corridor_contact?{a:pier.flush_corridor_contact.outer_edge[0],b:pier.flush_corridor_contact.outer_edge[1]}:{a:C,b:D},floor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3).geometry.floor_id);
  assert.ok(length(outer)-coverage(outer,boundary,1e-6).matched_mm<1e-6,'Missing external pier return');
  assert.ok(length(outer)-coverage(outer,ringEdges([floor]),1e-6).matched_mm<1e-6,'Floor omits physical pier end');
  for(const z of [200,500,1000,1500,2000])assert.ok(length(outer)-coverage(outer,meshSection(v.working.surfaces,z).edges,1e-6).matched_mm<1e-6,'Missing 3D external pier return');

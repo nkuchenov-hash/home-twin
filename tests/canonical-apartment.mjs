@@ -1368,8 +1368,8 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
  for(const [axis,value] of [[0,p.leaf_width_mm],[1,p.leaf_thickness_mm],[2,p.leaf_height_mm]]){const b=bounds(body,axis);near(b[1]-b[0],value);}
  near(f.width_mm,p.clear_width_mm);near(f.swing.radius_mm,p.leaf_width_mm);near(bounds(r.architecture.filter(x=>x.id.startsWith('bedroom-entry-detail-jamb-head-')),2)[0]-d.working_opening_bounds_mm[2],p.clear_height_mm);
  const trim=r.architecture.filter(x=>x.id.startsWith('bedroom-entry-detail-trim-room-head-'));
- near(bounds(trim,2)[1]-d.working_opening_bounds_mm[2],2094);near(bounds(trim,1)[1]-bounds(trim,1)[0],10);near(q.frame_depth_residual_mm,165);near(q.unallocated_casing_to_clear_width_mm,10);assert.equal(q.field_verified,false);
- console.log('PASS: measured bedroom door geometry, unresolved depth retained');
+ near(bounds(trim,2)[1]-d.working_opening_bounds_mm[2],2094);near(bounds(trim,1)[1]-bounds(trim,1)[0],10);near(q.frame_depth_residual_mm,0);near(q.working_frame_depth_mm,p.frame_depth_mm);near(q.working_corridor_wall_step_mm,p.corridor_wall_step_mm);near(q.working_right_casing_to_corner_mm,p.corridor_right_casing_to_corner_mm);near(q.unallocated_casing_to_clear_width_mm,10);assert.equal(q.field_verified,false);
+ console.log('PASS: measured bedroom depth, flush wall, right corner clearance');
 }
 
 
@@ -1381,8 +1381,8 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
  const faces=r.architecture.filter(x=>x.id.startsWith('bedroom-entry-casing-reveal-step-'));
  assert.equal(faces.length,2);
  for(const face of faces){assert.ok(result.working.surfaces.some(s=>s.entity_id===face.id));assert.equal(face.field_verified,false);}
- near(q.working_leaf_depth_from_casing_face_mm+q.frame_depth_residual_mm,p.closed_leaf_depth_from_corridor_casing_face_mm);
- assert.ok(q.working_corridor_outer_width_mm<p.corridor_outer_width_mm,'Existing hall wall conflict unexpectedly disappeared');
+ near(q.working_leaf_depth_from_casing_face_mm,p.closed_leaf_depth_from_corridor_casing_face_mm);
+ near(q.working_corridor_outer_width_mm,p.corridor_outer_width_mm);near(q.working_corridor_casing_widths_right_left_mm[0],p.corridor_casing_right_mm);near(q.working_corridor_casing_widths_right_left_mm[1],p.corridor_casing_left_mm);
  assert.equal(q.candidate_corner_field_verified,false);
- console.log('PASS: independent casing and clear widths, physical reveal step, remaining wall-fit errors visible');
+ console.log('PASS: independent casing and clear widths, physical reveal steps, measured finished envelope');
 }
