@@ -6777,6 +6777,16 @@ function reconstructKitchenWorktop(db){
  }
  w.geometry_status='working_uncut_outer_envelope_cutouts_pending';
  w.worktop_object_id=c.id;w.worktop_area_mm2=area;
+ const offsets=s.owner_request.actual_appliance_outer_offsets_mm,sizes=s.owner_request.actual_appliance_outer_dimensions_mm;
+ if(offsets){
+  const p=offsets.cooking,m=offsets.sink,[pw,pd]=sizes.cooking_hob,[mw,md]=sizes.sink;
+  assert([p.from_free_end_mm,p.from_front_edge_mm,m.from_free_end_mm,m.from_front_edge_mm,pw,pd,mw,md].every(v=>Number.isFinite(v)&&v>=0)&&[pw,pd,mw,md].every(v=>v>0),'K07 valid outer measurements');
+  const P=[x2+p.from_front_edge_mm,y3-p.from_free_end_mm-pw,x2+p.from_front_edge_mm+pd,y3-p.from_free_end_mm];
+  const M=[x1+m.from_free_end_mm,y2-m.from_front_edge_mm-md,x1+m.from_free_end_mm+mw,y2-m.from_front_edge_mm];
+  assert(P[0]>=x2&&P[2]<=x3+1e-8&&P[1]>=y2-1e-8&&P[3]<=y3&&M[0]>=x1&&M[2]<=x2+1e-8&&M[1]>=y1-1e-8&&M[3]<=y2,'K07 appliance exterior must fit respective straight arm');
+  w.appliance_outer_placement={cooking:{bounds_xy_mm:P,back_clearance_mm:x3-P[2],inner_corner_clearance_mm:P[1]-y2},sink:{bounds_xy_mm:M,back_clearance_mm:M[1]-y1,inner_corner_clearance_mm:x2-M[2]},status:'owner_measured_outer_rim_bounds_only_cutouts_unverified'};
+ }
+
 }
 
 function openDatabase(D,db){

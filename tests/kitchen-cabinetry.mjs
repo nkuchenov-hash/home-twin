@@ -100,3 +100,11 @@ for(let i=0;i<verts.length;i+=3){const [A,B,C]=verts.slice(i,i+3),u=B.slice(0,3)
 const perimeter=shell.boundary.reduce((n,p,i)=>n+Math.hypot(...p.map((v,j)=>v-shell.boundary[(i+1)%shell.boundary.length][j])),0);
 check(Math.abs(topArea-shell.area_mm2)<1e-5&&Math.abs(verticalArea-perimeter*40)<1e-5&&colors.size>20,'K07 rendered area, exterior only, photo sample');
 console.log('K07 measured L envelope, shared plan/elevations, single exterior shell, photo vertex preview and mutation PASS');
+
+const placement=w.appliance_outer_placement;
+check(eq(observed.actual_appliance_outer_offsets_mm,{cooking:{from_free_end_mm:580,from_front_edge_mm:42},sink:{from_free_end_mm:1005,from_front_edge_mm:52}}),'K07 latest owner rim offsets');
+for(const [arm,back,corner] of [['cooking',48,572],['sink',68,481]]){const p=placement[arm];check(Math.abs(p.back_clearance_mm-back)<1e-8&&Math.abs(p.inner_corner_clearance_mm-corner)<1e-8,'K07 rim clearances '+arm);}
+const pm=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.actual_appliance_outer_offsets_mm.cooking.from_free_end_mm+=10;});
+const pp=pm.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.worktop_datums.appliance_outer_placement;
+check(Math.abs(pp.cooking.bounds_xy_mm[1]-placement.cooking.bounds_xy_mm[1]+10)<1e-8&&eq(pp.sink,placement.sink),'K07 offset mutation affects only cooking rim');
+console.log('K07 measured outer rim placement audit PASS; cutouts pending');
