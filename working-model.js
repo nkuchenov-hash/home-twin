@@ -3903,6 +3903,33 @@ function resolveDoorApertureEvidence(r){
    differences_mm:{working_cut_minus_archive_span:(cut[1]-cut[0])-(archive[1]-archive[0]),working_clear_minus_archive_span:(clear[1]-clear[0])-(archive[1]-archive[0])}};
   f.aperture_evidence=row;evidence.push(row);
  }
+ // Extend the same contract to every installed interior door. A fitted
+ // return or a frame envelope is not a measurement of concealed masonry.
+ const remaining=[
+  {id:'bedroom-entry',axis:0,fit:'bedroom',candidates:['wall-section-10','derived-wall-cut-bedroom-entry-pier'],clear:'working_archive_not_measured'},
+  {id:'living-entry',axis:0,fit:'living',candidates:['wall-section-1','wall-section-3'],clear:'working_archive_not_measured'},
+  {id:'shower-entry',axis:1,room:6,candidates:['wall-section-0','wall-section-2'],clear:'working_archive_not_measured'},
+  {id:'kitchen-entry',axis:0,room:7,candidates:['wall-section-2','wall-section-15'],clear:'working_archive_not_measured'}
+ ];
+ for(const s of remaining){
+  const f=r.plan_features.find(q=>q.kind==='door_opening_symbol'&&q.entity_id===s.id);
+  assert(f?.rough_opening&&f.frame_section_source_ids?.length===2,'Door aperture evidence missing '+s.id);
+  const fit=s.fit?r.door_return_fit_audit[s.fit]:null;
+  const opening=s.room?r.rooms.find(q=>q.id===s.room)?.geometry?.openings?.find(q=>q.id===s.id):null;
+  const refs=fit?.source_refs||opening?.source_refs||[];
+  assert(refs.length&&refs.every(id=>r.architecture.some(q=>q.id===id&&q.triangles.length)),'Missing door source faces '+s.id);
+  const clear=ext(f.points,s.axis),frame=ext(f.jambs.flat(),s.axis),cut=ext(f.rough_opening,s.axis);
+  const archive=fit?ext(fit.rough_opening,s.axis):null;
+  const row={entity_id:s.id,axis:s.axis,field_verified:false,physical_wall_id:null,
+   candidate_wall_ids:s.candidates,
+   clear_passage:{span_mm:clear,width_mm:clear[1]-clear[0],source_status:s.clear},
+   installed_frame:{source_ids:f.frame_section_source_ids.slice(),envelope_span_mm:frame},
+   archive_finished_evidence:{span_mm:archive,width_mm:archive?archive[1]-archive[0]:null,source_ids:refs.slice(),source_status:fit?'fitted_existing_returns_not_measured':'archive_opening_faces_not_independently_reconstructed',field_verified:false},
+   concealed_structural_aperture:{ring:null,field_verified:false,source_status:'unknown_not_measured'},
+   plan_cut:{ring:f.rough_opening,source_status:fit?'provisional_existing_returns_not_verified_masonry':'provisional_frame_envelope_not_verified_masonry'},
+   differences_mm:{working_cut_minus_archive_span:archive?(cut[1]-cut[0])-(archive[1]-archive[0]):null,working_clear_minus_archive_span:archive?(clear[1]-clear[0])-(archive[1]-archive[0]):null}};
+  f.aperture_evidence=row;evidence.push(row);
+ }
  r.door_aperture_evidence=evidence;
 }
 

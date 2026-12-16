@@ -541,7 +541,8 @@ report.kitchen_shower_returns_reopen=verifyKitchenShowerReturns(reopened,reopene
 assert.deepEqual(report.kitchen_shower_returns_reopen,report.kitchen_shower_returns);
 function verifyDoorApertureEvidence(db,view){
  const r=db.records,rows=r.door_aperture_evidence;
- assert.equal(rows.length,2);
+ assert.equal(rows.length,6);
+ assert.deepEqual(rows.map(q=>q.entity_id).sort(),['bathroom-door-63','bedroom-entry','kitchen-entry','living-entry','office-detail-door','shower-entry']);
  for(const q of rows){
   const f=r.plan_features.find(f=>f.entity_id===q.entity_id&&f.kind==='door_opening_symbol');
   const opening=view.working.architectural_plan.openings.find(f=>f.id===q.entity_id);
@@ -549,14 +550,30 @@ function verifyDoorApertureEvidence(db,view){
   assert.equal(q.concealed_structural_aperture.ring,null,'Do not invent concealed masonry from installed jambs');
   assert.equal(q.field_verified,false);assert.equal(opening.field_verified,false);
   assert.deepEqual(opening.rings,[f.rough_opening]);
-  assert.equal(opening.source_status,'provisional_frame_envelope_not_verified_masonry');
+  assert.equal(opening.source_status,q.plan_cut.source_status);
+  assert.ok(q.candidate_wall_ids.length&&q.candidate_wall_ids.every(id=>r.walls.some(w=>w.id===id)),'Candidate wall IDs must resolve');
   const range=pts=>[Math.min(...pts.map(p=>p[q.axis])),Math.max(...pts.map(p=>p[q.axis]))];
-  const [a,b]=q.archive_finished_evidence.source_ids.map(id=>range(r.architecture.find(f=>f.id===id).triangles.flat()));
-  const archive=q.axis===1?[a[0],b[1]]:[a[1],b[0]];
-  assert.deepEqual(q.archive_finished_evidence.span_mm,archive);
+  const faces=q.archive_finished_evidence.source_ids.map(id=>r.architecture.find(f=>f.id===id));
+  assert.ok(faces.length&&faces.every(x=>x?.triangles.length));
+  if(['bathroom-door-63','office-detail-door'].includes(q.entity_id)){
+   const [a,b]=faces.map(f=>range(f.triangles.flat()));
+   const archive=q.axis===1?[a[0],b[1]]:[a[1],b[0]];
+   assert.deepEqual(q.archive_finished_evidence.span_mm,archive);
+   assert.ok(Math.abs(q.differences_mm.working_cut_minus_archive_span)>1,'Retain real disagreement with archive');
+  }else if(['living-entry','bedroom-entry'].includes(q.entity_id)){
+   const fit=r.door_return_fit_audit[q.entity_id==='living-entry'?'living':'bedroom'];
+   assert.deepEqual(q.archive_finished_evidence.span_mm,range(fit.rough_opening));
+   assert.equal(q.plan_cut.source_status,'provisional_existing_returns_not_verified_masonry');
+  }else{
+   assert.equal(q.archive_finished_evidence.span_mm,null);
+   assert.equal(q.archive_finished_evidence.width_mm,null);
+   assert.equal(q.differences_mm.working_cut_minus_archive_span,null);
+   assert.equal(q.differences_mm.working_clear_minus_archive_span,null);
+  }
   assert.deepEqual(q.clear_passage.span_mm,range(f.points));
+  const jambs=q.installed_frame.source_ids.map(id=>r.architecture.find(x=>x.id===id));
+  assert.deepEqual(q.installed_frame.envelope_span_mm,range(jambs.flatMap(x=>x.triangles.flat())));
   assert.deepEqual(q.installed_frame.envelope_span_mm,range(f.jambs.flat()));
-  assert.ok(Math.abs(q.differences_mm.working_cut_minus_archive_span)>1,'Retain real disagreement with archive');
  }
  const office=rows.find(q=>q.entity_id==='office-detail-door');
  assert.equal(office.clear_passage.width_mm,800,'Preserve owner-confirmed office width');
