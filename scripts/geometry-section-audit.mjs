@@ -1427,9 +1427,37 @@ function verifyFinalCeilingRegistry(db,view){
 }
 report.final_ceiling_registry=verifyFinalCeilingRegistry(db,view);
 assert.deepEqual(verifyFinalCeilingRegistry(reopened,reopenedView),report.final_ceiling_registry);
-for(const id of [1,2,4,5,6,9])assert.ok(report.final_ceiling_registry.find(q=>q.room_id===id).mesh_m2>0,'Known primary ceiling omitted '+id);
+for(const id of [1,2,4,5,6,7,9])assert.ok(report.final_ceiling_registry.find(q=>q.room_id===id).mesh_m2>0,'Known primary ceiling omitted '+id);
 const staleCeilingRegistry={...db,records:{...db.records,final_room_area_audit:db.records.final_room_area_audit.map(q=>q.room_id===1?{...q,ceiling_mesh_m2:null}:q)}};
 assert.throws(()=>verifyFinalCeilingRegistry(staleCeilingRegistry,view),/Final ceiling registry differs/);
+
+
+// CORE-P61b: independent ceiling datum and perimeter coverage across actual
+// active wall slices. Missing wall coverage is reported, not filled by guess.
+function inspectKitchenCeilingContacts(db,view){
+ const r=db.records,room=r.rooms.find(q=>q.id===7),f=r.floors.find(q=>q.id===room.geometry.floor_id),base=r.architecture.find(q=>q.id==='face-'+f.id);
+ const id='ceiling-room-7',ceiling=view.working.surfaces.filter(q=>q.entity_id===id);
+ assert.ok(ceiling.length,'Kitchen ceiling missing from active mesh');
+ const z=base.triangles[0][0][2],Z=z+db.survey.uniform_finished_ceiling.height_mm;
+ assert.ok(ceiling.every(q=>q.pts.every(p=>Math.abs(p[2]-Z)<EPS)),'Kitchen ceiling height differs from owner working datum');
+ assert.equal(room.geometry.ceiling.actual_height_mm,room.ceiling_actual_mm??null,'Working height must not become field measurement');
+ const perimeter=ringEdges([f]),lengthMm=perimeter.reduce((n,e)=>n+length(e),0);
+ const levels=[view.working.architectural_plan.cut_height_mm,Z-100,Z-50,Z-.01];
+ const slices=levels.map(h=>{
+  const edges=meshSection(view.working.surfaces,h).edges;
+  const gaps=perimeter.flatMap(e=>coverage(e,edges).unmatched);
+  const uncovered=gaps.reduce((n,q)=>n+q.length_mm,0);
+  assert.ok(uncovered>=0&&uncovered<=lengthMm+EPS,'Invalid perimeter coverage');
+  return {z_mm:h,uncovered_mm:uncovered,matched_mm:lengthMm-uncovered,gaps};
+ });
+ return {floor_id:f.id,ceiling_id:id,floor_z_mm:z,ceiling_z_mm:Z,perimeter_mm:lengthMm,slices,field_verified:false};
+}
+report.kitchen_ceiling_contacts=inspectKitchenCeilingContacts(db,view);
+assert.deepEqual(inspectKitchenCeilingContacts(reopened,reopenedView),report.kitchen_ceiling_contacts);
+const missingKitchenCeiling={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='ceiling-room-7')}};
+assert.throws(()=>inspectKitchenCeilingContacts(db,missingKitchenCeiling),/Kitchen ceiling missing/);
+const displacedKitchenCeiling={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='ceiling-room-7'?{...q,pts:q.pts.map(p=>[p[0],p[1],p[2]+2])}:q)}};
+assert.throws(()=>inspectKitchenCeilingContacts(db,displacedKitchenCeiling),/Kitchen ceiling height differs/);
 
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));

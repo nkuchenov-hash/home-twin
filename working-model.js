@@ -5436,6 +5436,24 @@ function alignLivingEntranceFront(db){
 
 // Final area registry: derive from the final room polygons and independently
 // measure their structural floor meshes. Preserve all survey/archival values.
+// CORE-P61b / K04: owner-directed common working height on the actual
+// kitchen floor datum. The footprint is a calculated preview, not a
+// measured ceiling contour or a claim that the wall contacts are closed.
+function syncKitchenWorkingCeiling(db){
+ const r=db.records,obs=db.survey.uniform_finished_ceiling;
+ if(!obs)return;
+ const room=r.rooms.find(q=>q.id===7),floor=r.floors.find(q=>q.id===room.geometry.floor_id),base=r.architecture.find(q=>q.id==='face-'+floor.id);
+ assert(base?.triangles.length&&Number.isFinite(obs.height_mm)&&obs.height_mm>0,'Kitchen ceiling source datum');
+ const z=base.triangles[0][0][2],Z=z+obs.height_mm;
+ assert(base.triangles.flat().every(p=>Math.abs(p[2]-z)<1e-6),'Kitchen ceiling requires level floor datum');
+ const id='ceiling-room-7',triangles=triangulateFace(floor.rings.map(ring=>ring.map(p=>[p[0],p[1],Z])),[0,0,-1]);
+ const A=triangles.reduce((n,t)=>n+area(t)/1e6,0);
+ assert(Math.abs(A-floor.area)<1e-6,'Kitchen ceiling shares clear floor contour');
+ r.architecture=r.architecture.filter(q=>q.id!==id);
+ r.architecture.push({id,room_id:7,kind:'ceiling',source_status:'owner_directed_uniform_working_height_floor_extent_not_field_verified',field_verified:false,source_refs:[obs.id,base.id],color:[241,240,236,255],triangles});
+ room.geometry.ceiling={height_mm:obs.height_mm,actual_height_mm:room.ceiling_actual_mm??null,world_z_mm:Z,area_m2:A,source_status:'owner_directed_uniform_working_height_floor_extent_not_field_verified',source_refs:[obs.id,base.id],layout_verified:false,construction_type:null,wall_contacts_verified:false};
+}
+
 function reconcileFinalRoomAreas(db){
  const r=db.records,records=[];
  const net=f=>f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);
@@ -6604,6 +6622,7 @@ function openDatabase(D,db){
  syncMeasuredEntryCoatRack(db);
  syncBedroomShelfChain(db);
  syncBedroomMeasuredCeiling(db);
+ syncKitchenWorkingCeiling(db);
  reconcileFinalRoomAreas(db);
  auditBedroomEndWindowDatum(db);
  reconstructSmallCupboardPhoto(db);
