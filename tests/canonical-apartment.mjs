@@ -1461,7 +1461,27 @@ console.log('PASS: 9 room outlines, office windows/door/furniture, bathroom fixt
  assert.equal(template.instances.length,6);const sh=r.rooms.find(x=>x.id===6).geometry.openings.find(x=>x.id==='shower-entry');assert.equal(sh.kind,'door');assert.equal(sh.actual_leaf_dimensions_mm,null);assert.ok(Math.abs(sh.working_opening_bounds_mm[4]-sh.working_opening_bounds_mm[1]-645)<.01);assert.ok(sh.element_ids.every(id=>view.working.surfaces.some(s=>s.entity_id===id)));
  const kitchen=r.rooms.find(x=>x.id===7).geometry.openings.find(x=>x.id==='kitchen-entry');assert.equal(kitchen.kind,'door');assert.equal(kitchen.actual_door_presence,true);assert.ok(kitchen.element_ids.every(id=>view.working.surfaces.some(s=>s.entity_id===id)));const arc=r.plan_features.find(f=>f.entity_id==='shower-entry'&&f.kind==='door_swing');assert.ok(arc&&arc.points[2][0]<arc.points[0][0]&&arc.points[1][1]>arc.points[0][1]);assert.equal(sh.actual_opening_direction,'outward');assert.equal(sh.actual_hinge_side,'left_from_inside_shower');
  console.log('PASS: identical shared door leaf materials and construction in six instances; confirmed kitchen and shower doors');
- const frameSignature=(room)=>r.architecture.filter(a=>a.room_id===room&&a.material_id===template.id&&['frame','trim'].includes(a.kind)&&!a.id.includes('-leaf-')&&!a.id.startsWith('office-detail-door-shared-')).map(a=>[a.id.replace(/^(bedroom-entry-detail-|bath-door-shared-frame-|living-entry-shared-frame-|office-entry-shared-frame-|shower-entry-shared-frame-|kitchen-entry-shared-frame-)/,''),a.kind,a.color,a.id.startsWith('shower-entry-shared-frame-jamb-')&&a.id!=='shower-entry-shared-frame-jamb-head-edges'?a.triangles.filter(tr=>!tr.every(p=>Math.abs(p[0]-Math.min(...a.triangles.flat().map(v=>v[0])))<1e-7)).length:a.triangles.length]).sort((a,b)=>a[0].localeCompare(b[0]));
+ // The common jamb body has eight side triangles. SH-Q04/05 add only
+ // exposed end faces, which have their own physical coverage/area checks.
+ const sharedFrameTriangleCount=a=>{
+  if(!/^shower-entry-shared-frame-jamb-(left|right)-edges$/.test(a.id))return a.triangles.length;
+  const x=a.triangles.flat().map(p=>p[0]),ends=[Math.min(...x),Math.max(...x)];
+  const side=a.id.includes('-left-')?'left':'right';
+  const bounds=(pts,k)=>[Math.min(...pts.map(p=>p[k])),Math.max(...pts.map(p=>p[k]))],j=bounds(a.triangles.flat(),1),z=bounds(a.triangles.flat(),2)[0];
+  for(const [i,name] of ['room','hall'].entries()){
+   const trim=r.architecture.find(q=>q.id==='shower-entry-shared-frame-trim-'+name+'-'+side+'-edges');
+   const head=r.architecture.find(q=>q.id==='shower-entry-shared-frame-trim-'+name+'-head-edges');
+   const c=bounds(trim.triangles.flat(),1),top=bounds(head.triangles.flat(),2)[0],lo=side==='left'?c[1]:j[0],hi=side==='left'?j[1]:c[0],caps=a.triangles.filter(tr=>tr.every(p=>Math.abs(p[0]-ends[i])<1e-7));
+   assert.ok(lo>=j[0]-1e-7&&hi<=j[1]+1e-7&&hi>=lo-1e-7,'SH-Q05 cap lies on original jamb '+name+' '+side);
+   assert.equal(caps.length,hi-lo>1e-7?2:0,'SH-Q05 exposed end count '+name+' '+side);
+   assert.ok(caps.flat().every(p=>p[1]>=lo-1e-7&&p[1]<=hi+1e-7&&p[2]>=z-1e-7&&p[2]<=top+1e-7));
+   const signed=caps.reduce((sum,[A,B,C])=>sum+((B[1]-A[1])*(C[2]-A[2])-(B[2]-A[2])*(C[1]-A[1]))/2,0);
+   assert.ok(Math.abs(signed-(i?1:-1)*(hi-lo)*(top-z))<1e-6,'SH-Q05 exposed end area and normal '+name+' '+side);
+   assert.equal(view.working.surfaces.filter(v=>v.entity_id===a.id&&v.pts.every(p=>Math.abs(p[0]-ends[i])<1e-7)).length,caps.length);
+  }
+  return a.triangles.filter(tr=>!ends.some(x=>tr.every(p=>Math.abs(p[0]-x)<1e-7))).length;
+ };
+ const frameSignature=(room)=>r.architecture.filter(a=>a.room_id===room&&a.material_id===template.id&&['frame','trim'].includes(a.kind)&&!a.id.includes('-leaf-')&&!a.id.startsWith('office-detail-door-shared-')).map(a=>[a.id.replace(/^(bedroom-entry-detail-|bath-door-shared-frame-|living-entry-shared-frame-|office-entry-shared-frame-|shower-entry-shared-frame-|kitchen-entry-shared-frame-)/,''),a.kind,a.color,sharedFrameTriangleCount(a)]).sort((a,b)=>a[0].localeCompare(b[0]));
  const fsig=frameSignature(1);assert.ok(fsig.length>12);
  const casing=template.frame_profile.visible_casing_width_mm;assert.equal(casing,r.rooms.find(x=>x.id===4).measurement.entrance.trim_width_mm);
  for(const room of [1,2,4,5,6,7]){
