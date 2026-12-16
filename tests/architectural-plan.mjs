@@ -6,6 +6,47 @@ const db=JSON.parse(read('apartment-db.json')),view={};win.HomeTwinWorking.openD
 const p=view.working.architectural_plan,r=db.records;
 
 {
+ // Zone 7: verify the room-facing return at multiple heights, not merely its 2D cut.
+ const check=(records,working)=>{
+  const surfaces=working.surfaces,face=id=>surfaces.filter(s=>s.entity_id===id),pts=id=>face(id).flatMap(s=>s.pts);
+  const x=Math.min(...pts('face-3438717').map(p=>p[0]));
+  const ret=pts('face-3437215').filter(p=>Math.abs(p[0]-x)<1e-6);
+  const start=Math.min(...ret.map(p=>p[1])),end=Math.min(...pts('face-3438717').map(p=>p[1]));
+  const z=Math.min(...pts('face-3438717').map(p=>p[2])),top=Math.max(...ret.map(p=>p[2]));
+  const floor=records.floors.find(q=>q.id===records.rooms.find(q=>q.id===5).geometry.floor_id);
+  const contains=(p,t)=>{const [a,b,c]=t.map(q=>[q[1],q[2]]);
+   const cross=(u,v,w)=>(v[0]-u[0])*(w[1]-u[1])-(v[1]-u[1])*(w[0]-u[0]);
+   const d=[cross(a,b,p),cross(b,c,p),cross(c,a,p)];return d.every(k=>k>=-1e-6)||d.every(k=>k<=1e-6);};
+  const planar=['face-3438770','face-3438678','face-3438686','face-3438717'].flatMap(face).filter(s=>s.pts.every(p=>Math.abs(p[0]-x)<1e-6));
+  const intruding=surfaces.filter(s=>s.entity_id.startsWith('face-')&&s.pts.length===3&&s.pts.every(p=>p[0]>x+1e-5&&p[0]<=x+60+1e-5)&&Math.max(...s.pts.map(p=>p[0]))-Math.min(...s.pts.map(p=>p[0]))<1e-6&&Math.max(...s.pts.map(p=>p[2]))-Math.min(...s.pts.map(p=>p[2]))>1);
+  const inside=(p,ring)=>{let hit=false;for(let i=0,k=ring.length-1;i<ring.length;k=i++){const a=ring[i],b=ring[k];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
+  assert.ok(Number.isFinite(start)&&end>start&&top>z,'Zone 7 physical reference is missing');
+  let samples=0;
+  for(let i=1;i<30;i++){
+   const y=start+(end-start)*i/30;
+   assert.ok(inside([x+10,y],floor.rings[0])&&!inside([x-10,y],floor.rings[0]),'Zone 7 clear floor disagrees with reference wall');
+   for(let j=1;j<12;j++){
+    const height=z+(top-z)*j/12;
+    assert.ok(planar.some(s=>contains([y,height],s.pts)),'Zone 7 missing room-facing wall at '+y+' / '+height);
+    assert.ok(!intruding.some(s=>contains([y,height],s.pts)),'Zone 7 residual protruding vertical surface at '+y+' / '+height);
+    samples++;
+   }
+  }
+  const recess=face('face-3438770').filter(s=>s.pts.every(p=>Math.abs(p[0]-(x+60))<1e-6&&p[1]<start-1e-6));
+  assert.ok(recess.length>0&&recess.some(s=>Math.max(...s.pts.map(p=>p[2]))<2000)&&recess.some(s=>Math.min(...s.pts.map(p=>p[2]))>2000),'Zone 7 correction removed the existing split-height return');
+  return {x,start,end,z,top,samples};
+ };
+ const before=check(r,view.working),fixture=JSON.parse(read('apartment-db.json')),changed={};
+ fixture.survey.living_main_zone_depth.value_mm+=20;
+ win.HomeTwinWorking.openDatabase(changed,fixture);
+ assert.deepEqual(check(fixture.records,changed.working),before,'Zone 7 unexpectedly depends on provisional wardrobe length datum');
+ assert.throws(()=>check(r,{...view.working,surfaces:view.working.surfaces.filter(s=>s.entity_id!=='face-3438678')}),/Zone 7 missing room-facing wall/);
+ const displaced=view.working.surfaces.filter(s=>s.entity_id==='face-3438678').map(s=>({...s,pts:s.pts.map(p=>[p[0]+60,p[1],p[2]])}));
+ assert.throws(()=>check(r,{...view.working,surfaces:[...view.working.surfaces,...displaced]}),/Zone 7 residual protruding vertical surface/);
+ console.log('Zone 7: 319 height/length samples, no protruding vertical surface, clear floor and separate recess preserved; independent depth mutation and two negative fixtures passed');
+}
+
+{
  // The two physical side skins must meet the existing front cap at the plan cut.
  const check=(records,working)=>{
   const a=records.living_wardrobe_geometry_audit.entry_cupboard,front=a.working_closed_frame_plane_y_mm;
