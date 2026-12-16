@@ -5739,6 +5739,66 @@ function syncBedroomShelfChain(db){
  }
 }
 
+/* HT-Z6-C06-PHOTO-01: preserve archive records and physical depth; replace
+ * the two inaccurate archive meshes with photo-based leaves in the working envelope. */
+function reconstructSmallCupboardPhoto(db){
+ const s=db.survey.small_corridor_cupboard_photo;if(!s)return;
+ const r=db.records,a=r.corridor_cupboard_depth_audit.small,face=id=>r.architecture.find(q=>q.id===id);
+ const rp=face('face-3437056').triangles.flat(),[wallX,wallX1]=ext(rp,0),[floor,ceiling]=ext(rp,2);
+ const front=a.front_y_mm,inner=a.inner_y_mm,thickness=inner-front;
+ const lower=r.objects.find(q=>q.id===58),upper=r.objects.find(q=>q.id===62);
+ const [x,X]=ext(upper.outline.flat(),0),stile=Math.min(...lower.outline.flat().filter(p=>p[0]>x&&p[1]>front+.5).map(p=>p[0]-x));
+ const big=r.photo_objects.find(q=>q.id===s.profile.shared_working_blade_profile_object_id),slat=big.parts.find(p=>p[7]?.shape==='louver_slat'),refHandle=big.parts.find(p=>p[7]?.shape==='cylinder'&&p[7].axis==='z');
+ const angle=slat[7].angle_deg,bladeT=slat[7].blade_thickness_mm,theta=Math.abs(angle)*Math.PI/180,C=Math.cos(theta),S=Math.sin(theta),white=slat[6],silver=refHandle[6];
+ const lowerTop=lower.max[2],upperBottom=upper.min[2],splitLow=ext(face('face-3438619').triangles.flat(),2)[0],splitHigh=ext(face('face-3438612').triangles.flat(),2)[0];
+ assert(wallX<=x&&X<=wallX1&&thickness>bladeT&&stile>0&&X-x>2*stile&&floor<lowerTop&&lowerTop<splitLow&&splitLow<splitHigh&&splitHigh<upperBottom&&upperBottom<ceiling,'small cupboard photo source envelope');
+ const created=[],layouts=[];
+ function leaf(id,archive,z0,z1,profile,isUpper){
+  const count=isUpper?[profile.field_count]:profile.field_counts_top_to_bottom.slice();
+  const pitchPx=isUpper?(profile.dark_boundary_rows_px[1]-profile.dark_boundary_rows_px[0])/count[0]:(profile.dark_boundary_rows_px[0][1]-profile.dark_boundary_rows_px[0][0])/count[0];
+  const railPx=isUpper?[profile.top_rail_px,profile.bottom_rail_px]:[profile.top_rail_px,profile.middle_rail_px,profile.bottom_rail_equivalent_px];
+  const scale=(z1-z0)/(railPx.reduce((n,v)=>n+v,0)+pitchPx*count.reduce((n,v)=>n+v,0)),pitch=pitchPx*scale,rails=railPx.map(v=>v*scale);
+  const parts=[],roles=[],put=(p,role)=>{parts.push(p);roles.push(role);};
+  put([x,front,z0,stile,thickness,z1-z0,white],'left_stile');
+  put([X-stile,front,z0,stile,thickness,z1-z0,white],'right_stile');
+  const boxRail=(z,h,i)=>put([x+stile,front,z,X-x-2*stile,thickness,h,white],'rail_'+i);
+  let top=z1;
+  const width=Math.min((.9*pitch-bladeT*S)/C,(thickness-bladeT*C)/S);
+  const dy=width*S+bladeT*C,dz=width*C+bladeT*S;
+  assert(width>0&&dy<=thickness+.000001&&dz<pitch,'small cupboard louver physical clearance');
+  const fields=[],railPositions=[];
+  for(let i=0;i<rails.length;i++){
+   top-=rails[i];boxRail(top,rails[i],i);railPositions.push([top,top+rails[i]]);
+   if(i<count.length){
+    const high=top,low=high-count[i]*pitch;fields.push({z_mm:[low,high],slats:count[i],pitch_mm:pitch});
+    for(let j=0;j<count[i];j++){const cz=high-(j+.5)*pitch;put([x+stile,front+(thickness-dy)/2,cz-dz/2,X-x-2*stile,dy,dz,white,{shape:'louver_slat',blade_width_mm:width,blade_thickness_mm:bladeT,angle_deg:angle}],'slat_'+i+'_'+j);}
+    top=low;
+   }
+  }
+  assert(Math.abs(top-z0)<.000001,'small cupboard rail and slat chain');
+  const handleH=Math.min(refHandle[5],(z1-z0)/3),handleW=refHandle[3],projection=refHandle[4]+6,cz=isUpper?(z0+z1)/2:(railPositions[1][0]+railPositions[1][1])/2-pitch;
+  put([x+(stile-handleW)/2,front-projection,cz-handleH/2,handleW,projection,handleH,silver,{shape:'tube_path',radius_mm:handleW/2,points:[[.5,.72,.05],[.5,.32,.25],[.5,.28,.5],[.5,.32,.75],[.5,.72,.95]]}],'curved_left_handle');
+  const o={id,room:3,name:isUpper?'Малый встроенный шкаф — верхняя жалюзийная створка':'Малый встроенный шкаф — нижняя жалюзийная створка',category:'door',feature_id:s.feature_id,source_refs:[s.id,archive.id,'face-3437056','face-3438619','face-3438612'],supersedes_archive_ids:[archive.id],status:'photo_reference_reconstruction',geometry_status:'photo_pixel_proportions_existing_working_envelope_not_measured',dimension_status:'visual_estimate_not_measured',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:isUpper?'visual_only':'furniture',photos:[0,1,2,3],parts,part_roles:roles,hinge_side:'right',handle_side:'left',louver_fields:fields,preview_bounds:[[x,front-projection,z0],[X,inner,z1]]};
+  if(!isUpper){o.plan_rings=archive.outline.map(ring=>ring.map(p=>p.slice()));o.plan_source_ids=[archive.id,upper.id];o.plan_represents_ids=[id,s.profile.replacement_ids[1]];o.plan_shape_status='existing_canonical_archive_outline_retained';}
+  created.push(o);layouts.push({id,archive_id:archive.id,z_mm:[z0,z1],fields,rail_positions_mm:railPositions,blade_extent_mm:[dy,dz],angle_deg:angle});
+  archive.current_model=false;archive.source_status='superseded_photo_representation';archive.render_suppressed_by=id;
+ }
+ leaf(s.profile.replacement_ids[0],lower,floor,lowerTop,s.profile.lower,false);
+ leaf(s.profile.replacement_ids[1],upper,upperBottom,ceiling,s.profile.upper,true);
+ r.photo_objects=[...r.photo_objects.filter(q=>!s.profile.replacement_ids.includes(q.id)),...created];
+ db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,...s.profile.archive_ids])];
+ db.meta.photo.archive_hidden_in_preview=[...new Set([...db.meta.photo.archive_hidden_in_preview,...s.profile.archive_ids])];
+ const dark=face('entry-cupboard-lining-rear').color.slice(),finished=[];
+ for(const id of ['face-3437056','face-3437072','face-3438770']){
+  const q=face(id),old=q.triangle_colors||q.triangles.map(()=>q.color);let count=0;
+  q.triangle_colors=q.triangles.map((tri,i)=>{
+   const inside=tri.every(p=>p[0]>=wallX-.001&&p[0]<=wallX1+.001&&p[1]>=front-.001&&p[1]<=a.rear_y_mm+.001);
+   if(inside)count++;return inside?dark.slice():old[i];
+  });finished.push({id,interior_triangles:count});
+ }
+ r.small_cupboard_photo_audit={source_id:s.id,source_status:'photo_observed_provisional_working_geometry',archive_ids:s.profile.archive_ids.slice(),replacement_ids:s.profile.replacement_ids.slice(),closed_frame_plane_y_mm:front,closed_inner_plane_y_mm:inner,working_leaf_thickness_mm:thickness,clear_depth_mm:a.depth_mm,working_ceiling_z_mm:ceiling,working_archive_upper_max_z_mm:upper.max[2],separator_z_mm:[splitLow,splitHigh],layouts,finished,observed_interior:s.observations,concealed_assembly_verified:false,field_verified:false};
+}
+
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreBedroomEntryDepth(db);
@@ -5851,6 +5911,7 @@ function openDatabase(D,db){
  applyArchiveExclusions(db);
  syncMeasuredEntryCoatRack(db);
  syncBedroomShelfChain(db);
+ reconstructSmallCupboardPhoto(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);

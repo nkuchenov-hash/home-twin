@@ -184,6 +184,36 @@ if(shard==='structure'){
  fixture.survey.living_main_zone_depth.value_mm+=20;
  win.HomeTwinWorking.openDatabase(changed,fixture);
  assert.deepEqual(check(fixture.records,changed.working),before,'Zone 6 depends on unverified wardrobe datum');
+
+ // Photo-backed small cupboard leaves must replace, not duplicate, the archives.
+ const verifySmallPhoto=(d,v)=>{
+  const r=d.records,a=r.small_cupboard_photo_audit;
+  assert.ok(a&&a.clear_depth_mm===595&&a.field_verified===false);
+  assert.deepEqual(a.layouts.map(q=>q.fields.map(f=>f.slats)),[[33,34],[14]]);
+  assert.ok(a.working_archive_upper_max_z_mm>a.working_ceiling_z_mm);
+  assert.equal(a.layouts[1].z_mm[1],a.working_ceiling_z_mm);
+  for(const [i,id] of a.replacement_ids.entries()){
+   const o=v.photo_layer.objects.find(q=>q.id===id),archive=r.objects.find(q=>q.id===a.archive_ids[i]);
+   assert.ok(o&&archive&&archive.current_model===false&&archive.render_suppressed_by===id&&d.meta.skip_asset_ids.includes(archive.id),'Zone 6 archive replacement not unique');
+   assert.equal(o.hinge_side,'right');assert.equal(o.handle_side,'left');assert.equal(o.actual_dimensions_mm,null);
+   assert.equal(o.parts.filter(p=>p[7]?.shape==='louver_slat').length,i?14:67);
+   assert.equal(o.parts.filter(p=>p[7]?.shape==='tube_path').length,1);
+   const fields=a.layouts[i].fields;
+   for(const p of o.parts.filter(p=>p[7]?.shape==='louver_slat')){
+    assert.ok(p[7].angle_deg<0&&p[1]>=a.closed_frame_plane_y_mm-1e-6&&p[1]+p[4]<=a.closed_inner_plane_y_mm+1e-6&&fields.some(f=>p[2]>=f.z_mm[0]-1e-6&&p[2]+p[5]<=f.z_mm[1]+1e-6),'Zone 6 blade outside physical field');
+   }
+  }
+  assert.deepEqual(r.photo_objects.find(q=>q.id===a.replacement_ids[0]).plan_rings,r.objects.find(q=>q.id===58).outline);
+  assert.ok(a.finished.every(q=>q.interior_triangles>0));
+  return a;
+ };
+ if(db.survey.small_corridor_cupboard_photo){
+  const photo=verifySmallPhoto(db,view);assert.deepEqual(verifySmallPhoto(fixture,changed),photo);
+  const bad={...view,photo_layer:{...view.photo_layer,objects:view.photo_layer.objects.filter(q=>q.id!==photo.replacement_ids[1])}};
+  assert.throws(()=>verifySmallPhoto(db,bad),/Zone 6 archive replacement/);
+  console.log('Zone 6 photo facade: 81 physical louvers, both left handles, right hinges, ceiling cap, archive retention, depth and independent mutation PASS');
+ }
+
  console.log('Zone 6: 1870 multi-height samples including retained recess and door header, three negative fixtures and independent depth mutation passed');
 }
 
