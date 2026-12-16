@@ -5704,10 +5704,18 @@ function syncShowerMeasuredFinish(db){
  }
 
  const previews={};
- const materialize=(a,axes,offset,f,isFloor)=>{
+ const materialize=(a,axes,offset,f,isFloor,span=null)=>{
   const list=[];for(const tri of a.triangles){
-   const pieces=isFloor?tri:clip(tri,2,z,1),inside=isFloor?tri:clip(pieces,2,Z,-1);
-   if(!isFloor)for(const poly of [clip(tri,2,z,-1),clip(tri,2,Z,1)])for(const pts of fan(poly,axes))list.push({pts,color:a.color,material_id:null});
+   let inside=tri;
+   if(!isFloor){
+    // Share the visible span with the elevation; keep every original face.
+    const raw=poly=>{for(const pts of fan(poly,axes))list.push({pts,color:a.color,material_id:null});};
+    raw(clip(tri,2,z,-1));raw(clip(tri,2,Z,1));
+    inside=clip(clip(tri,2,z,1),2,Z,-1);
+    const [lo,hi]=span,axis=axes[0];
+    raw(clip(inside,axis,lo,-1));raw(clip(inside,axis,hi,1));
+    inside=clip(clip(inside,axis,lo,1),axis,hi,-1);
+   }
    for(const t of fan(inside,axes))for(const part of partition(t,axes,offset,f)){
     const palette=f.preview_tile_variation_rgba??[f.preview_tile_rgba??a.color], [i,j]=part.tile_index, k=((i*31+j*17)%palette.length+palette.length)%palette.length;
     const color=part.grout?(f.preview_grout_rgba??a.color.map((v,i)=>i===3?v:Math.max(0,v-32))):palette[k];
@@ -5716,8 +5724,9 @@ function syncShowerMeasuredFinish(db){
   }previews[a.id]=list;
  };
  materialize(floor,[0,1],origin,ff,true);
- for(const [key,axis] of [['face-3437686',1],['face-3437713',0],['face-3439179',1],['face-3439704',0]]){
-  const a=r.architecture.find(q=>q.id===key);if(a)materialize(a,[axis,2],[origin[axis],z],wall,false);
+ for(const spec of specs){
+  const a=r.architecture.find(q=>q.id==='face-'+spec.face);
+  if(a)materialize(a,[spec.axis,2],[origin[spec.axis],z],wall,false,spec.span);
  }
  r.shower_finish_preview={source_status:wall.preview_tile_rgba?'owner_measured_module_photo_observed_provisional_palette':'owner_measured_module_provisional_origin_and_archive_colors',layout_verified:false,wall_pitch_mm:wall.pitch_mm,floor_pitch_mm:ff.pitch_mm,base_floor_z_mm:z,ceiling_z_mm:Z,texture_grids:{10:[...origin,...ff.pitch_mm],11:[origin[0],z,...wall.pitch_mm],12:[origin[1],z,...wall.pitch_mm]},texture_joints:{10:[0,0,0,ff.grout_mm],11:[0,0,0,wall.grout_mm],12:[0,0,0,wall.grout_mm]},source_surface_ids:Object.keys(previews),surfaces:previews};
 }

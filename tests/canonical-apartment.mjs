@@ -57,6 +57,15 @@ const r = db.records;
   assert.ok(out.length>0&&out.some(s=>s.material_id==='shower-floor-tile'||s.material_id==='shower-wall-tile'));
   assert.ok(Math.abs(source.triangles.reduce((n,t)=>n+triArea(t),0)-out.reduce((n,s)=>n+triArea(s.pts),0))<.1,'shower material partition must conserve physical area '+id);
  }
+ // The tile finish and elevation use identical physical wall spans.
+ for(const e of room.geometry.shower_elevation_audit){
+  const face=e.source_id,ev=r.elevations.find(q=>q.id===e.id).geometry,proj=ev.projection;
+  const tiles=result.working.surfaces.filter(s=>s.entity_id===face&&s.material_id==='shower-wall-tile');
+  assert.ok(tiles.length>0,'Missing finished wall '+face);
+  const [lo,hi]=proj.span_mm;
+  assert.ok(tiles.every(s=>s.pts.every(v=>v[proj.world_axis]>=lo-1e-7&&v[proj.world_axis]<=hi+1e-7&&v[2]>=proj.floor_z_mm-1e-7&&v[2]<=proj.ceiling_z_mm+1e-7)),'Shower finish extends beyond elevation '+face);
+  assert.ok(Math.abs(tiles.reduce((n,s)=>n+triArea(s.pts),0)-e.source_wall_area_mm2)<.1,'Shower finish area differs from source elevation '+face);
+ }
  assert.equal(p.layout_verified,false);
  const a=room.geometry.shower_contour_audit,o=m.contour_observations;
  assert.equal(a.length.observed_mm,o.length_mm);assert.equal(a.width.observed_mm,o.width_mm);
