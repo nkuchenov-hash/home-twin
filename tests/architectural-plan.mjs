@@ -366,7 +366,26 @@ console.log('Living entrance front is coplanar in plan and 3D');
  assert.equal(new Set(report.map(q=>q.room_id)).size,r.rooms.length);
  assert.equal(report.find(q=>q.room_id===4).section_overlaps.length,0,'Archived masonry enters the measured office');
  assert.ok(!report.find(q=>q.room_id===3).section_overlaps.some(q=>q.wall_id==='wall-section-11'&&q.overlap_mm2>10),'Junction must preserve the entire measured face chain');
- assert.ok(r.surveyed_clear_space_audit.sections.some(q=>q.id==='wall-section-6'),'Office archive regression fixture must exercise the cut');
+
+ // CORE-P14 repaired wall-section-6 upstream. Exercise the clearance cut with
+ // a deterministic 20 mm penetration in a disposable source copy instead of
+ // requiring an actual production defect to remain.
+ {
+  const fixture=JSON.parse(read('apartment-db.json')),changed={};
+  const [x,y]=r.rooms.find(q=>q.id===4).working.anchor;
+  const id='fixture-office-clear-space-penetration';
+  const ring=[[x+500,y-20],[x+550,y-20],[x+550,y+20],[x+500,y+20],[x+500,y-20]];
+  fixture.records.walls.push({id,rings:[ring],source_status:'synthetic_test_only',field_verified:false});
+  win.HomeTwinWorking.openDatabase(changed,fixture);
+  const a=fixture.records.surveyed_clear_space_audit.sections.find(q=>q.id===id);
+  if(!a||Math.abs(a.removed_mm2-1000)>1e-6)throw Error('Office clear-space cut must remove exactly the invading 1000 mm²');
+  const section=changed.working.architectural_plan.wall_sections.find(q=>q.id===id);
+  if(!section?.rings.length||!section.rings.flat().every(p=>p[1]<=y+1e-8))throw Error('Synthetic wall must terminate at actual clear-room plane');
+  const area=ring=>Math.abs(ring.slice(1,-1).reduce((n,b,i)=>{const a=ring[0],c=ring[i+2];return n+(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);},0))/2;
+  if(Math.abs(section.rings.reduce((n,q)=>n+area(q),0)-1000)>1e-6)throw Error('Clear-space cut removed supported exterior material');
+  if(fixture.records.wall_floor_intersection_audit.find(q=>q.room_id===4).section_overlaps.length)throw Error('Synthetic office wall remains inside measured floor');
+ }
+
  const office=r.rooms.find(q=>q.id===4);
  assert.equal(office.working.near_width_mm,office.measurement.plan.near_width_mm);
  assert.equal(office.working.far_width_mm,office.measurement.plan.far_width_mm);
