@@ -3309,6 +3309,22 @@ function reconcileBathroomFinishedPlanes(db){
   wall.source_status='calculated_from_existing_bathroom_finished_plane';wall.field_verified=false;
   audit.push({id,source_ref:ref,plane_y_mm:Y,aligned_vertices:count});
  }
+ // Derive the west component contact from existing finished faces and
+ // archived cap; retain original mesh interfaces pending layer verification.
+ const wall=r.walls.find(q=>q.id==='wall-section-6'),cap=r.architecture.find(q=>q.id==='face-3438001'),office=r.architecture.find(q=>q.id==='working-face-1'),bath=r.architecture.find(q=>q.id==='face-3436869');
+ if(wall&&cap&&office&&bath){
+  const [main,west]=wall.rings;
+  const pts=office.triangles.flat(),a=pts.reduce((p,q)=>q[0]<p[0]?q:p).slice(0,2);
+  const cpts=cap.triangles.flat(),dist=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+  const b=bath.triangles.flat().map(p=>p.slice(0,2)).find(p=>west.some(q=>dist(q,p)<1e-8)&&p[0]>a[0]+1&&main.some(q=>dist(q,p)<1e-8));
+  assert(b&&cpts.some(p=>dist(p,a)<.01)&&cpts.some(p=>dist(p,b)<.01),'west bathroom cap contact');
+  assert(west.some(p=>dist(p,a)<1e-8)&&main.some(p=>dist(p,a)<.01),'west bathroom contact source components');
+  const fixed=main.filter(p=>p[1]<a[1]+.01).map(p=>dist(p,a)<.01?a:p);
+  assert(fixed.length>=4&&fixed[0]===a&&dist(fixed.at(-1),b)<1e-8,'west bathroom contact ring topology');
+  wall.rings[0]=[...fixed,a];
+  wall.source_refs=[...new Set([...(wall.source_refs||[]),cap.id,office.id,bath.id])];
+  wall.west_internal_contact={edge:[a,b],source_refs:[cap.id,office.id,bath.id],field_verified:false};
+ }
  r.bathroom_finished_plane_audit=audit;
 }
 
