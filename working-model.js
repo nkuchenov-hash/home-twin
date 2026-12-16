@@ -1420,7 +1420,19 @@ function reconcileWardrobeNearPierContact(db){
 function rightWallSurfaces(db){
  const r=db.records,records=[...r.walls,...r.uncertain_walls].filter(w=>w.id?.startsWith('wall-living-right-')),out=[];
  for(const w of records){const range=w.vertical_range_mm??db.meta.working.wall_sections?.find(x=>x.id===w.id)?.vertical_range_mm;if(!range)continue;const [z0,z1]=range,p=w.rings[0].slice(0,-1),col=[35,65,52,255],add=pts=>out.push({pts,color:col,kind:'wall',status:w.source_status||'calculated_unverified',entity_id:w.id});
-  for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],c=r.wardrobe_right_contact_audit;if(w.id==='wall-living-right-near'&&c&&Math.abs(a[0]-c.x_mm)<.00001&&Math.abs(b[0]-c.x_mm)<.00001){let rects=wardrobeContactRemainder(c.x_mm,Math.min(a[1],b[1]),Math.max(a[1],b[1]),z0,z1,c,a[1]>b[1]);for(const contact of c.block_contacts||[])rects=rects.flatMap(q=>wardrobeContactRemainder(c.x_mm,ext(q,1)[0],ext(q,1)[1],ext(q,2)[0],ext(q,2)[1],contact,a[1]>b[1]));for(const quad of rects)add(quad);}else add([[...a,z0],[...b,z0],[...b,z1],[...a,z1]]);}
+  for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],c=r.wardrobe_right_contact_audit;if(w.id==='wall-living-right-near'&&c&&Math.abs(a[0]-c.x_mm)<.00001&&Math.abs(b[0]-c.x_mm)<.00001){let rects=wardrobeContactRemainder(c.x_mm,Math.min(a[1],b[1]),Math.max(a[1],b[1]),z0,z1,c,a[1]>b[1]);for(const contact of c.block_contacts||[])rects=rects.flatMap(q=>wardrobeContactRemainder(c.x_mm,ext(q,1)[0],ext(q,1)[1],ext(q,2)[0],ext(q,2)[1],contact,a[1]>b[1]));for(const quad of rects)add(quad);}else if(w.id==='wall-living-right-far'&&Math.abs(a[0]-b[0])<1e-8){
+   // The existing balcony-facing skin owns its exact rectangle. The
+   // derived prism must emit only the remainder of this same boundary.
+   const source=r.architecture.find(q=>q.id==='face-3434656');
+   const ts=source&&!source.render_suppressed_by?source.triangles:[];
+   const same=ts.length>0&&ts.every(t=>t.every(p=>Math.abs(p[0]-a[0])<1e-8));
+   if(same){
+    const ps=ts.flat(),yr=ext(ps,1),zr=ext(ps,2);
+    const area=ts.reduce((v,[u,p,q])=>v+Math.abs((p[1]-u[1])*(q[2]-u[2])-(p[2]-u[2])*(q[1]-u[1]))/2,0);
+    assert(Math.abs(area-(yr[1]-yr[0])*(zr[1]-zr[0]))<1e-5,'balcony source skin is not a full rectangle');
+    for(const quad of wardrobeContactRemainder(a[0],Math.min(a[1],b[1]),Math.max(a[1],b[1]),z0,z1,{y_mm:yr,z_mm:zr},a[1]>b[1]))add(quad);
+   }else add([[...a,z0],[...b,z0],[...b,z1],[...a,z1]]);
+  }else add([[...a,z0],[...b,z0],[...b,z1],[...a,z1]]);}
   for(const z of [z0,z1])for(const pts of triangulateFace([p.map(q=>[...q,z])],[0,0,1]))add(pts);
  }
  return out;

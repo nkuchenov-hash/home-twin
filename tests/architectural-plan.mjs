@@ -6,6 +6,42 @@ const db=JSON.parse(read('apartment-db.json')),view={};win.HomeTwinWorking.openD
 const p=view.working.architectural_plan,r=db.records;
 
 {
+ // Zone 1: the source balcony skin and the derived right wall share one
+ // external physical surface, not two coincident polygons.
+ const check=(r,w)=>{
+  const n=r.living_corner_junction_audit.north;
+  const x=n.shared_x_mm,y=n.balcony_return_end_y_mm,Y=n.facade_end_y_mm;
+  const source=w.surfaces.filter(s=>s.entity_id==='face-3434656');
+  const coords=source.flatMap(s=>s.pts),range=i=>[Math.min(...coords.map(p=>p[i])),Math.max(...coords.map(p=>p[i]))];
+  const bx=range(0)[0],[by,bY]=range(1),[z,Z]=range(2);
+  assert.ok(source.length&&bx>x&&bY===y&&Y>y&&Z>z,'Zone 1 source return absent');
+  const far=w.architectural_plan.wall_sections.find(q=>q.id==='wall-living-right-far'),farY=Math.max(...far.rings.flat().map(p=>p[1]));
+  const tri=(p,t)=>{const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);const a=t.map(v=>[v[1],v[2]]),ds=[cross(a[0],a[1],p),cross(a[1],a[2],p),cross(a[2],a[0],p)];return ds.every(v=>v>1e-7)||ds.every(v=>v< -1e-7);};
+  const count=(ss,X,p)=>ss.filter(s=>s.pts.every(v=>Math.abs(v[0]-X)<1e-8)&&tri(p,s.pts)).length;
+  const skins=w.surfaces.filter(s=>['wall-living-right-far','face-3434656'].includes(s.entity_id));
+  for(let i=0;i<17;i++)for(let j=0;j<11;j++)assert.equal(count(skins,bx,[by+(farY-by)*(i+.37)/17,z+(Z-z)*(j+.61)/11]),1,'Zone 1 balcony skin duplicate or missing');
+  const end=w.surfaces.filter(s=>s.entity_id==='living-north-facade-exposed-end'),pts=end.flatMap(s=>s.pts),top=Math.max(...pts.map(p=>p[2]));
+  assert.ok(end.length&&top>=Z,'Zone 1 exposed facade end absent');
+  for(let i=0;i<9;i++)for(let j=0;j<11;j++)assert.equal(count(end,x,[y+(Y-y)*(i+.37)/9,z+(top-z)*(j+.61)/11]),1,'Zone 1 exposed facade end duplicate or missing');
+  for(const id of [5,8]){
+   const area=r.final_room_area_audit.find(q=>q.room_id===id);
+   assert.ok(Math.abs(area.mesh_minus_plan_m2)<1e-6,'Zone 1 floor area mismatch '+id);
+   assert.equal(r.wall_floor_intersection_audit.find(q=>q.room_id===id).section_overlaps.length,0,'Zone 1 floor-wall overlap '+id);
+  }
+  return {x,bx,by,farY,z,Z,top};
+ };
+ const before=check(r,view.working),s=view.working.surfaces,source=s.filter(q=>q.entity_id==='face-3434656');
+ assert.throws(()=>check(r,{...view.working,surfaces:[...s,...source]}),/Zone 1 balcony skin duplicate or missing/);
+ assert.throws(()=>check(r,{...view.working,surfaces:s.filter(q=>q.entity_id!=='face-3434656')}),/Zone 1 source return absent/);
+ assert.throws(()=>check(r,{...view.working,surfaces:s.filter(q=>q.entity_id!=='living-north-facade-exposed-end')}),/Zone 1 exposed facade end absent/);
+ const fixture=JSON.parse(read('apartment-db.json')),changed={};
+ fixture.survey.living_main_zone_depth.value_mm+=20;
+ win.HomeTwinWorking.openDatabase(changed,fixture);
+ assert.deepEqual(check(fixture.records,changed.working),before,'Zone 1 unexpectedly depends on provisional wardrobe datum');
+ console.log('Zone 1: 187 balcony skin samples, 99 exposed end samples, floor area and three negative fixtures passed');
+}
+
+{
  // Zone 7: verify the room-facing return at multiple heights, not merely its 2D cut.
  const check=(records,working)=>{
   const surfaces=working.surfaces,face=id=>surfaces.filter(s=>s.entity_id===id),pts=id=>face(id).flatMap(s=>s.pts);
