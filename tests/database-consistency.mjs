@@ -466,6 +466,44 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
   assert.equal(g.actual_clear_span_y_mm,seg.reduce((a,b)=>a+b,0));
   const a=[0,Math.min(...shelf.parts.map(q=>q[1]))],b=[0,Math.max(...shelf.parts.map(q=>q[1]+q[4]))];
   assert.ok(Math.abs(a[1]-shelf.preview_bounds[0][1])<.001&&Math.abs(b[1]-shelf.preview_bounds[1][1])<.001,'Bedroom shelf physical parts and preview bounds disagree');
+
+  // BR-Q01f: independently test the active entrance-side wall faces at the
+  // same physical section. Unknown direct span is not a measured value.
+  const entryObs=g.entry_smooth_span_observation;
+  if(entryObs){
+   const sectionY=Y-entryObs.working_section_from_entry_wall_mm;
+   const sectionZ=floorMesh.triangles[0][0][2]+entryObs.working_section_above_floor_mm;
+   const physical=entryObs.reference_ids.map(id=>{
+    const f=r.architecture.find(q=>q.id===id);
+    assert.ok(f?.triangles.length&&!f.render_suppressed_by,'BR-Q01f active wall '+id);
+    const px=f.triangles[0][0][0];
+    assert.ok(f.triangles.flat().every(q=>Math.abs(q[0]-px)<.001));
+    // Intersect each triangle with the horizontal plane, then check Y span.
+    const hit=f.triangles.some(t=>{
+     const ys=[];
+     for(let i=0;i<3;i++){
+      const a=t[i],b=t[(i+1)%3];
+      if(Math.abs(a[2]-sectionZ)<1e-6)ys.push(a[1]);
+      if((a[2]<sectionZ&&b[2]>sectionZ)||(a[2]>sectionZ&&b[2]<sectionZ))ys.push(a[1]+(b[1]-a[1])*(sectionZ-a[2])/(b[2]-a[2]));
+     }
+     return ys.length>=2&&Math.min(...ys)<=sectionY+1e-6&&Math.max(...ys)>=sectionY-1e-6;
+    });
+    assert.ok(hit,'BR-Q01f physical section missing '+id);
+    return px;
+   });
+   const actual=physical[1]-physical[0],direct=entryObs.actual_direct_span_mm,audit=r.bedroom_window_datum_audit.entry_smooth_span;
+   assert.deepEqual(audit.physical_endpoints_x_mm,physical);
+   assert.equal(audit.physical_span_mm,actual);
+   assert.equal(audit.direct_observed_mm,direct);
+   assert.equal(audit.derived_from_skirting_mm,g.actual_clear_span_x_mm);
+   assert.equal(audit.physical_minus_direct_mm,direct==null?null:actual-direct);
+   assert.equal(audit.derived_minus_direct_mm,direct==null?null:g.actual_clear_span_x_mm-direct);
+   if(direct!=null){
+    assert.ok(Number.isFinite(direct)&&direct>0,'BR-Q01f direct observation');
+    report('bedroom-entry-smooth-span-direct',actual,direct,p.linear_tolerance_mm,'mm');
+    report('bedroom-entry-smooth-span-reference-chain',g.actual_clear_span_x_mm,direct,p.linear_tolerance_mm,'mm');
+   }else assert.equal(entryObs.status,'awaiting_owner');
+  }
   report('bedroom-clear-span-skirting',planes[1]-planes[0],g.actual_clear_span_between_skirting_mm,p.linear_tolerance_mm,'mm');
   report('bedroom-clear-length',Y-y,g.actual_clear_span_y_mm,p.linear_tolerance_mm,'mm');
   if(g.window_corner_observation){
