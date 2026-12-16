@@ -1411,7 +1411,7 @@ function verticalPrismTriangles(body){
 }
 function prismWallRecord(body,z){
  const rings=verticalPrismSection(body,z);
- return rings.length?{id:body.id,rings,source_status:body.source_status,field_verified:false,room_ids:body.room_ids.slice(),vertical_range_mm:body.vertical_range_mm.slice(),resolved_body_id:body.id}:null;
+ return rings.length?{id:body.id,rings,source_status:body.source_status,field_verified:false,room_ids:body.room_ids.slice(),vertical_range_mm:body.vertical_range_mm.slice(),resolved_body_id:body.id,source_refs:body.source_refs?.slice()}:null;
 }
 
 function completeOfficeExterior(db,room){
@@ -3468,8 +3468,56 @@ function fitDoorCasingsAndLeafSections(r){
  r.door_casing_fit_audit=audit;
 }
 
+
+// The bounded common interval of the two existing partition skins is a
+// single analytical body. Hidden caps are not asserted or rendered.
+function resolveOfficeLivingPartition(db){
+ const r=db.records,id='derived-wall-cut-office-living',section=r.walls.find(q=>q.id===id);
+ const office=r.architecture.find(q=>q.id==='working-face-15'),living=r.architecture.find(q=>q.id==='face-3438717'),legacy=r.walls.find(q=>q.id==='wall-section-12');
+ if(!section||!office||!living||!legacy||!r.resolved_geometry)return;
+ const footprint=section.rings[0].slice(0,-1).map(p=>p.slice()),[on,ln,lf,of]=footprint;
+ const oz=ext(office.triangles.flat(),2),lz=ext(living.triangles.flat(),2),lo=Math.max(oz[0],lz[0]),hi=Math.min(oz[1],lz[1]);
+ const [livingStart,livingEnd]=ext(living.triangles.flat(),1);
+ assert(footprint.length===4&&hi>lo&&oz[0]===lz[0]&&oz[1]>=lz[1]&&livingStart<=ln[1]+1e-8&&livingEnd>=lf[1]-1e-8,'office/living common interval');
+ const body={id,type:'vertical_prism',kind:'wall',room_ids:[4,5],footprint,vertical_range_mm:[lo,hi],source_refs:section.source_refs.slice(),source_status:'calculated_common_face_interval_not_field_measured',field_verified:false,render_boundary_policy:'existing_opposing_skins_only',unresolved_upper_interval_mm:[hi,oz[1]],unresolved_junctions:['near','far','top','bottom'],existing_living_skin_y_range_mm:[livingStart,livingEnd]};
+ verticalPrismTriangles(body);
+ r.resolved_geometry.partial_solids=[body];
+ Object.assign(section,prismWallRecord(body,PLAN_CUT_WORLD_Z_MM),{source_refs:body.source_refs.slice()});
+ const quad=(a,b,z0,z1)=>[[[...a,z0],[...b,z0],[...b,z1]],[[...a,z0],[...b,z1],[...a,z1]]];
+ office.triangles=[...quad(on,of,lo,hi),...(oz[1]>hi?quad(on,of,hi,oz[1]):[])];
+ // Preserve the small existing extension at the junction, as a skin only.
+ living.triangles=[...quad(ln,lf,lo,hi),...(livingStart<ln[1]-1e-8?quad([ln[0],livingStart],ln,lo,hi):[]),...(livingEnd>lf[1]+1e-8?quad(lf,[lf[0],livingEnd],lo,hi):[])];
+ for(const face of [office,living])face.resolved_partial_body_id=id;
+ // Remove duplicate plan ownership, preserving the legacy returns.
+ const planes=footprint.map((a,i)=>{const b=footprint[(i+1)%footprint.length],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy);return p=>(dx*(p[1]-a[1])-dy*(p[0]-a[0]))/l;});
+ assert(footprint.every(p=>planes.every(f=>f(p)>=-1e-8)),'partition footprint must be convex');
+ const polygonArea=p=>p.length<3?0:Math.abs(p.slice(1,-1).reduce((n,b,i)=>{const a=p[0],c=p[i+2];return n+(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);},0))/2;
+ const clean=p=>{const out=[];for(const q of p)if(!out.length||Math.hypot(q[0]-out.at(-1)[0],q[1]-out.at(-1)[1])>1e-9)out.push(q);if(out.length>1&&Math.hypot(out[0][0]-out.at(-1)[0],out[0][1]-out.at(-1)[1])<=1e-9)out.pop();return out;};
+ let removed=0;
+ legacy.rings=legacy.rings.flatMap(raw=>{
+  let inside=clean(raw),parts=[];
+  const total=polygonArea(inside);
+  for(const f of planes){
+   if(inside.length<3)break;
+   const yes=[],no=[];
+   for(let i=0;i<inside.length;i++){
+    const a=inside[i],b=inside[(i+1)%inside.length],u=f(a),v=f(b),A=u>=0,B=v>=0;
+    (A?yes:no).push(a);
+    if(A!==B){const t=u/(u-v),q=a.map((x,j)=>x+(b[j]-x)*t);yes.push(q);no.push(q);}
+   }
+   inside=clean(yes);const outside=clean(no);if(polygonArea(outside)>1e-10)parts.push(outside);
+  }
+  const loss=polygonArea(inside);
+  if(loss<=1e-10)return [raw];
+  assert(Math.abs(total-loss-parts.reduce((n,p)=>n+polygonArea(p),0))<1e-6,'partition legacy ownership area conservation');
+  removed+=loss;
+  return parts.map(p=>[...p,p[0]]);
+ });
+ r.office_living_partition_audit={body_id:id,legacy_section_id:legacy.id,removed_duplicate_plan_area_mm2:removed,source_living_near_y_mm:livingStart,common_near_y_mm:ln[1],upper_office_skin_height_mm:oz[1]-hi,hidden_closure_verified:false};
+}
+
 function architecturalPlan(r){
- const bodies=r.resolved_geometry?.solids||[],bodyIds=new Set(bodies.map(b=>b.id));
+ const bodies=[...(r.resolved_geometry?.solids||[]),...(r.resolved_geometry?.partial_solids||[])],bodyIds=new Set(bodies.map(b=>b.id));
  const sectionById=new Map(bodies.map(b=>[b.id,prismWallRecord(b,PLAN_CUT_WORLD_Z_MM)]));
  // The plan slices migrated bodies directly; legacy records are projections.
  const legacy=[...r.walls,...r.uncertain_walls],records=legacy.flatMap(w=>bodyIds.has(w.id)?(sectionById.get(w.id)?[sectionById.get(w.id)]:[]):[w]);
@@ -3782,6 +3830,7 @@ function openDatabase(D,db){
  applyArchiveExclusions(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
+ resolveOfficeLivingPartition(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
  const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));

@@ -260,6 +260,40 @@ function verifyResolvedBodies(db,view,engine){
  return result;
 }
 
+
+function verifyPartialPartition(db,view,engine){
+ const r=db.records,plan=view.working.architectural_plan,body=r.resolved_geometry.partial_solids?.find(q=>q.id==='derived-wall-cut-office-living');
+ assert.ok(body&&body.field_verified===false&&body.render_boundary_policy==='existing_opposing_skins_only','Missing bounded common partition');
+ const section=plan.wall_sections.find(q=>q.id===body.id),legacy=plan.wall_sections.find(q=>q.id==='wall-section-12');
+ assert.deepEqual(section.rings,engine.verticalPrismSection(body,plan.cut_height_mm),'Shared partition plan must slice the body');
+ const overlap=wallFloorUnionArea(section,[legacy],[]).raw_union_overlap_mm2;
+ assert.ok(overlap<1e-6,'Legacy wall still owns the common partition area '+overlap);
+ const [on,ln,lf,of]=body.footprint,[lo,hi]=body.vertical_range_mm;
+ const office=r.rooms.find(q=>q.id===4).working;
+ assert.deepEqual(on,[office.anchor[0]+office.near_width_mm,office.anchor[1]]);
+ assert.deepEqual(of,[office.anchor[0]+office.far_width_mm,office.anchor[1]+office.length_mm]);
+ // Existing structural skin is 4 mm above the provisional finished ceiling.
+ assert.equal(hi-lo,2501);
+ const upper=body.unresolved_upper_interval_mm[1];
+ assert.equal(upper-hi,49);
+ assert.equal(upper-lo,office.height_mm);
+ const shell=verifyPrismShell(body,engine.verticalPrismTriangles(body));
+ const samples=[];
+ for(const z of [lo+1,100,500,1000,1500,2200,2450,hi-1,(hi+upper)/2,upper+1]){
+  const expected=[{id:'working-face-15',a:on,b:of,active:z>lo&&z<upper},{id:'face-3438717',a:[ln[0],body.existing_living_skin_y_range_mm[0]],b:[lf[0],body.existing_living_skin_y_range_mm[1]],active:z>lo&&z<hi}];
+  for(const e of expected){
+   const facets=view.working.surfaces.filter(f=>f.entity_id===e.id),actual=meshSection(facets,z).edges;
+   if(e.active){
+    const missing=length(e)-coverage(e,actual,1e-5).matched_mm;
+    const surplus=actual.reduce((n,f)=>n+length(f)-coverage(f,[e],1e-5).matched_mm,0);
+    assert.ok(missing<1e-5&&surplus<1e-5,'Existing partition skin mismatch '+e.id+' at '+z);
+   }else assert.equal(actual.length,0,'Unexpected surface above known interval '+e.id);
+   samples.push({id:e.id,z_mm:z,expected_active:e.active});
+  }
+ }
+ return {id:body.id,legacy_overlap_mm2:overlap,analytical_shell:shell,skin_checks:samples,upper_office_skin_mm:upper-hi,hidden_closure_verified:false};
+}
+
 function fixtures(){
  const eq=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,String(a)+' != '+b);
  const e={a:[0,0],b:[10,0]};
@@ -290,6 +324,7 @@ report.wall_floor_union_fixtures=verifyWallFloorUnionFixtures();
 report.wall_floor_union=auditWallFloorUnion(db,view);
 report.wall_floor_union_limits=['Plan-section material union after subtracting plan openings, not a proof of 3D solid overlap.','Raw and net overlaps are distinct; duplicate coverage is counted once in union.','No reporting threshold of 1 mm²; tiny positive floating-point residuals are diagnostic.'];
 report.resolved_body_checks=verifyResolvedBodies(db,view,win.HomeTwinWorking);
+report.partial_partition=verifyPartialPartition(db,view,win.HomeTwinWorking);
 report.prism_shell_fixtures=verifyPrismFixtures(win.HomeTwinWorking);
 report.wall_component_union=verifyWallComponentUnion(db,view,win.HomeTwinWorking);
 report.resolved_body_shells=db.records.resolved_geometry.solids.map(b=>verifyPrismShell(b,db.records.architecture.find(q=>q.id===b.id).triangles));
@@ -298,6 +333,7 @@ const changed=JSON.parse(read('apartment-db.json')),changedView={};
 changed.records.rooms.find(q=>q.id===4).measurement.exterior_wall_defaults.external_reveal_mm+=10;
 win.HomeTwinWorking.openDatabase(changedView,changed);
 report.resolved_body_mutation_checks=verifyResolvedBodies(changed,changedView,win.HomeTwinWorking);
+report.partial_partition_mutation=verifyPartialPartition(changed,changedView,win.HomeTwinWorking);
 report.resolved_body_mutation_shells=changed.records.resolved_geometry.solids.map(b=>verifyPrismShell(b,changed.records.architecture.find(q=>q.id===b.id).triangles));
 const first=db.records.resolved_geometry.solids.find(q=>q.id==='office-envelope-left-pier-0'),second=changed.records.resolved_geometry.solids.find(q=>q.id===first.id);
 assert.ok(Math.abs(Math.min(...first.footprint.map(p=>p[0]))-Math.min(...second.footprint.map(p=>p[0]))-10)<.01,'Source reveal did not update common solid');
