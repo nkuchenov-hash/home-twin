@@ -401,8 +401,8 @@ assert.ok(seatedAdult&&seatedAdult.room===2&&seatedAdult.parts.length>=18,'Full 
 assert.ok(!r.photo_objects.some(q=>q.id===190018)&&!r.inventory.items.some(q=>q.source_id===190018),'Diagnostic human is not an actual apartment fixture');
 assert.equal(seatedAdult.profile.sitting_height_mm,906);
 assert.equal(seatedAdult.profile.shoulder_breadth_mm,465);
-assert.ok(seatedAdult.diagnostic.contacts.some(q=>q.target==='countertop_over_toilet'),'Current countertop obstructs representative seated torso');
-assert.ok(seatedAdult.diagnostic.estimated_forward_clearance_needed_mm>0,'Missing measured-model seating interference');
+assert.deepEqual(seatedAdult.diagnostic.contacts,[],'Representative seated adult must not intersect surrounding bathroom fixtures');
+assert.equal(seatedAdult.diagnostic.estimated_forward_clearance_needed_mm,0,'Seated adult requires additional clearance');
 const audit=r.bathroom_geometry_audit;
 assert.ok(bath&&audit,'Bathroom audit missing');
 assert.equal(audit.elevation_count,8);
