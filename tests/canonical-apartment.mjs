@@ -25,8 +25,11 @@ const r = db.records;
 // Its middle component is approximate; this is not a direct clear-span survey.
 {
  const s=db.survey,plan=s.plan,side=s.side_window;
- assert.equal(plan.length_status,'owner_accepted_approximate_chain');
- assert.equal(side.frame_width_status,'owner_measured_approximate');
+ assert.equal(plan.length_status,'owner_confirmed_component_chain');
+ assert.equal(plan.length_directly_measured,false);
+ assert.equal(side.frame_width_status,'owner_measured');
+ assert.equal(side.frame_width_observation.id,'HT-Z2-B01-06');
+ assert.equal(side.frame_width_observation.value_mm,side.frame_width_mm);
  const components=[side.end_corner_to_window_mm,side.frame_width_mm,side.window_to_entrance_wall_mm];
  assert.ok(components.every(v=>Number.isFinite(v)&&v>0));
  assert.deepEqual(plan.length_candidate_components_mm,components);
@@ -44,7 +47,9 @@ const r = db.records;
  assert.ok(Math.abs(far-near-total)<.001,'Office physical floor length');
  const dim=result.working.architectural_plan.room_dimensions.find(q=>q.room_id===4&&q.axis===1);
  assert.ok(dim&&Math.abs(dim.length_mm-total)<.001);
- assert.equal(dim.source_status,'owner_approximate','Calculated chain must not be presented as a precise direct measurement');
+ assert.equal(dim.source_status,'calculated','Calculated chain must not be presented as a precise direct measurement');
+ const width=r.measurements.find(q=>q.id===-15);
+ assert.equal(width.source_status,'measured');assert.equal(width.observed_mm,side.frame_width_mm);
  console.log('PASS: owner-reaffirmed office longitudinal chain, physical floor, active frame and plan agree');
 }
 
