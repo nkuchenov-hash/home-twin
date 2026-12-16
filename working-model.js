@@ -5655,7 +5655,7 @@ function restoreCorridorCeilingWallFaces(db){
 function reconcileCorridorEntryCeilingWallFaces(db){
  const r=db.records,c=r.corridor_ceiling_datum_audit;
  if(!c)return;
- const Z=c.working_ceiling_world_z_mm,ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958","face-3436650","face-3438705"],source=r.corridor_ceiling_wall_source={},contacts=[];
+ const Z=c.working_ceiling_world_z_mm,ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958","face-3436650","face-3438705","face-3438733"],source=r.corridor_ceiling_wall_source={},contacts=[];
  for(const id of ids){
   const q=r.architecture.find(q=>q.id===id);
   assert(q?.triangles.length&&!q.render_suppressed_by,'Corridor entry existing face '+id);
@@ -5687,6 +5687,38 @@ function reconcileCorridorEntryCeilingWallFaces(db){
   Object.assign(g,{rings:[p.rings],width:p.width,height:p.height,plane_offset:(west?-1:1)*tris[0][0][0],source_status:'derived_from_canonical_3d_face_projection'});
  }
  r.corridor_ceiling_wall_contact_audit={ceiling_id:c.ceiling_id,contacts,field_verified:false,hidden_construction_verified:false};
+}
+
+// CORE-P61i: rebuild the office-side door elevation from the active wall
+// skins and the installed frame, never from the three suppressed archive faces.
+function reconcileOfficeHeaderElevation(db){
+ const r=db.records,header=r.architecture.find(q=>q.id==='face-3438733');
+ const wallIds=['face-3438733','office-corridor-retained-skin-left','office-corridor-retained-skin-right'];
+ const walls=wallIds.map(id=>r.architecture.find(q=>q.id===id));
+ assert(walls.every(q=>q?.triangles.length&&!q.render_suppressed_by),'Office header active wall skins');
+ const plane=header.triangles[0][0][1],wallTris=walls.flatMap(q=>q.triangles);
+ assert(wallTris.flat().every(p=>Math.abs(p[1]-plane)<1e-7),'Office header common finished plane');
+ const groups=[{kind:'wall',ids:wallIds,tris:wallTris}];
+ const prefix='office-entry-shared-frame-';
+ for(const part of ['jamb-left','jamb-right','jamb-head','trim-room-left','trim-room-right','trim-room-head']){
+  const meshes=r.architecture.filter(q=>!q.render_suppressed_by&&(q.id===prefix+part+'-edges'||q.id.startsWith(prefix+part+'-texture-')));
+  assert(meshes.length,'Office elevation installed component '+part);
+  const y=Math.min(...meshes.flatMap(q=>q.triangles.flat().map(p=>p[1])));
+  const visible=meshes.map(q=>({id:q.id,tris:q.triangles.filter(t=>t.every(p=>Math.abs(p[1]-y)<1e-7)&&area(t.map(p=>[p[0],p[2]]))>1e-8)})).filter(q=>q.tris.length);
+  if(!visible.length){assert(part==='jamb-head','Office elevation missing front face '+part);continue;}
+  groups.push({kind:part,ids:visible.map(q=>q.id),tris:visible.flatMap(q=>q.tris)});
+ }
+ const pts=groups.flatMap(q=>q.tris.flat()),lo=Math.min(...pts.map(p=>p[0])),hi=Math.max(...pts.map(p=>p[0]));
+ const rings=groups.map(q=>{
+  const localLo=Math.min(...q.tris.flat().map(p=>p[0])),p=projectedWallOutline(q.tris,0);
+  return p.rings.map(ring=>ring.map(p=>[p[0]+localLo-lo,p[1]]));
+ });
+ const height=Math.max(...pts.map(p=>p[2]))-Math.min(...pts.map(p=>p[2]));
+ for(const id of ['232','238','245','246']){
+  const g=r.elevations.find(q=>q.id===id)?.geometry;
+  assert(g,'Office header elevation '+id);
+  Object.assign(g,{rings,width:hi-lo,height,plane_offset:plane,source_status:'derived_from_active_wall_and_installed_frame_projection',active_source_groups:groups.map(q=>({kind:q.kind,ids:q.ids})),field_verified:false});
+ }
 }
 
 function reconcileFinalRoomAreas(db){
@@ -6934,6 +6966,7 @@ function openDatabase(D,db){
  removeCupboardEdgeFacetDuplicates(db);
  auditWardrobeRightCapOwnership(db);
  retainOfficeCorridorWallSkins(db.records);
+ reconcileOfficeHeaderElevation(db);
  deriveBalconyPartitionEvidence(db.records);
  completeKitchenCheckerboard(db);
  completeKitchenBaseboard(db);

@@ -1542,7 +1542,7 @@ assert.deepEqual(inspectCorridorCeilingContacts(reopened,reopenedView),report.co
 // elevations with their preserved physical source, not a copied height.
 function verifyCorridorEntryUpperFaces(db,view){
  const r=db.records,a=r.corridor_ceiling_wall_contact_audit,Z=r.corridor_ceiling_datum_audit.working_ceiling_world_z_mm;
- const ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958","face-3436650","face-3438705"];
+ const ids=["face-3435117","face-3435868","face-3435178","face-3435161","face-3435854","face-3439933","face-3439958","face-3436650","face-3438705","face-3438733"];
  const vertices=id=>view.working.surfaces.filter(q=>q.entity_id===id).flatMap(q=>q.pts);
  const keys=pts=>[...new Set(pts.map(p=>p.join(',')))].sort();
  assert.deepEqual(a.contacts.map(q=>q.id),ids);
@@ -1619,6 +1619,43 @@ assert.deepEqual(verifyCorridorWestElevations(reopened,reopenedView),report.corr
 const loweredWest={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3436650'?{...q,pts:q.pts.map(p=>Math.abs(p[2]-eastZ)<EPS?[p[0],p[1],p[2]-2]:p)}:q)}};
 assert.throws(()=>verifyCorridorEntryUpperFaces(db,loweredWest),/Corridor entry upper face differs/);
 assert.throws(()=>verifyCorridorWestElevations(db,loweredWest),/Corridor west elevation area differs/);
+
+// CORE-P61i: independent emitted projection area and opening check.
+function verifyOfficeHeaderElevation(db,view){
+ const r=db.records,ids=['232','238','245','246'],suppressed=['face-3438863','face-3438929','face-3438935'];
+ const signed=ring=>ring.reduce((n,p,i)=>{const q=ring[(i+1)%ring.length];return n+p[0]*q[1]-p[1]*q[0];},0)/2;
+ const contains=(p,ring)=>ring.reduce((v,a,i)=>{const b=ring[(i+1)%ring.length];return (a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]?!v:v;},false);
+ const active=view.working.surfaces;
+ assert.ok(!active.some(q=>suppressed.includes(q.entity_id)),'Office suppressed archive face emitted');
+ const wallIds=['face-3438733','office-corridor-retained-skin-left','office-corridor-retained-skin-right'];
+ const wall=active.filter(q=>wallIds.includes(q.entity_id)),p=wall.flatMap(q=>q.pts),lo=Math.min(...p.map(p=>p[0])),hi=Math.max(...p.map(p=>p[0]));
+ const z0=Math.min(...p.map(p=>p[2])),z1=Math.max(...p.map(p=>p[2]));
+ const Z=r.corridor_ceiling_datum_audit.working_ceiling_world_z_mm;
+ assert.ok(Math.abs(z1-Z)<EPS,'Office header upper contact missing');
+ const opening=r.door_aperture_evidence.find(q=>q.entity_id==='office-detail-door'),xs=opening.plan_cut.ring.map(p=>p[0]),mid=(Math.min(...xs)+Math.max(...xs))/2-lo;
+ return ids.map(id=>{
+  const g=r.elevations.find(q=>q.id===id).geometry,groups=g.active_source_groups;
+  assert.deepEqual(groups[0].ids,wallIds);
+  assert.deepEqual(groups.map(q=>q.kind),['wall','jamb-left','jamb-right','trim-room-left','trim-room-right','trim-room-head']);
+  assert.ok(Math.abs(g.width-(hi-lo))<EPS&&Math.abs(g.height-(z1-z0))<EPS,'Office elevation envelope mismatch');
+  assert.ok(Math.abs(g.plane_offset-p[0][1])<EPS,'Office elevation plane mismatch');
+  const areas=groups.map((q,i)=>{
+   const meshes=active.filter(f=>q.ids.includes(f.entity_id));assert.ok(meshes.length&&!q.ids.some(id=>suppressed.includes(id)),'Office elevation active mesh missing');
+   const y=Math.min(...meshes.flatMap(f=>f.pts.map(p=>p[1]))),front=meshes.filter(f=>f.pts.every(p=>Math.abs(p[1]-y)<EPS));
+   const emitted=front.reduce((a,f)=>a+Math.abs(signed(f.pts.map(p=>[p[0]-lo,p[2]]))),0);
+   const outline=g.rings[i].reduce((a,ring)=>a+Math.abs(signed(ring)),0);
+   assert.ok(Math.abs(emitted-outline)<1e-5,'Office elevation projected area mismatch '+id+' '+q.kind);
+   assert.ok(!g.rings[i].some(ring=>contains([mid,1000],ring)),'Office elevation blocks door opening '+id);
+   return outline;
+  });
+  assert.ok(g.rings[0].some(ring=>contains([mid,2300],ring)),'Office elevation header absent');
+  return {id,width_mm:g.width,height_mm:g.height,projected_component_areas_mm2:areas};
+ });
+}
+report.office_header_elevation=verifyOfficeHeaderElevation(db,view);
+assert.deepEqual(verifyOfficeHeaderElevation(reopened,reopenedView),report.office_header_elevation);
+const loweredOffice={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3438733'?{...q,pts:q.pts.map(p=>Math.abs(p[2]-eastZ)<EPS?[p[0],p[1],p[2]-2]:p)}:q)}};
+assert.throws(()=>verifyOfficeHeaderElevation(db,loweredOffice),/Office header upper contact missing/);
 
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
