@@ -3523,7 +3523,23 @@ function resolveOfficeLivingPartition(db){
   removed+=loss;
   return parts.map(p=>[...p,p[0]]);
  });
- r.office_living_partition_audit={body_id:id,legacy_section_id:legacy.id,removed_duplicate_plan_area_mm2:removed,source_living_near_y_mm:livingStart,common_near_y_mm:ln[1],upper_office_skin_height_mm:oz[1]-hi,hidden_closure_verified:false};
+ // A near-coincident archival return triangle is covered by the working
+ // office-side return. Preserve the source and recompute suppression on load.
+ const returnFace=r.architecture.find(q=>q.id==='working-face-2'),archiveReturn=r.architecture.find(q=>q.id==='face-3439142');
+ let returnOverlap={source_id:'face-3439142',replacement_id:'working-face-2',suppressed:false};
+ if(archiveReturn?.render_suppressed_by==='working-face-2')delete archiveReturn.render_suppressed_by;
+ if(returnFace&&archiveReturn){
+  const pts=returnFace.triangles.flat(),oldPts=archiveReturn.triangles.flat(),[a,A]=ext(pts,0),[z,Z]=ext(pts,2),y=pts[0][1];
+  const tolerance=.01; // Coordinate equivalence, not a construction tolerance.
+  const projectedArea=triangles=>triangles.reduce((sum,t)=>sum+Math.abs((t[1][0]-t[0][0])*(t[2][2]-t[0][2])-(t[2][0]-t[0][0])*(t[1][2]-t[0][2]))/2,0);
+  const maxPlaneError=Math.max(...oldPts.map(p=>Math.abs(p[1]-y)));
+  const rectangular=returnFace.triangles.length===2&&new Set(pts.map(p=>p[0]+','+p[2])).size===4&&pts.every(p=>(p[0]===a||p[0]===A)&&(p[2]===z||p[2]===Z)&&Math.abs(p[1]-y)<1e-8)&&Math.abs(projectedArea(returnFace.triangles)-(A-a)*(Z-z))<1e-6;
+  if(rectangular&&oldPts.length&&maxPlaneError<=tolerance&&oldPts.every(p=>p[0]>=a&&p[0]<=A&&p[2]>=z&&p[2]<=Z)){
+   returnOverlap={...returnOverlap,suppressed:true,max_plane_error_mm:maxPlaneError,covered_projected_area_mm2:projectedArea(archiveReturn.triangles)};
+   archiveReturn.render_suppressed_by=returnFace.id;
+  }
+ }
+ r.office_living_partition_audit={body_id:id,legacy_section_id:legacy.id,removed_duplicate_plan_area_mm2:removed,source_living_near_y_mm:livingStart,common_near_y_mm:ln[1],upper_office_skin_height_mm:oz[1]-hi,office_return_overlap:returnOverlap,hidden_closure_verified:false};
 }
 
 function architecturalPlan(r){
