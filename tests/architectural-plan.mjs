@@ -552,3 +552,14 @@ console.log('Lower wardrobe pier and plywood contact, aligned piers and 780 mm p
  assert.ok(Math.abs(r.rooms.find(q=>q.id===3).measurement.entrance_zone.working_width_residual_mm)<.001,'Entrance width changed');
 }
 console.log('Shared corridor/cupboard and shower floor nodes verified');
+
+ // The 1 mm physical end step at the shower/east facade must use the exact
+ // source vertices in both wall records; otherwise the union loses an edge.
+ {
+  const pts=r.architecture.find(q=>q.id==='face-3435710').triangles.flat();
+  const x=pts[0][0],ys=[...new Set(pts.map(q=>q[1]))].sort((a,b)=>a-b);
+  assert.equal(ys.length,2);
+  assert.ok(Math.abs(ys[1]-ys[0]-1)<1e-8);
+  for(const [id,y] of [['wall-section-0',ys[0]],['wall-section-2',ys[1]]])assert.ok(p.wall_sections.find(q=>q.id===id).rings.flat().some(q=>q[0]===x&&q[1]===y),'Shared shower facade endpoint lost '+id);
+ }
+ console.log('Exact shower facade end step and shared vertices passed');
