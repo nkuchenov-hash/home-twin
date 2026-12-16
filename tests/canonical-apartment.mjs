@@ -1228,6 +1228,13 @@ for(const id of [65,66,67,68,85]){assert.ok(!r.objects.some(q=>q.id===id),'Obsol
 const hallRack=r.photo_objects.find(q=>q.id===13128);
 assert.ok(hallRack?.parts.length>30&&engine.isHideableFurniture(hallRack),'Existing hall tree missing from furniture');
 assert.equal(hallRack.actual_dimensions_mm,null,'Do not certify photo-estimated rack dimensions');
+assert.equal(hallRack.part_roles.filter(x=>x==='horizontal_grain_hook_board').length,3);
+assert.equal(hallRack.part_roles.filter(x=>x==='upper_hook').length,8);
+assert.equal(hallRack.part_roles.filter(x=>x==='lower_hook').length,8);
+assert.ok(hallRack.parts.every((p,i)=>!['upper_hook','lower_hook'].includes(hallRack.part_roles[i])||p[7]?.shape==='tube_path'));
+assert.deepEqual(hallRack.working_dimensions_mm,[1560,339,2020]);
+assert.ok(read('office-update-loader.js').includes('col=htRackFinish(col,color.rgb,world,nn,objectId)'),'Hall rack grain not wired to renderer');
+
 assert.ok(r.architecture.some(q=>q.id==='entry-kitchen-globe-preview'&&q.room_id===3),'Second hall globe missing');
 assert.ok(r.photo_objects.some(q=>q.id===13129&&!engine.isHideableFurniture(q)),'Second pendant suspension must remain visible');
 const shell=read('index.html');

@@ -456,6 +456,18 @@ vec4 htSofaSample(vec2 uv){
 }
 float htSofaCloth(vec2 uv){return htSofaSample(uv).a;}
 vec3 htSofaPrint(vec2 uv){return htSofaSample(uv).rgb;}
+float htRackHash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
+float htRackNoise(vec2 q){vec2 i=floor(q),f=fract(q);f=f*f*(3.0-2.0*f);return mix(mix(htRackHash(i),htRackHash(i+vec2(1,0)),f.x),mix(htRackHash(i+vec2(0,1)),htRackHash(i+vec2(1,1)),f.x),f.y);}
+vec3 htRackFinish(vec3 col,vec3 source,vec3 p,vec3 n,int id){
+ if(id!=13128||source.r<source.g*1.35||source.g<source.b*1.18)return col;
+ bool horiz=source.r>.63&&source.g>.34;
+ vec2 uv=abs(n.z)>.5?vec2(p.y,p.x):(horiz?vec2(p.y,p.z):vec2(p.z,p.y));
+ float row=floor(uv.y/47.0);float joint=1.0-smoothstep(.15,.85,abs(mod(uv.y,47.0)-23.5));
+ float block=htRackHash(vec2(floor((uv.x+htRackHash(vec2(row,3.0))*180.0)/210.0),row));
+ float grain=htRackNoise(vec2(uv.x/85.0,uv.y/2.1));float broad=htRackNoise(vec2(uv.x/230.0,uv.y/15.0));
+ float tint=.84+.18*grain+.18*broad+.12*(block-.5)-.055*joint;
+ return clamp(col*tint,0.,1.);
+}
 vec3 htSofaFinish(vec3 col,vec3 source,vec3 p,vec3 n,int id){if(id!=1008)return col;vec3 w=pow(abs(n),vec3(4.0));w/=max(dot(w,vec3(1.0)),.001);if(source.g>source.r*1.12&&source.g>source.b*1.12){vec3 tint=htSofaPrint(p.yz/21.0)*w.x+htSofaPrint(p.xz/21.0)*w.y+htSofaPrint(p.xy/21.0)*w.z;return tint*clamp(length(col)/max(length(source),.01),.45,1.3);}if(source.b<=source.r*1.10||source.g<=source.r*1.10)return col;return source*(.86+.25*max(dot(normalize(n),normalize(vec3(-.4,-.5,.75))),0.0));}
 `;
   return {glsl,pixels};
@@ -489,7 +501,7 @@ vec3 htSofaFinish(vec3 col,vec3 source,vec3 p,vec3 n,int id){if(id!=1008)return 
  patchBathroomReflectionShader(html,sofaGLSL=this.sofaMaterialSource().glsl){
   return html.replace('out vec4 outColor;void main(){',"uniform vec3 eye;uniform bool htMirrorPass,htMirrorReady;uniform float htMirrorPlane;uniform vec2 htMirrorViewport;uniform sampler2D htMirrorImage;\nvec3 htBathMetal(vec3 base,vec3 n,vec3 v,int id){\n bool chrome=id==1021;bool brass=(id==1015||id==1027||id==1034)&&base.r>.49&&base.g>.35&&base.b<.40;\n if(!chrome&&!brass)return base;\n vec3 r=reflect(-normalize(v),normalize(n));float stripe=.25+.60*smoothstep(-.30,.25,r.z)+.15*pow(abs(r.x),5.);\n float glint=pow(max(0.,dot(r,normalize(vec3(-.25,-.4,.88)))),24.);\n vec3 tint=chrome?vec3(.82,.83,.82):vec3(.82,.65,.31);\n return clamp(tint*(stripe+.42*glint),0.,1.);\n}"+sofaGLSL+"out vec4 outColor;void main(){if(htMirrorPass&&(objectId==1016||world.y>htMirrorPlane+.6))discard;")
    .replace('vec3 nn=length(smoothN)>.5?normalize(smoothN):n;',"if(objectId==1016&&htMirrorReady&&!htMirrorPass&&!clay&&!chosen&&world.y<htMirrorPlane+2.){outColor=vec4(texture(htMirrorImage,gl_FragCoord.xy/htMirrorViewport).rgb*.92+vec3(.018),1.);return;}vec3 nn=length(smoothN)>.5?normalize(smoothN):n;")
-   .replace('if(chosen)col=mix(col,vec3(.95,.57,.20),.5);',"if(!clay){col=htBathMetal(col,nn,eye,objectId);col=htSofaFinish(col,color.rgb,world,nn,objectId);}if(chosen)col=mix(col,vec3(.95,.57,.20),.5);");
+   .replace('if(chosen)col=mix(col,vec3(.95,.57,.20),.5);',"if(!clay){col=htBathMetal(col,nn,eye,objectId);col=htSofaFinish(col,color.rgb,world,nn,objectId);col=htRackFinish(col,color.rgb,world,nn,objectId);}if(chosen)col=mix(col,vec3(.95,.57,.20),.5);");
  },
  // Perspective-rectified grain from the owner's actual bathroom floor photograph.
  // 16x32 normalized luminance samples; canonical geometry remains the sole source of joints.
