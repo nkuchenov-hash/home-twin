@@ -852,6 +852,40 @@ function syncBathroomMeasuredAssembly(db,X,Y,rear,z0){
   o.plan_rings=rectangleOutline(o.parts.map(([x,y,z,w,d])=>[x,y,x+w,y+d]));
  }
 }
+// Bath-photo-01/05/06: tiled ledge beneath the radiator abuts the
+// shaft, and the paper holder and brush hang on the shaft return.
+// Hidden end and front alignment remain working photo estimates.
+function syncBathroomRadiatorLedge(db,X,Y,x,z0){
+ const r=db.records,s=r.bathroom_shaft_survey,layout=s.radiator_ledge_photo_layout;
+ const ledge=r.photo_objects.find(q=>q.id===1024),rad=r.photo_objects.find(q=>q.id===1023),access=r.photo_objects.find(q=>q.id===1035),tub=r.objects.find(q=>q.id===1);
+ if(!layout||!ledge||!rad||!tub)return;
+ const protectedObject=o=>o.field_verified===true||o.actual_coordinates_mm!=null||o.actual_dimensions_mm!=null;
+ const bounds=o=>{o.preview_bounds=[Array.from({length:3},(_,j)=>Math.min(...o.parts.map(p=>p[j]))),Array.from({length:3},(_,j)=>Math.max(...o.parts.map(p=>p[j]+p[j+3])))];o.plan_rings=rectangleOutline(o.parts.map(([a,b,z,w,d])=>[a,b,a+w,b+d]));};
+ if(!protectedObject(ledge)){
+  const apron=r.photo_objects.find(q=>q.id===1030),start=Math.max(tub.max[1],...(apron?.parts||[]).map(p=>p[1]+p[4]))+layout.working_tub_end_gap_mm;
+  const back=x+2,front=layout.actual_front_from_window_wall_mm==null?X:x+layout.actual_front_from_window_wall_mm,height=layout.actual_height_mm??layout.working_height_mm;
+  assert(front>back&&Y>start&&height>0,'bathroom radiator ledge photo constraints');
+  ledge.parts=[[back,start,z0,front-back,Y-start,height,ledge.parts[0][6]]];
+  ledge.geometry_status='photo_estimate_aligned_to_shaft_and_tub_not_measured';
+  ledge.anchor='По фото: плиточный уступ под радиатором до торца шахты; передний край рабоче совмещён с плоскостью шахты, скрытый край у ванны не обмерен.';
+  ledge.tile_finish={tile_dimensions_mm:r.bathroom_tile_profile.measured_tile_dimensions_mm,grout_mm:r.bathroom_tile_profile.measured_grout_mm,grid_origin_mm:[back,Y,z0],source_refs:layout.source_refs,layout_status:'window_wall_grid_alignment_photo_estimate_not_measured'};
+  bounds(ledge);
+ }
+ if(access&&!protectedObject(access)&&[4,5].includes(access.parts.length)){
+  const [paper,roll,cup,handle]=access.parts,dy=Y-.1-Math.max(paper[1]+paper[4],roll[1]+roll[4]),paperDx=x+layout.working_paper_center_from_wall_mm-(paper[0]+paper[3]/2);
+  const cupRearGap=layout.working_brush_bracket_projection_mm,dx=x+layout.working_brush_center_from_wall_mm-(cup[0]+cup[3]/2),cy=Y-cupRearGap-(cup[1]+cup[4]);
+  const move=(p,a,b)=>[p[0]+a,p[1]+b,...p.slice(2)];
+  const c=move(cup,dx,cy),h=move(handle,dx,cy),p=move(paper,paperDx,dy),q=move(roll,paperDx,dy);
+  const bracketW=28,bracketH=22,bracketX=c[0]+c[3]/2-bracketW/2,bracketZ=c[2]+c[5]*.76;
+  access.parts=[p,q,c,h,[bracketX,c[1]+c[4]-1,bracketZ,bracketW,cupRearGap+.9,bracketH,'#a78b4b']];
+  access.part_shapes=['box','box','box','box','box'];
+  access.wall_sides=['shaft_return'];
+  access.anchor='Держатель бумаги и подвесной ёршик на торце шахты по фото 01/05; высота и положение оценочные.';
+  access.geometry_status='photo_estimate_mounted_on_shaft_return_not_measured';
+  bounds(access);
+ }
+}
+
 function applyBathroomShaftSurvey(db){
  const r=db.records,s=r.bathroom_shaft_survey,room=r.rooms.find(q=>q.id===2),f=r.floors.find(q=>q.id===room?.geometry?.floor_id);
  if(!s||!f||s.archive_floor_ring?.length!==10)return false;
@@ -864,6 +898,7 @@ function applyBathroomShaftSurvey(db){
  const sr=[[x,Y],[X,Y],[X,y],[x,y],[x,Y]],id=s.id;
  r.walls=r.walls.filter(w=>w.id!==id);r.walls.push({id,rings:[sr],room_ids:[2],source_status:'owner_measured_finished_enclosure_archived_anchor',field_verified:false,dimensions_mm:{depth:s.depth_mm,width_range:s.width_range_mm,working_width:s.working_width_mm},vertical_range_mm:[z0,z1],source_refs:[s.photo_reference],material:s.material,hidden_construction_status:'unknown'});
  syncBathroomMeasuredAssembly(db,X,Y,y,z0);
+ syncBathroomRadiatorLedge(db,X,Y,x,z0);
  const triangles=[],hp=s.hatch_position_mm,hm=s.hatch_dimensions_mm,hr=s.hatch_recess_geometry;
  const quad=(A,B,C,D)=>[[A,B,C],[A,C,D]],plane=(x,a,b,c,d)=>quad([x,b,c],[x,a,c],[x,a,d],[x,b,d]);
  const ya=hp?.horizontal_start_world_y_mm,yb=ya+hm?.width,za=z0+hp?.bottom_above_floor_mm,zb=z0+hp?.top_above_floor_mm;

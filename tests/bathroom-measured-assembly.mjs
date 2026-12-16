@@ -103,3 +103,40 @@ console.log('Bathroom robe wall contact, draped mesh and idempotence passed');
  }
  console.log('Bathroom photo layout, preserved measurements and seated clearance regression passed');
 }
+
+
+// Owner's screenshot: the separate wide smooth platform and floating
+// accessories were wrong. Use the measured shaft reference and same tiles,
+// not a new unverified measurement or visual-only shifted mesh.
+{
+ const d0=load(),r0=run(d0),o=id=>r0.photo_objects.find(q=>q.id===id);
+ const s0=r0.bathroom_shaft_survey,layout=s0.radiator_ledge_photo_layout;
+ const [x,y]=s0.archive_floor_ring[6],X=x+s0.depth_mm,Y=y-s0.working_width_mm;
+ const ledge=o(1024),a=ledge.parts[0],brush=o(1035);
+ close(a[0]+a[3],X);close(a[1]+a[4],Y);
+ assert.ok(a[3]<205,'Old projecting platform remains');
+ assert.equal(ledge.actual_dimensions_mm,null);
+ assert.equal(layout.actual_front_from_window_wall_mm,null);
+ assert.deepEqual(ledge.tile_finish.tile_dimensions_mm,[180,115]);
+ assert.equal(ledge.tile_finish.grout_mm,3);
+ assert.deepEqual(brush.wall_sides,['shaft_return']);
+ close(brush.parts[0][1]+brush.parts[0][4],Y-.1);
+ close(brush.parts[4][1]+brush.parts[4][4],Y-.1);
+ assert.ok(brush.parts[2][2]>a[2]+a[5]);
+ assert.deepEqual(r0.bathroom_geometry_audit.collision_candidates,[]);
+ assert.deepEqual(r0.bathroom_geometry_audit.outside_footprint_candidates,[]);
+ const verts=mesh(a,ledge,0);
+ assert.ok(verts.length>100,'Missing tiled ledge mesh');
+ assert.ok(verts.every(v=>v.slice(0,6).every(Number.isFinite)));
+ const front=verts.filter(v=>Math.abs(v[0]-X)<1e-6);
+ assert.ok(front.some(v=>JSON.stringify(v[6])===JSON.stringify(rgb('#514b45'))),'Missing front grout');
+ assert.ok(front.some(v=>JSON.stringify(v[6])===JSON.stringify(rgb('#f1eee8'))),'Missing tile front');
+ const top=verts.filter(v=>Math.abs(v[2]-a[2]-a[5])<1e-6);
+ assert.ok(top.some(v=>JSON.stringify(v[6])===JSON.stringify(rgb('#514b45'))),'Missing top grout');
+ const snapshot=JSON.stringify([ledge.parts,brush.parts,ledge.tile_finish]);
+ run(d0);assert.equal(JSON.stringify([o(1024).parts,o(1035).parts,o(1024).tile_finish]),snapshot);
+ const changed=load();changed.records.bathroom_shaft_survey.radiator_ledge_photo_layout.actual_front_from_window_wall_mm=150;
+ const c=run(changed).photo_objects.find(q=>q.id===1024).parts[0];
+ close(c[0]+c[3],x+150);
+ console.log('Bathroom radiator ledge, ceramic joints and shaft-mounted accessories passed');
+}
