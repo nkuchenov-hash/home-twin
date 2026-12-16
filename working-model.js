@@ -1612,7 +1612,7 @@ function rightWallSurfaces(db){
   }else add([[...a,z0],[...b,z0],[...b,z1],[...a,z1]]);}
   for(const z of [z0,z1])for(const pts of triangulateFace([(north&&z===z0?north.original_far_ring.slice(0,-1):p).map(q=>[...q,z])],[0,0,1]))add(pts);
  }
- for(const w of records)for(const pts of w.living_finished_upper_skin?.faces||[])out.push({pts,color:[35,65,52,255],kind:'wall',status:'owner_confirmed_height_existing_visible_wall_skin_hidden_top_unverified',entity_id:w.id});
+ for(const w of records)for(const pts of [...(w.living_finished_upper_skin?.faces||[]),...(w.kitchen_finished_upper_skin?.faces||[])])out.push({pts,color:[35,65,52,255],kind:'wall',status:'owner_confirmed_height_existing_visible_wall_skin_hidden_top_unverified',entity_id:w.id});
  return out;
 }
 
@@ -5454,6 +5454,52 @@ function syncKitchenWorkingCeiling(db){
  room.geometry.ceiling={height_mm:obs.height_mm,actual_height_mm:room.ceiling_actual_mm??null,world_z_mm:Z,area_m2:A,source_status:'owner_directed_uniform_working_height_floor_extent_not_field_verified',source_refs:[obs.id,base.id],layout_verified:false,construction_type:null,wall_contacts_verified:false};
 }
 
+// CORE-P61c: restore the pre-height runtime source before any archive
+// reconciliation. The persisted survey and database are never rewritten.
+function restoreKitchenCeilingWallFaces(db){
+ const r=db.records;
+ for(const [id,triangles] of Object.entries(r.kitchen_ceiling_wall_source||{})){
+  const q=r.architecture.find(q=>q.id===id);
+  if(q){q.triangles=triangles;delete q.kitchen_finished_height;}
+ }
+ delete r.kitchen_ceiling_wall_source;
+ delete r.kitchen_ceiling_wall_contact_audit;
+ for(const w of r.walls)delete w.kitchen_finished_upper_skin;
+}
+// Extend existing kitchen-facing upper edges, not opening heads or walls
+// outside the floor boundary. Hidden construction remains unverified.
+function reconcileKitchenCeilingWallFaces(db){
+ const r=db.records,room=r.rooms.find(q=>q.id===7),c=room.geometry.ceiling;
+ if(!c)return;
+ const [x,y,X,Y]=room.geometry.bounds,Z=c.world_z_mm;
+ const specs=[
+  ['face-3440163',1,y,x,X],['face-3435013',1,y,x,X],
+  ['face-3440198',1,y,x,X],['face-3440192',1,y,x,X],
+  ['face-3440259',1,y,x,X],['kitchen-south-east-return',1,y,x,X],
+  ['face-3439640',0,X,y,Y],['face-3440211',0,X,y,Y],
+  ['face-3440219',1,Y,x,X]
+ ];
+ const contacts=[],source=r.kitchen_ceiling_wall_source={};
+ for(const [id,axis,plane,lo,hi] of specs){
+  const q=r.architecture.find(q=>q.id===id);
+  assert(q?.triangles.length&&!q.render_suppressed_by,'Kitchen ceiling existing face '+id);
+  const local=t=>t.every(p=>Math.abs(p[axis]-plane)<1e-6&&p[1-axis]>=lo-1e-6&&p[1-axis]<=hi+1e-6);
+  const selected=q.triangles.filter(local),top=Math.max(...selected.flat().map(p=>p[2]));
+  assert(selected.length&&top>Z-100&&top<=Z+1e-6,'Kitchen ceiling source upper edge '+id);
+  source[id]=q.triangles;
+  q.triangles=q.triangles.map(t=>local(t)?t.map(p=>Math.abs(p[2]-top)<1e-6?[p[0],p[1],Z]:p):t);
+  q.kitchen_finished_height={source_ref:db.survey.uniform_finished_ceiling.id,archive_top_world_z_mm:top,working_top_world_z_mm:Z,hidden_construction_verified:false};
+  contacts.push({id,archive_top_world_z_mm:top,working_top_world_z_mm:Z,extension_mm:Z-top});
+ }
+ const w=r.walls.find(q=>q.id==='wall-living-right-core'),ring=w.rings[0],top=w.vertical_range_mm[1];
+ const sides=ring.slice(0,-1).map((a,i)=>[a,ring[i+1]]).filter(([a,b])=>a[0]===x&&b[0]===x&&Math.min(a[1],b[1])===y&&Math.max(a[1],b[1])===Y);
+ assert(sides.length===1&&top>Z-100&&top<=Z+1e-6,'Kitchen shared west wall source edge');
+ const [A,B]=sides[0];
+ w.kitchen_finished_upper_skin={source_id:db.survey.uniform_finished_ceiling.id,room_id:7,faces:Z>top?[[[...A,top],[...B,top],[...B,Z],[...A,Z]]]:[],hidden_topology_verified:false};
+ contacts.push({id:w.id,archive_top_world_z_mm:top,working_top_world_z_mm:Z,extension_mm:Z-top});
+ r.kitchen_ceiling_wall_contact_audit={ceiling_id:'ceiling-room-7',contacts,hidden_construction_verified:false,field_verified:false};
+}
+
 function reconcileFinalRoomAreas(db){
  const r=db.records,records=[];
  const net=f=>f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);
@@ -6511,6 +6557,7 @@ function reconstructKitchenCabinetry(db){
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
  restoreOwnerLivingCeiling(db);
+ restoreKitchenCeilingWallFaces(db);
  restoreBedroomEntryDepth(db);
  // Runtime derived bodies must be rebuilt from source on every load.
  delete db.records.resolved_geometry;
@@ -6623,6 +6670,7 @@ function openDatabase(D,db){
  syncBedroomShelfChain(db);
  syncBedroomMeasuredCeiling(db);
  syncKitchenWorkingCeiling(db);
+ reconcileKitchenCeilingWallFaces(db);
  reconcileFinalRoomAreas(db);
  auditBedroomEndWindowDatum(db);
  reconstructSmallCupboardPhoto(db);

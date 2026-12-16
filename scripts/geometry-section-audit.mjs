@@ -1459,6 +1459,20 @@ assert.throws(()=>inspectKitchenCeilingContacts(db,missingKitchenCeiling),/Kitch
 const displacedKitchenCeiling={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='ceiling-room-7'?{...q,pts:q.pts.map(p=>[p[0],p[1],p[2]+2])}:q)}};
 assert.throws(()=>inspectKitchenCeilingContacts(db,displacedKitchenCeiling),/Kitchen ceiling height differs/);
 
+
+// CORE-P61c: independently require full visible upper perimeter on emitted
+// structural surfaces. This is not a closed masonry-volume claim.
+function verifyKitchenUpperContact(db,view){
+ const result=inspectKitchenCeilingContacts(db,view),top=result.slices.at(-1);
+ assert.ok(top.uncovered_mm<1e-6,'Kitchen upper finished perimeter is open');
+ assert.equal(db.records.kitchen_ceiling_wall_contact_audit.hidden_construction_verified,false);
+ return top;
+}
+report.kitchen_upper_contact=verifyKitchenUpperContact(db,view);
+assert.deepEqual(verifyKitchenUpperContact(reopened,reopenedView),report.kitchen_upper_contact);
+const missingKitchenWestUpper={working:{...view.working,surfaces:view.working.surfaces.filter(q=>!(q.entity_id==='wall-living-right-core'&&q.pts.every(p=>p[0]===db.records.rooms.find(r=>r.id===7).geometry.bounds[0])&&q.pts.some(p=>p[2]>2514.070033)))}};
+assert.throws(()=>verifyKitchenUpperContact(db,missingKitchenWestUpper),/Kitchen upper finished perimeter is open/);
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
