@@ -2248,6 +2248,12 @@ function syncFinalLivingDimensions(db){
   if(label)d.label=label;
  };
  set(-9600,[x1,op[1]],[x1,north],['living-entry',f.id],'От фронтальной плоскости двери до оконной стены');
+ const core=r.walls.find(q=>q.id==='wall-living-right-core');
+ if(core){
+  const [a,b,c,d]=bounds(core.rings.flat()),mid=(b+d)/2;
+  set(-9601,[a,b],[a,d],[core.id]);
+  set(-9602,[a,mid],[c,mid],[core.id]);
+ }
  set(-9605,[x0,north],[x1,north],[f.id]);
  set(-9606,[op[0],op[4]],[op[0],north],['living-entry',f.id]);
  set(-9607,[x1,n[1]],[x1,n[3]],[near.id],'Длина ближнего участка общей стены');
@@ -2259,6 +2265,17 @@ function syncFinalLivingDimensions(db){
  set(-9614,[op[0],op[1]],[op[0],op[4]],['living-entry']);
  const y=(op[4]+w.geometry.bounds[3])/2;
  set(-9615,[x0,y],[w.geometry.bounds[0],y],[f.id,'unverified-section-1','unverified-section-2']);
+ // The old 181 mm archived opening is not the active section after the
+ // common facade reconstruction. Use the same opening as the 3D model.
+ const win=r.windows.find(q=>q.id===3437783);
+ if(win?.working_section){
+  const section=win.working_section,opening=l.geometry.openings.find(q=>q.id==='living-window');
+  win.archive_opening_geometry??=JSON.parse(JSON.stringify(win.opening_geometry));
+  win.opening_geometry=opening;
+  win.section.archive_reconciliation_status??=win.section.reconciliation_status;
+  win.section.reconciliation_status=section.source_status;
+  set(-9616,[wnd[0],section.inside_plane_mm],[wnd[0],section.outside_plane_mm],['living-window',win.id],'Глубина оконного проёма (расчётная)');
+ }
  // The far wall has different lengths on its two faces. This elevation is
  // explicitly the living-room side, not the longer balcony-side edge.
  const e=r.elevations.find(q=>q.id===far.id);
@@ -2266,7 +2283,7 @@ function syncFinalLivingDimensions(db){
  e.geometry.width=L;e.geometry.rings=[[[[0,0],[L,0],[L,H],[0,H]]]];
  door.depth_mm=op[4]-op[1];
  w.geometry.display_bounds=w.geometry.bounds.slice();
- r.living_dimension_projection_audit={source_status:'calculated_from_final_geometry_not_field_measured',far_wall_living_side_mm:L,far_wall_other_side_mm:bounds(far.rings[0])[3]-bounds(far.rings[0])[1],door_opening_depth_mm:door.depth_mm,updated_ids:[-9600,-9605,-9606,-9607,-9608,-9610,-9611,-9612,-9613,-9614,-9615]};
+ r.living_dimension_projection_audit={source_status:'calculated_from_final_geometry_not_field_measured',far_wall_living_side_mm:L,far_wall_other_side_mm:bounds(far.rings[0])[3]-bounds(far.rings[0])[1],door_opening_depth_mm:door.depth_mm,updated_ids:[-9600,...(core?[-9601,-9602]:[]),-9605,-9606,-9607,-9608,-9610,-9611,-9612,-9613,-9614,-9615,...(win?.working_section?[-9616]:[])]};
 }
 function auditLivingMeasuredDepth(db){
  const obs=db.survey.living_main_zone_depth;if(!obs)return;

@@ -773,3 +773,30 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
  assert.equal(changed.records.architecture.find(q=>q.id==='common-baseboard-3').working_height_mm,r.baseboard_standard.working_height_mm);
  console.log('Corridor skirting layered union, separate measured height and reopening passed');
 }
+
+
+// E03: do not expose an archived window section as a current dimension.
+// Room opening, engineering window record, shared facade and dimension
+// must all respond to the same actual geometry, never to a copied label.
+{
+ const verify=r=>{
+  const room=r.rooms.find(q=>q.id===5),opening=room.geometry.openings.find(q=>q.id==='living-window'),window=r.windows.find(q=>q.id===3437783),s=window.working_section,d=id=>r.measurements.find(q=>q.id===id);
+  const close=(a,b)=>assert.ok(Math.abs(a-b)<.001,a+' differs from '+b);
+  assert.deepEqual(window.opening_geometry,opening);
+  assert.equal(window.archive_opening_geometry.archive_reveal_mm,181);
+  const box=opening.opening_bounds_world_mm;
+  close(box[1],s.inside_plane_mm);close(box[4],s.outside_plane_mm);
+  close(d(-9616).a[1],box[1]);close(d(-9616).b[1],box[4]);close(d(-9616).length_mm,window.depth);
+  close(d(-9616).length_mm,Math.abs(s.outside_plane_mm-s.inside_plane_mm));
+  assert.equal(d(-9616).observed_mm,null);
+  assert.equal(d(-9616).archive_dimension.length_mm,181);
+  const core=r.walls.find(q=>q.id==='wall-living-right-core'),pts=core.rings.flat(),span=k=>Math.max(...pts.map(p=>p[k]))-Math.min(...pts.map(p=>p[k]));
+  close(d(-9601).length_mm,span(1));close(d(-9602).length_mm,span(0));
+  return d(-9616).length_mm;
+ };
+ const before=verify(r),fixture=JSON.parse(read('apartment-db.json'));
+ fixture.records.rooms.find(q=>q.id===4).measurement.exterior_wall_defaults.external_reveal_mm+=10;
+ win.HomeTwinWorking.openDatabase({},fixture);assert.ok(Math.abs(verify(fixture.records)-before-10)<.001,'Common facade mutation did not update living window dimension');
+ const again=JSON.parse(read('apartment-db.json'));win.HomeTwinWorking.openDatabase({},again);assert.equal(verify(again.records),before);
+ console.log('Living window section, current dimension, archive and common wall dimensions passed');
+}
