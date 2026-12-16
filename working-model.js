@@ -6886,7 +6886,8 @@ function reconstructKitchenInsetAppliances(r,s,c,w,o){
  const cfg=c.working_appliance_profile,sh=o.worktop_shell,z=sh.z1,loZ=sh.z0;
  const sub=(a,b)=>{const [x,y,X,Y,...rest]=a,[u,v,U,V]=b,p=Math.max(x,u),q=Math.max(y,v),P=Math.min(X,U),Q=Math.min(Y,V);if(P<=p||Q<=q)return [a];return [[x,y,p,Y],[P,y,X,Y],[p,y,P,q],[p,Q,P,Y]].filter(k=>k[2]>k[0]+1e-8&&k[3]>k[1]+1e-8).map(k=>[...k,...rest]);};
  const ring=b=>[[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]],area=b=>(b[2]-b[0])*(b[3]-b[1]),inset=(b,n)=>[b[0]+n,b[1]+n,b[2]-n,b[3]-n];
- const applianceIds=new Set([cfg.cooking.id,cfg.sink.id]),holes=[],made=[],voids=[];
+ const applianceIds=new Set([cfg.cooking.id,cfg.sink.id,...(cfg.sink.faucets||[]).map(f=>f.id)]),holes=[],made=[],voids=[];
+ const roundRing=(b,rad,n)=>{const [x,y,X,Y]=b;assert(rad>0&&2*rad<Math.min(X-x,Y-y),'K09 rounded profile');return [[X-rad,y+rad],[X-rad,Y-rad],[x+rad,Y-rad],[x+rad,y+rad]].flatMap(([a,c],i)=>Array.from({length:n+1},(_,j)=>{const t=(-.5+i*.5+j*.5/n)*Math.PI;return [a+rad*Math.cos(t),c+rad*Math.sin(t)];}));};
  for(const arm of ['cooking','sink']){
   const p=cfg[arm],b=w.appliance_outer_placement[arm].bounds_xy_mm,hole=inset(b,p.cutout_inset_mm);
   assert(hole[2]>hole[0]&&hole[3]>hole[1]&&p.cutout_inset_mm>0,'K07 valid provisional cutout');
@@ -6905,10 +6906,30 @@ function reconstructKitchenInsetAppliances(r,s,c,w,o){
    // Looking at the graphite wall: photo left = +X, near the inner corner.
    const q=[b[0]+p.bowl_border_mm,b[1]+p.bowl_border_mm,b[0]+(b[2]-b[0])*p.bowl_width_fraction,b[3]-p.bowl_border_mm],f=inset(q,p.bowl_taper_mm);
    assert(q[0]>hole[0]&&q[1]>hole[1]&&q[2]<hole[2]&&q[3]<hole[3]&&f[2]>f[0]&&f[3]>f[1],'K09 working bowl fit');
-   for(const x of sub(b,q))flat(x,top,p.steel_css);
-   edge(b,z,top,p.steel_css);
-   const Q=ring(q),F=ring(f);flat(f,bottom,p.steel_css);
-   for(let i=0;i<4;i++){const j=(i+1)%4;quad([...Q[i],top],[...Q[j],top],[...F[j],bottom],[...F[i],bottom],p.steel_css);}
+   const n=p.round_corner_segments,O=roundRing(b,p.outer_corner_radius_mm,n),Q=roundRing(q,p.bowl_corner_radius_mm,n),F=roundRing(f,p.bottom_corner_radius_mm,n),center=[(f[0]+f[2])/2,(f[1]+f[3])/2,bottom];
+   for(let i=0;i<Q.length;i++){const j=(i+1)%Q.length;
+    quad([...O[i],top],[...O[j],top],[...Q[j],top],[...Q[i],top],p.steel_css);
+    quad([...O[i],z],[...O[j],z],[...O[j],top],[...O[i],top],p.steel_css);
+    quad([...Q[i],top],[...Q[j],top],[...F[j],bottom],[...F[i],bottom],p.steel_css);
+    tri(center,[...F[i],bottom],[...F[j],bottom],p.steel_css);
+   }
+   for(const tap of p.faucets||[]){
+    const fx=b[2]-tap.offset_from_outer_corner_end_mm,fy=b[1]+tap.rear_inset_mm,R=tap.base_radius_mm,h=tap.working_height_mm,reach=tap.reach_mm,color=tap.css;
+    assert(fx-R>q[2]&&fx+R<b[2]&&fy-R>b[1]&&fy+R<b[3],'K09 faucet mounts on wing');
+    const tf=[],tq=(A,B,C,D)=>{tf.push({vertices:[A,B,C],color},{vertices:[A,C,D],color});};
+    const circle=(cx,cy,Z,rad)=>Array.from({length:32},(_,i)=>[cx+rad*Math.cos(i*Math.PI/16),cy+rad*Math.sin(i*Math.PI/16),Z]);
+    const L=circle(fx,fy,top,R),U=circle(fx,fy,top+tap.base_height_mm,R);
+    for(let i=0;i<L.length;i++){const j=(i+1)%L.length;tq(L[i],L[j],U[j],U[i]);tf.push({vertices:[[fx,fy,top+tap.base_height_mm],U[i],U[j]],color});}
+    // Both observed curved spouts point into the bowl, with different heights.
+    const dx=(q[0]+q[2])/2-fx,dy=(q[1]+q[3])/2-fy,len=Math.hypot(dx,dy),u=[dx/len,dy/len,0],v=[-u[1],u[0],0],rad=reach/2,peak=top+h-tap.pipe_radius_mm,arcBase=peak-rad;
+    const path=[[fx,fy,top+tap.base_height_mm],...Array.from({length:25},(_,i)=>{const a=Math.PI-i*Math.PI/24;return [fx+u[0]*rad*(1+Math.cos(a)),fy+u[1]*rad*(1+Math.cos(a)),arcBase+rad*Math.sin(a)];}),[fx+u[0]*reach,fy+u[1]*reach,arcBase-18]];
+    const sections=path.map((C,i)=>{const A=path[Math.max(0,i-1)],B=path[Math.min(path.length-1,i+1)],T=B.map((x,j)=>x-A[j]),n=Math.hypot(...T),t=T.map(x=>x/n),N=[v[1]*t[2],-v[0]*t[2],v[0]*t[1]-v[1]*t[0]];return Array.from({length:20},(_,j)=>{const a=j*Math.PI/10;return C.map((x,k)=>x+tap.pipe_radius_mm*(v[k]*Math.cos(a)+N[k]*Math.sin(a)));});});
+    for(let i=0;i<sections.length-1;i++)for(let j=0;j<20;j++){const k=(j+1)%20;tq(sections[i][j],sections[i][k],sections[i+1][k],sections[i+1][j]);}
+    const last=sections.at(-1),tip=path.at(-1);for(let j=0;j<20;j++)tf.push({vertices:[tip,last[j],last[(j+1)%20]],color});
+    const verts=tf.flatMap(f=>f.vertices),bounds=[0,1,2].map(j=>[Math.min(...verts.map(x=>x[j])),Math.max(...verts.map(x=>x[j]))]),min=bounds.map(x=>x[0]),max=bounds.map(x=>x[1]),foot=ring([min[0],min[1],max[0],max[1]]),name=tap.kind==='main_gooseneck'?'Основной смеситель':'Дополнительный кран';
+    made.push({id:tap.id,room:7,name,category:'furniture',feature_id:'K07-inset-appliance',source_refs:['K-photo-04'],photos:[3],status:'photo_reference_reconstruction',geometry_status:'working_photo_shape_not_measured',dimension_status:'calculated_unverified',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'furniture',plan_rings:[[...foot,foot[0]]],preview_bounds:[min,max],parts:[[...min,...max.map((x,i)=>x-min[i]),color]],part_roles:['curved_spout'],kitchen_appliance_faces:tf});
+    for(const e of r.elevations){if(!e.geometry?.faces?.includes(Number(s.wall_face_ids.sink.slice(5))))continue;const pts=(e.geometry.faces||[]).flatMap(id=>r.architecture.find(q=>q.id==='face-'+id)?.triangles.flat()||[]);if(!pts.length)continue;const origin=Math.min(...pts.map(v=>v[0])),poly=[[min[0]-origin,min[2]],[max[0]-origin,min[2]],[max[0]-origin,max[2]],[min[0]-origin,max[2]],[min[0]-origin,min[2]]];e.geometry.object_details=[...(e.geometry.object_details||[]).filter(q=>q.id!==tap.id),{id:tap.id,name,kind:'furniture',rings:[poly],facade_parts:[{role:'working_spout_envelope',ring:poly}],status:'working_photo_shape_not_measured'}];}
+   }
    const span=b[2]-q[2];for(let i=1;i<=5;i++){const x=q[2]+span*i/6;flat([x-1.5,b[1]+36,x+1.5,b[3]-36],top+p.rib_height_mm,p.rib_css);}
   }
   voids.push({bounds_xy_mm:hole,z_min_mm:bottom,z_max_mm:loZ});

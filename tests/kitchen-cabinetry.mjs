@@ -19,7 +19,7 @@ for(const u of o.modules){check(Math.abs(Math.abs(u.front_plane_mm-u.wall_plane_
 for(const k of ['architecture','floors','walls','uncertain_walls'])check(eq(a.d.records[k],b.d.records[k]),'unrelated structure '+k);
 check(eq(a.d.survey,b.d.survey),'owner surveys preserved');
 check(eq(a.d.records.objects.filter(x=>!oldIds.includes(x.id)),b.d.records.objects.filter(x=>!oldIds.includes(x.id))),'unrelated archive objects');
-check(eq(a.d.records.photo_objects.filter(x=>!ids.includes(x.id)&&![17100,17101,17102].includes(x.id)),b.d.records.photo_objects),'unrelated photo objects');
+check(eq(a.d.records.photo_objects.filter(x=>!ids.includes(x.id)&&![17100,17101,17102,17103,17104].includes(x.id)),b.d.records.photo_objects),'unrelated photo objects');
 check(eq(a.v.working.surfaces,b.v.working.surfaces),'architectural surfaces unchanged');
 check(eq(a.v.working.architectural_plan,b.v.working.architectural_plan),'architectural wall plan unchanged');
 for(const arm of ['sink','cooking'])check(a.d.records.elevations.some(e=>e.geometry?.faces?.includes(Number(q.wall_face_ids[arm].slice(5)))&&e.geometry.object_details?.some(x=>ids.includes(x.id))),'elevations '+arm);
@@ -119,5 +119,9 @@ for(const id of [17101,17102]){const obj=by(id),v=appMesh(obj.parts[0],obj,0,rgb
 console.log('K07 working cutouts, physical rims, recessed sink and clearance meshes PASS');
 
 const sinkRim=by(17102),sinkVertices=appMesh(sinkRim.parts[0],sinkRim,0,rgb),sinkProfile=q.worktop_reconstruction.working_appliance_profile.sink,sinkBounds=placement.sink.bounds_xy_mm,bowlCenter=[(sinkBounds[0]+sinkProfile.bowl_border_mm+sinkBounds[0]+(sinkBounds[2]-sinkBounds[0])*sinkProfile.bowl_width_fraction)/2,(sinkBounds[1]+sinkBounds[3])/2];
-let bowlWalls=0;for(let i=0;i<sinkVertices.length;i+=3){const v=sinkVertices.slice(i,i+3);if(v.some(p=>p[2]<shell.z0)&&v.some(p=>p[2]>shell.z1)){const A=v[0],cx=v.reduce((n,p)=>n+p[0],0)/3,cy=v.reduce((n,p)=>n+p[1],0)/3;check(A[5]>0&&A[3]*(bowlCenter[0]-cx)+A[4]*(bowlCenter[1]-cy)>0,'K09 basin walls face inward and upwards');bowlWalls++;}}check(bowlWalls===8,'K09 four recessed basin walls');
+let bowlWalls=0;for(let i=0;i<sinkVertices.length;i+=3){const v=sinkVertices.slice(i,i+3);if(v.some(p=>p[2]<shell.z0)&&v.some(p=>p[2]>shell.z1)){const A=v[0],cx=v.reduce((n,p)=>n+p[0],0)/3,cy=v.reduce((n,p)=>n+p[1],0)/3;check(A[5]>0&&A[3]*(bowlCenter[0]-cx)+A[4]*(bowlCenter[1]-cy)>0,'K09 basin walls face inward and upwards');bowlWalls++;}}check(bowlWalls===8*(sinkProfile.round_corner_segments+1),'K09 rounded recessed basin walls');
 console.log('K09 basin inward normals PASS');
+
+for(const tap of sinkProfile.faucets){const f=by(tap.id),m=appMesh(f.parts[0],f,0,rgb);check(m.length>600&&m.every(x=>x.slice(0,6).every(Number.isFinite))&&f.actual_dimensions_mm===null,'K09 curved tap geometry '+tap.id);for(let i=0;i<3;i++){check(Math.abs(Math.min(...m.map(v=>v[i]))-f.preview_bounds[0][i])<1e-8&&Math.abs(Math.max(...m.map(v=>v[i]))-f.preview_bounds[1][i])<1e-8,'K09 tap bounds '+tap.id);}}
+check(eq(by(17103),repeat.d.records.photo_objects.find(x=>x.id===17103))&&eq(by(17104),repeat.d.records.photo_objects.find(x=>x.id===17104)),'K09 deterministic faucet identities');
+console.log('K09 rounded bowl and two separate curved taps PASS');
