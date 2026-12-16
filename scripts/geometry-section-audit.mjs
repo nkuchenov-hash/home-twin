@@ -610,6 +610,34 @@ function verifyExactReturnNodes(db,view){
 }
 report.exact_return_nodes=verifyExactReturnNodes(db,view);
 assert.deepEqual(verifyExactReturnNodes(reopened,reopenedView),report.exact_return_nodes);
+function verifyKitchenInwardAssembly(db,view){
+ const r=db.records,id='kitchen-entry',f=r.plan_features.find(q=>q.entity_id===id&&q.kind==='door_opening_symbol'),d=r.rooms.find(q=>q.id===7).geometry.openings.find(q=>q.id===id),k=d.working_kinematic_reference;
+ const range=(p,j)=>[Math.min(...p.map(q=>q[j])),Math.max(...p.map(q=>q[j]))];
+ const [h,c,o]=f.swing.points,[w,t]=d.working_leaf_dimensions_mm,closed=f.closed_leaf;
+ assert.equal(d.actual_opening_direction,'inward');assert.equal(d.actual_hinge_side,'right_from_corridor');
+ assert.equal(k.actual_hinge_y_mm,null);assert.equal(k.field_verified,false);
+ assert.ok(Math.abs(h[1]-range(closed,1)[1])<1e-8,'Hinge must lie on working inward leaf face');
+ assert.ok(Math.abs(c[1]-h[1])<1e-8&&o[1]>h[1]&&Math.abs(o[0]-h[0])<1e-8);
+ const left=range(f.jambs[0],0)[1],right=range(f.jambs[1],0)[0],frame=range(f.jambs.flat(),1);
+ const stile=view.working.surfaces.filter(q=>q.entity_id.startsWith('kitchen-entry-detail-leaf-')&&/(hinge|handle)-stile-edges$/.test(q.entity_id)).flatMap(q=>q.pts);
+ for(const axis of [0,1])assert.ok(range(stile,axis).every((v,i)=>Math.abs(v-range(closed,axis)[i])<1e-8),'Actual 3D closed leaf differs from plan');
+ const stops=['left','right','head'].map(side=>view.working.surfaces.filter(q=>q.entity_id==='local-door-rebate-kitchen-entry-jamb-'+side+'-edges').flatMap(q=>q.pts));
+ assert.ok(stops.every(q=>q.length&&Math.abs(range(q,1)[0]-frame[0])<1e-8),'Practical stop must seat against existing frame');
+ const stopY=Math.max(...stops.flat().map(q=>q[1]));
+ // Continuous analytical extrema for the rectangular leaf body over 0..90°,
+ // not just a finite set of sampled angles: x=h.x-u*cos(a)-v*sin(a),
+ // y=h.y+u*sin(a)-v*cos(a), with u in [0,w] and v in [0,t].
+ const gaps={left_mm:h[0]-Math.hypot(w,t)-left,right_mm:right-h[0],stop_mm:h[1]-t-stopY};
+ assert.ok(Object.values(gaps).every(q=>q>0),'Continuous kitchen leaf/jamb or stop collision');
+ const oldPivot90Right=h[0]+t;
+ assert.ok(oldPivot90Right>right,'Negative control: former opposite-face hinge must collide');
+ assert.equal(r.interior_door_swing_audit.find(q=>q.entity_id===id).max_sampled_overlap_mm2,0);
+ assert.equal(r.interior_door_standard.archive_openings.kitchen.angle_deg,null);
+ return {width_mm:w,thickness_mm:t,gaps,field_verified:false,scope:'continuous_rectangular_leaf_body_vs_side_jambs_and_stop; not hardware or whole-room swept volume'};
+}
+report.kitchen_inward_assembly=verifyKitchenInwardAssembly(db,view);
+assert.deepEqual(verifyKitchenInwardAssembly(reopened,reopenedView),report.kitchen_inward_assembly);
+console.error('KITCHEN_INWARD_ASSEMBLY '+JSON.stringify(report.kitchen_inward_assembly));
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));

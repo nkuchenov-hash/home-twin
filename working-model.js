@@ -2761,6 +2761,7 @@ function instantiateSharedInteriorDoors(db){
  const sourcePrefix='bedroom-entry-detail-leaf-',source=r.architecture.filter(a=>a.id.startsWith(sourcePrefix)),base=r.plan_features.find(f=>f.entity_id==='bedroom-entry'&&f.kind==='door_swing');
  if(!source.length||!base)return;
  const [W,T,H]=bed.working_leaf_dimensions_mm,raw=db.survey.photo_surveys.find(q=>q.room_id===1).door_photo_profile;
+ const workingStopDepth=8,workingStopGap=.5;
  const commonDimensions={...raw.working_dimensions_mm,trim_width:profile.frame_profile.trim_width,jamb_width:profile.frame_profile.jamb_width},casing=profile.frame_profile.visible_casing_width_mm;
  const floor=bed.working_opening_bounds_mm[2]+raw.working_dimensions_mm.clearance_bottom,hinge=base.points[0],sourceProjection=raw.working_dimensions_mm.handle_projection;
  const unit=(a,b)=>{const d=b.map((v,i)=>v-a[i]),l=Math.hypot(...d);return d.map(v=>v/l)};
@@ -2797,9 +2798,15 @@ function instantiateSharedInteriorDoors(db){
  const kitchen=r.rooms.find(q=>q.id===7),kh=archPts('face-3436838'),kj=archPts('face-3439614');
  if(kitchen&&kh.length&&kj.length&&r.interior_door_standard?.archive_openings?.kitchen?.actual_door_presence===true){
   const all=[...kh,...kj],x0=Math.min(...all.map(p=>p[0])),x1=Math.max(...all.map(p=>p[0])),y0=Math.min(...all.map(p=>p[1])),y1=Math.max(...all.map(p=>p[1])),z0=Math.min(...kj.map(p=>p[2])),id='kitchen-entry',prefix='kitchen-entry-detail-',m=commonDimensions,j=m.jamb_width,t=ol?.thickness_mm??T,w=x1-x0-2*j-2*m.side_clearance,h=ol?.height_mm??H,z=z0+m.clearance_bottom,top=z+h+j+m.clearance_top;
-  const hx=x1-j-m.side_clearance,fx=x0+j+m.side_clearance,y=y0;
+  const hx=x1-j-m.side_clearance,fx=x0+j+m.side_clearance;
   const swingConfirmed=r.interior_door_standard.archive_openings.kitchen.swing==='inward_right';
-  const detail={id,kind:'door',actual_door_presence:true,source_status:'owner_confirmed_door_archive_passage_working_dimensions',source_refs:['face-3436838','face-3439614'],working_opening_bounds_mm:[x0,y0,z0,x1,y1,top],archive_passage_top_mm:Math.max(...all.map(p=>p[2])),working_leaf_dimensions_mm:[w,t,h],actual_leaf_dimensions_mm:null,working_glazing_count:2,working_rendered_state:'closed',actual_opening_direction:swingConfirmed?'inward':null,actual_hinge_side:swingConfirmed?'right_from_corridor':null,working_hinge_side:swingConfirmed?'right_from_corridor':'right_from_corridor_provisional',field_verified:false,element_ids:[]};
+  // Inward opening requires the stop behind the closed leaf. Keep the
+  // existing working stop depth and gap; use the least shift that seats
+  // the stop inside the frame. This is a feasible working assembly, not
+  // a measured hinge axis or a reconstruction of concealed construction.
+  const y=swingConfirmed?y0+workingStopDepth+workingStopGap:y0,hy=swingConfirmed?y+t:y;
+  assert(y+t<=y1,'Kitchen working inward leaf fits frame depth');
+  const detail={id,kind:'door',actual_door_presence:true,source_status:'owner_confirmed_door_archive_passage_working_dimensions',source_refs:['face-3436838','face-3439614'],working_opening_bounds_mm:[x0,y0,z0,x1,y1,top],archive_passage_top_mm:Math.max(...all.map(p=>p[2])),working_leaf_dimensions_mm:[w,t,h],actual_leaf_dimensions_mm:null,working_glazing_count:2,working_rendered_state:'closed',actual_opening_direction:swingConfirmed?'inward':null,actual_hinge_side:swingConfirmed?'right_from_corridor':null,working_hinge_side:swingConfirmed?'right_from_corridor':'right_from_corridor_provisional',working_kinematic_reference:{closed_leaf_plane_y_mm:y,hinge_y_mm:hy,stop_depth_mm:workingStopDepth,stop_gap_mm:workingStopGap,source_status:'minimum_feasible_inward_assembly_from_existing_working_profile',field_verified:false,actual_hinge_y_mm:null},field_verified:false,element_ids:[]};
   kitchen.geometry.openings=[...(kitchen.geometry.openings||[]).filter(q=>q.id!==id),detail];
   r.architecture=r.architecture.filter(a=>!a.id.startsWith(prefix));
   const frameSource=r.architecture.filter(a=>a.id.startsWith('bedroom-entry-detail-')&&!a.id.startsWith(sourcePrefix)),bb=bed.working_opening_bounds_mm;
@@ -2808,7 +2815,7 @@ function instantiateSharedInteriorDoors(db){
   targets.push({id,room:7,prefix:prefix+'leaf-',origin:[hx,y],u:[-1,0],n:[0,1],w,t,h,z,projection:sourceProjection,match:a=>a.id.startsWith(prefix+'leaf-'),detail});
   r.plan_features=r.plan_features.filter(f=>f.entity_id!==id);
   r.plan_features.push({kind:'door_leaf',entity_id:id,room_id:7,points:[[hx,y],[fx,y],[fx,y+t],[hx,y+t]],status:'owner_confirmed_presence_archive_width_working_hinge'});
-  if(swingConfirmed){r.plan_features.push({kind:'door_swing',entity_id:id,room_id:7,points:[[hx,y],[fx,y],[hx,y+w]],radius_mm:w,sweep:0,status:'owner_confirmed_inward_right_schematic_angle',rendered_state:'closed'});}
+  if(swingConfirmed){r.plan_features.push({kind:'door_swing',entity_id:id,room_id:7,points:[[hx,hy],[fx,hy],[hx,hy+w]],radius_mm:w,sweep:0,status:'owner_confirmed_inward_right_schematic_angle',rendered_state:'closed'});}
  }
  for(const d of targets){
   assert([d.w,d.t,d.h,d.z,...d.origin,...d.u,...d.n].every(Number.isFinite)&&d.w>0&&d.t>0&&d.h>0,'Interior door instance '+d.id);
@@ -2883,7 +2890,7 @@ function instantiateSharedInteriorDoors(db){
   {id:'bathroom-door-63',room:2,prefix:'bath-door-shared-frame-',axis:1,back:-1,depth:8},
   {id:'living-entry',room:5,prefix:'living-entry-shared-frame-',axis:0,back:-1,depth:8},
   {id:'shower-entry',room:6,prefix:'shower-entry-shared-frame-',axis:1,back:1,depth:8},
-  {id:'kitchen-entry',room:7,prefix:'kitchen-entry-shared-frame-',axis:0,back:1,depth:8,provisionalSwing:r.interior_door_standard?.archive_openings?.kitchen?.swing!=='inward_right'}
+  {id:'kitchen-entry',room:7,prefix:'kitchen-entry-shared-frame-',axis:0,back:r.interior_door_standard?.archive_openings?.kitchen?.swing==='inward_right'?-1:1,depth:workingStopDepth,provisionalSwing:r.interior_door_standard?.archive_openings?.kitchen?.swing!=='inward_right'}
  ];
  r.architecture=r.architecture.filter(a=>!a.id.startsWith('local-door-rebate-'));
  const bounds=parts=>{const p=parts.flatMap(a=>a.triangles.flat());return [0,1,2].map(j=>[Math.min(...p.map(v=>v[j])),Math.max(...p.map(v=>v[j]))]);};
@@ -2896,7 +2903,7 @@ function instantiateSharedInteriorDoors(db){
   let leaf;
   if(q.room===5&&living){const x=living.working_leaf_closed_bounds_mm;leaf=[[x[0],x[3]],[x[1],x[4]],[x[2],x[5]]];}
   else {const pre=q.room===1?'bedroom-entry-detail-leaf-':targets.find(t=>t.id===q.id)?.prefix;const p=r.architecture.filter(a=>pre&&a.id.startsWith(pre)&&/^(hinge-stile|handle-stile)-/.test(a.id.slice(pre.length)));if(!p.length)continue;leaf=bounds(p);}
-  const [lo,hi]=leaf[axis],zt=leaf[2][1],p=q.back>0?leaf[dep][1]+.5:leaf[dep][0]-.5;
+  const [lo,hi]=leaf[axis],zt=leaf[2][1],p=q.back>0?leaf[dep][1]+workingStopGap:leaf[dep][0]-workingStopGap;
   const d0=q.back>0?p:p-q.depth,d1=q.back>0?p+q.depth:p;
   const leftEnd=lo+4,rightStart=hi-4,headBottom=zt-4;
   if(!(il<leftEnd&&rightStart<ir&&leftEnd<rightStart&&headBottom<top&&headBottom>floor))continue;
