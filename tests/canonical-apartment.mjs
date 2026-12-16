@@ -1247,7 +1247,11 @@ function signature() {
  assert.ok(leafParts.some(q=>q.id==='living-entry-detail-leaf-upper-glazing')&&leafParts.some(q=>q.id==='living-entry-detail-leaf-lower-glazing'),'Living door must show two photo-observed panes');
  assert.ok(leafParts.some(q=>q.id.includes('handle-lever'))&&leafParts.some(q=>q.id.includes('texture-')),'Living door hardware or sampled finish absent');
  assert.equal(doorDetail.working_glazing_count,2);
- const lp=leafParts.flatMap(q=>q.triangles.flat()),floorZ=living.geometry.ceiling_plane_z_mm-living.geometry.archive_ceiling_height_mm;
+ const lp=leafParts.flatMap(q=>q.triangles.flat()),floorMesh=r.architecture.find(q=>q.id==='floor-room-5');
+ assert.ok(floorMesh?.triangles.length,'Living door requires the actual finished floor mesh');
+ const floorZ=floorMesh.triangles[0][0][2];
+ assert.ok(floorMesh.triangles.flat().every(p=>Math.abs(p[2]-floorZ)<1e-8),'Living floor is planar');
+ near(living.geometry.ceiling_plane_z_mm-floorZ,living.geometry.actual_ceiling_height_mm,'Living finished ceiling height uses physical floor');
  assert.ok(lp.every(p=>p[0]<wardrobe.geometry.bounds[0]&&p[2]>=floorZ),'Open living door collides with wardrobe or finished floor');
  const axis=arc.points[2].map((v,i)=>(v-arc.points[0][i])/arc.radius_mm);
  near(Math.max(...lp.map(p=>(p[0]-arc.points[0][0])*axis[0]+(p[1]-arc.points[0][1])*axis[1])),arc.radius_mm,'Open leaf endpoint agrees with plan arc');

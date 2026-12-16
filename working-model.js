@@ -3520,6 +3520,20 @@ function completeDoorwayFloorTransitions(db){
  r.doorway_floor_transitions=transitions;
 }
 // Shared exterior construction derived from the office reference assembly.
+// The facade is generated before the bedroom ceiling mesh. Resolve its
+// height from the same observation and physical floor, never a cached
+// ceiling from a previous openDatabase pass.
+function bedroomCeilingDatum(db){
+ const r=db.records,g=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16')?.geometry_verification;
+ const measured=g?.actual_finished_ceiling_mm,rule=g?.ceiling_resolution,uniform=db.survey.uniform_finished_ceiling;
+ const h=rule&&uniform?.id===rule.source_ref?uniform.height_mm:measured;
+ if(h==null)return null;
+ const room=r.rooms.find(q=>q.id===1),floor=r.floors.find(q=>q.id===room.geometry.floor_id),mesh=r.architecture.find(q=>q.id==='face-'+floor.id);
+ assert(Number.isFinite(h)&&h>0&&mesh?.triangles.length,'BR-03 measured ceiling and physical floor');
+ const z=mesh.triangles[0][0][2],Z=z+h;
+ assert(mesh.triangles.flat().every(p=>Math.abs(p[2]-z)<1e-6),'BR-03 level floor datum');
+ return {room,floor,mesh,z,Z,h,measured,rule};
+}
 function syncSharedExteriorWalls(db){
  const r=db.records,t=r.exterior_wall_template;if(!t)return;
  const reference=r.rooms.find(q=>q.id===t.reference_room_id)?.working?.exterior;
@@ -3541,7 +3555,7 @@ function syncSharedExteriorWalls(db){
   const {axis,sign,inside,lo,hi,bottom,top}=s,onRun=run?.window_ids.includes(s.id),northReference=s.room===5&&axis===1&&sign===1?reference?.outer_end_y_mm:null,T=onRun?(facade-inside)*sign:Number.isFinite(northReference)?(northReference-inside)*sign:defaultT,D=T-F-E;
   assert(D>0,'positive internal reveal on common facade');
   const P=(a,d,z)=>axis===0?[inside+sign*d,a,z]:[a,inside+sign*d,z],at=d=>inside+sign*d;
-  const oldDepth=Math.abs(s.old_outer-inside),z0=17.070033,z1=room.geometry?.ceiling?.world_z_mm??2518.070033,base=s.prefix,common={room_id:s.room,parent_window_id:s.id,render_only:true};
+  const oldDepth=Math.abs(s.old_outer-inside),z0=17.070033,z1=(s.room===1?bedroomCeilingDatum(db)?.Z:room.geometry?.ceiling?.world_z_mm)??2518.070033,base=s.prefix,common={room_id:s.room,parent_window_id:s.id,render_only:true};
   assert(hi>lo&&top>bottom&&oldDepth<T,'common exterior opening');
   suppress([...s.outer_faces,...s.reveal_faces],pre+s.id);
   r.architecture=r.architecture.filter(a=>!(a.id===base+'-glazing'||a.id.startsWith(base+'-frame-')||a.id===base+'-sill'));
@@ -6579,14 +6593,9 @@ function auditBedroomEndWindowDatum(db){
 }
 
 function syncBedroomMeasuredCeiling(db){
- const r=db.records,g=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16')?.geometry_verification;
- const measured=g?.actual_finished_ceiling_mm,rule=g?.ceiling_resolution,uniform=db.survey.uniform_finished_ceiling;
- const h=rule&&uniform?.id===rule.source_ref?uniform.height_mm:measured;
- if(h==null)return;
- const room=r.rooms.find(q=>q.id===1),floor=r.floors.find(q=>q.id===room.geometry.floor_id),mesh=r.architecture.find(q=>q.id==='face-'+floor.id);
- assert(Number.isFinite(h)&&h>0&&mesh?.triangles.length,'BR-03 measured ceiling and physical floor');
- const z=mesh.triangles[0][0][2],Z=z+h;
- assert(mesh.triangles.flat().every(p=>Math.abs(p[2]-z)<1e-6),'BR-03 level floor datum');
+ const r=db.records,datum=bedroomCeilingDatum(db);
+ if(!datum)return;
+ const {room,floor,mesh,z,Z,h,measured,rule}=datum;
  const id='ceiling-room-1',triangles=mesh.triangles.map(t=>t.map(p=>[p[0],p[1],Z]));
  const A=triangles.reduce((n,t)=>n+area(t.map(p=>p.slice(0,2))),0)/1e6;
  assert(Math.abs(A-floor.area)<1e-6,'BR-03 ceiling/floor shared contour');

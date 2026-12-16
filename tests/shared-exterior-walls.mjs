@@ -89,5 +89,25 @@ for(const id of [3435302,3434296]){
  const skin=r.architecture.find(a=>a.id==='shared-exterior-'+id+'-outer');
  for(const p of skin.triangles.flat())near(p[0],facade);
 }
+// Bedroom facade must use the final physical ceiling on first open, not
+// a cached derived ceiling on the second open. The end return is clipped
+// to the actual existing end face rather than extended as hidden masonry.
+const bedroomFacadeIds=[3435245,3435302].flatMap(id=>['outer','wall-caps'].map(k=>'shared-exterior-'+id+'-'+k)).concat('shared-exterior-3435245-end-return');
+const facadeSnapshot=r=>({
+ surfaces:r.architecture.filter(q=>bedroomFacadeIds.includes(q.id)).map(q=>[q.id,q.triangles]),
+ piers:r.walls.filter(q=>/^shared-exterior-(3435245|3435302)-pier-/.test(q.id)).map(q=>[q.id,q.rings,q.vertical_range_mm])
+});
+const verifyBedroomFacade=r=>{
+ const Z=r.rooms.find(q=>q.id===1).geometry.ceiling.world_z_mm;
+ for(const id of bedroomFacadeIds){
+  const q=r.architecture.find(q=>q.id===id);assert.ok(q?.triangles.length,id);
+  const target=id.endsWith('end-return')?Math.min(Z,Math.max(...r.architecture.find(q=>q.id==='face-3435997').triangles.flat().map(p=>p[2]))):Z;
+  near(Math.max(...q.triangles.flat().map(p=>p[2])),target);
+ }
+ for(const p of facadeSnapshot(r).piers)near(p[2][1],Z);
+};
+verifyBedroomFacade(r);
+const initialFacade=JSON.stringify(facadeSnapshot(r));
 const snap=JSON.stringify(r.windows.filter(w=>w.working_section));win.HomeTwinWorking.openDatabase({},d);assert.equal(JSON.stringify(r.windows.filter(w=>w.working_section)),snap);
+verifyBedroomFacade(r);assert.equal(JSON.stringify(facadeSnapshot(r)),initialFacade,'Bedroom facade changes on reopen');
 console.log('Shared exterior walls, 4 non-office windows, floor and balcony invariance passed');
