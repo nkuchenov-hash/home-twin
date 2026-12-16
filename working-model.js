@@ -6930,6 +6930,18 @@ function reconstructKitchenCabinetry(db){
 
 /* K07: one measured L-shaped envelope; cutouts and real joint deliberately unresolved.
  * Rectangular parts are bookkeeping footprints only; renderer consumes the exterior shell. */
+function kitchenArmDatumCandidates(front,depth,wall,offsets,sizes){
+ if(!front?.every(v=>Number.isFinite(v)&&v>0)||front.length!==2||!depth?.every(v=>Number.isFinite(v)&&v>0)||depth.length!==2||!offsets||!sizes)return [];
+ const arms=['cooking','sink'],need=arms.map(a=>offsets[a].from_free_end_mm+sizes[a==='cooking'?'cooking_hob':'sink'][0]);
+ return [false,true].flatMap(swapped=>[false,true].map(full=>{
+  const labelOrder=swapped?[front[1],front[0]]:front.slice(),perpendicularDepth=[depth[1],depth[0]];
+  const straight=full?labelOrder.map((v,i)=>v-perpendicularDepth[i]):labelOrder.slice();
+  const back=full?labelOrder.slice():labelOrder.map((v,i)=>v+perpendicularDepth[i]);
+  const clear=straight.map((v,i)=>v-need[i]),wallExcess=back[1]-wall;
+  return {id:(swapped?'swapped':'recorded')+(full?'_full':'_front'),straight_front_mm:straight,back_edge_mm:back,appliance_inner_corner_clearance_mm:clear,sink_back_minus_wall_mm:wallExcess,appliance_fits_straight_arms:clear.every(v=>v>=-1e-8),sink_back_fits_measured_wall_span:wallExcess<=1e-8,field_verified:false};
+ }));
+}
+
 function reconstructKitchenWorktop(db){
  const r=db.records,s=r.kitchen_geometry_audit?.cabinet_reconstruction,c=s?.worktop_reconstruction,w=s?.runtime_audit?.worktop_datums;
  if(!c||!w)return;
@@ -6969,6 +6981,12 @@ function reconstructKitchenWorktop(db){
  }
 
  const offsets=s.owner_request.actual_appliance_outer_offsets_mm,sizes=s.owner_request.actual_appliance_outer_dimensions_mm;
+ if(w.sink_wall_measurement_audit){
+  const audit=w.sink_wall_measurement_audit;
+  audit.datum_candidates=kitchenArmDatumCandidates(w.actual_front_arm_lengths_mm,w.actual_depths_mm,audit.actual_finished_wall_span_mm,offsets,sizes);
+  audit.datum_candidate_scope='conditional straight orthogonal L; rear edge and wall share starting corner; neither wall endpoint alignment nor label mapping inferred';
+  audit.datum_resolution_status=audit.datum_candidates.some(v=>v.appliance_fits_straight_arms&&v.sink_back_fits_measured_wall_span)?'candidate_not_field_verified':'no_candidate_satisfies_both_constraints';
+ }
  if(offsets){
   const p=offsets.cooking,m=offsets.sink,[pw,pd]=sizes.cooking_hob,[mw,md]=sizes.sink;
   assert([p.from_free_end_mm,p.from_front_edge_mm,m.from_free_end_mm,m.from_front_edge_mm,pw,pd,mw,md].every(v=>Number.isFinite(v)&&v>=0)&&[pw,pd,mw,md].every(v=>v>0),'K07 valid outer measurements');

@@ -175,3 +175,20 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
  check(eq(m.d.records.architecture,a.d.records.architecture)&&eq(m.d.records.photo_objects,a.d.records.photo_objects),'K04 no guessed geometry from conflicting observation');
  console.log('K04 wall measurement, competing dimension chains and unchanged geometry PASS');
 }
+
+
+// K04-Q07a: independently cross-check all four interpretations against measured appliance offsets.
+{
+ const v=w.sink_wall_measurement_audit,byId=Object.fromEntries(v.datum_candidates.map(x=>[x.id,x]));
+ check(v.datum_candidates.length===4&&v.datum_resolution_status==='no_candidate_satisfies_both_constraints','K04 all four datum candidates, no silently chosen mapping');
+ const expected={recorded_front:[[1732,2066],[2332,2666],[572,481],343],recorded_full:[[1132,1466],[1732,2066],[-28,-119],-257],swapped_front:[[2066,1732],[2666,2332],[906,147],9],swapped_full:[[1466,1132],[2066,1732],[306,-453],-591]};
+ for(const [id,[front,back,clear,residual]] of Object.entries(expected)){
+  const x=byId[id];check(eq(x.straight_front_mm,front)&&eq(x.back_edge_mm,back)&&eq(x.appliance_inner_corner_clearance_mm,clear)&&x.sink_back_minus_wall_mm===residual&&!x.field_verified,'K04 candidate '+id);
+  check(x.appliance_fits_straight_arms===clear.every(v=>v>=0)&&x.sink_back_fits_measured_wall_span===(residual<=0),'K04 conditional candidate flags '+id);
+ }
+ const m=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.sink_wall_span_observation.actual_finished_wall_span_mm=2332;});
+ const q2=m.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.worktop_datums.sink_wall_measurement_audit;
+ check(q2.datum_resolution_status==='candidate_not_field_verified'&&q2.datum_candidates.find(x=>x.id==='swapped_front').sink_back_minus_wall_mm===0&&!q2.datum_candidates.find(x=>x.id==='swapped_front').field_verified,'K04 candidate becomes feasible but not verified');
+ check(eq(m.d.records.architecture,a.d.records.architecture)&&eq(m.d.records.photo_objects,a.d.records.photo_objects),'K04 conditional audit cannot change geometry');
+ console.log('K04 four datum hypotheses, appliance offset cross-check and mutation PASS');
+}
