@@ -167,3 +167,34 @@ console.log('Bathroom robe wall contact, draped mesh and idempotence passed');
  assert.deepEqual(view.working.bathroom_seated_adult_diagnostic.contacts,[]);
  console.log('Bathroom photo-observed pipe bends, oval wooden lid and rounded cistern mesh passed');
 }
+
+
+// Photographed tub: rectangular deck, asymmetric bowl, physical drain.
+{
+ const d=load(),raw=d.records.objects.find(q=>q.id===1),original=JSON.stringify([raw.min,raw.max,raw.outline]);
+ const r=run(d),o=r.objects.find(q=>q.id===1),p=o.tub_photo_profile,g=o.working_tub_geometry;
+ assert.equal(p.actual_dimensions_mm,null);assert.equal(p.actual_profile_mm,null);assert.equal(p.actual_drain_position_mm,null);
+ assert.equal(JSON.stringify([o.min,o.max,o.archive_outline]),original);
+ assert.equal(o.field_verified,false);
+ assert.deepEqual(o.outline[0],g.outer_footprint_mm);
+ assert.ok(o.outline[0].filter(q=>Math.abs(q[1]-o.min[1])<1e-6).length>=2,'Rectangular long side absent');
+ assert.ok(p.inner_sections.at(-1)[2]>p.inner_sections.at(-1)[1],'Backrest and faucet slopes must differ');
+ const surfaces=r.architecture.filter(q=>q.id.startsWith('bathroom-tub-photo-'));
+ assert.equal(surfaces.length,4);
+ const enamel=surfaces.find(q=>q.id.endsWith('enamel')),dark=surfaces.find(q=>q.id.endsWith('drain-opening'));
+ const [cx,cy,z]=g.drain_center_mm;
+ const contains=(a,b,c)=>{const cross=(p,q)=>(q[0]-p[0])*(cy-p[1])-(q[1]-p[1])*(cx-p[0]);const s=[cross(a,b),cross(b,c),cross(c,a)];return s.every(v=>v>=-1e-6)||s.every(v=>v<=1e-6);};
+ assert.ok(!enamel.triangles.some(t=>t.every(q=>Math.abs(q[2]-z)<1e-6)&&contains(...t)),'Enamel covers the drain opening');
+ assert.ok(dark.triangles.some(t=>t.every(q=>q[2]<z-1)&&contains(...t)),'Drain well missing');
+ const coords=surfaces.flatMap(q=>q.triangles.flat());
+ assert.ok(coords.every(q=>q.every((v,i)=>Number.isFinite(v)&&v>=o.min[i]-.001&&v<=o.max[i]+.001)));
+ for(const {triangles} of surfaces)for(const [a,b,c] of triangles){
+  const u=b.map((v,i)=>v-a[i]),v=c.map((v,i)=>v-a[i]);
+  assert.ok(Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])>=.02,'Degenerate tub triangle');
+ }
+ const before=JSON.stringify([g,surfaces]);
+ run(d);
+ assert.equal(JSON.stringify([o.working_tub_geometry,r.architecture.filter(q=>q.id.startsWith('bathroom-tub-photo-'))]),before);
+ assert.deepEqual(r.bathroom_geometry_audit.collision_candidates,[]);
+ console.log('Rectangular tub deck, asymmetric photo bowl, real drain and overflow passed');
+}
