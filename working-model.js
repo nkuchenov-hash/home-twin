@@ -4308,6 +4308,44 @@ function resolveOfficeLivingPartition(db){
 }
 
 
+
+// Zone 5: overlapping archive facets on the right edge of the large
+// cupboard. Discard a facet only when a distinct complete rectangle
+// already covers its entire area; the original archive stays in the DB.
+function removeCupboardEdgeFacetDuplicates(db){
+ const r=db.records,c=r.wardrobe_right_contact_audit,block=r.walls.find(q=>q.id==='wall-section-14');if(!c||!block)return;
+ const x=c.x_mm,X=Math.max(...block.rings.flat().map(p=>p[0])),y=Math.min(...block.rings.flat().map(p=>p[1])),Y=Math.max(...block.rings.flat().map(p=>p[1]));
+ const z=c.block_contacts[0].z_mm[0],Z=c.block_contacts.at(-1).z_mm[1],audit=[];
+ for(const [id,axis,other,lo,hi,plane] of [['face-3437199',2,1,y,Y,Z],['face-3437215',1,2,z,Z,null]]){
+  const f=r.architecture.find(q=>q.id===id);if(!f)continue;
+  const area=t=>Math.abs((t[1][0]-t[0][0])*(t[2][other]-t[0][other])-(t[2][0]-t[0][0])*(t[1][other]-t[0][other]))/2;
+  const near=(a,b)=>Math.abs(a-b)<1e-8;
+  const narrow=f.triangles.map((t,i)=>({t,i})).filter(({t})=>t.every(p=>p[0]>=x-1e-8&&p[0]<=X+1e-8&&p[other]>=lo-1e-8&&p[other]<=hi+1e-8&&near(p[axis],t[0][axis]))&&(plane===null||near(t[0][axis],plane))&&area(t)>1e-9);
+  if(!narrow.length)continue;
+  const levels=[...new Set(narrow.map(q=>q.t[0][axis]))];if(levels.length!==1)continue;
+  const P=levels[0],source=narrow.reduce((n,q)=>n+area(q.t),0);if(Math.abs(source-(X-x)*(hi-lo))>1e-6)continue;
+  const others=f.triangles.map((t,i)=>({t,i})).filter(({t,i})=>!narrow.some(q=>q.i===i)&&t.every(p=>near(p[axis],P))&&area(t)>1e-9);
+  let owner=null;
+  for(let i=0;i<others.length&&!owner;i++)for(let j=i+1;j<others.length&&!owner;j++){
+   const a=others[i],b=others[j],pts=[...a.t,...b.t],[u,U]=ext(pts,0),[v,V]=ext(pts,other);
+   if(u>=x-1e-8||U<X-1e-8||v>lo+1e-8||V<hi-1e-8)continue;
+   if(!pts.every(p=>(near(p[0],u)||near(p[0],U))&&(near(p[other],v)||near(p[other],V))))continue;
+   const keys=t=>new Set(t.map(p=>p[0]+','+p[other])),ka=keys(a.t),kb=keys(b.t),common=[...ka].filter(k=>kb.has(k));
+   if(new Set([...ka,...kb]).size!==4||common.length!==2)continue;
+   const endpoints=common.map(k=>k.split(',').map(Number));
+   if(near(endpoints[0][0],endpoints[1][0])||near(endpoints[0][1],endpoints[1][1]))continue;
+   if(Math.abs(area(a.t)+area(b.t)-(U-u)*(V-v))>1e-6)continue;
+   owner=[a.i,b.i];
+  }
+  if(!owner)continue; // Unknown coverage is not permission to hide a face.
+  const removed=new Set(narrow.map(q=>q.i));
+  if(f.triangle_colors)f.triangle_colors=f.triangle_colors.filter((_,i)=>!removed.has(i));
+  f.triangles=f.triangles.filter((_,i)=>!removed.has(i));
+  audit.push({id,axis,other_axis:other,plane_mm:P,x_mm:[x,X],other_mm:[lo,hi],removed_area_mm2:source,removed_triangles:removed.size,source_refs:[id,block.id,'wall-living-right-near']});
+ }
+ r.wardrobe_cupboard_edge_duplicate_audit=audit;
+}
+
 function normalizeLivingStraightCornerSkin(db){
  const r=db.records,c=r.living_straight_corner_audit;if(!c)return;
  const ids=['face-3438770','face-3438678','face-3438686','face-3438717'],x=c.new_inside_x_mm,start=c.range_y_mm[0];
@@ -4934,6 +4972,7 @@ function openDatabase(D,db){
  normalizeLivingStraightCornerSkin(db);
  conformLivingCornerEdge(db);
  classifyLivingCornerContacts(db);
+ removeCupboardEdgeFacetDuplicates(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
  const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));

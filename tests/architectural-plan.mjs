@@ -6,6 +6,33 @@ const db=JSON.parse(read('apartment-db.json')),view={};win.HomeTwinWorking.openD
 const p=view.working.architectural_plan,r=db.records;
 
 {
+ // Zone 5: exact archive edge strip already covered by a larger pair.
+ const check=(r,w)=>{
+  const audits=r.wardrobe_cupboard_edge_duplicate_audit;
+  assert.deepEqual(audits.map(q=>q.id),['face-3437199','face-3437215'],'Zone 5 proven duplicate strip audit');
+  for(const a of audits){
+   const s=w.surfaces.filter(q=>q.entity_id===a.id&&q.pts.every(p=>Math.abs(p[a.axis]-a.plane_mm)<1e-8)),[x,X]=a.x_mm,[y,Y]=a.other_mm;
+   assert.ok(Math.abs(a.removed_area_mm2-(X-x)*(Y-y))<1e-6);
+   const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+   for(let i=0;i<13;i++)for(let j=0;j<17;j++){
+    const p=[x+(X-x)*(i+.37)/13,y+(Y-y)*(j+.61)/17];
+    const n=s.filter(q=>{const [u,v,w]=q.pts.map(p=>[p[0],p[a.other_axis]]),k=[cross(u,v,p),cross(v,w,p),cross(w,u,p)];return k.every(v=>v>1e-7)||k.every(v=>v< -1e-7)}).length;
+    assert.equal(n,1,'Zone 5 cupboard strip duplicate or missing '+a.id);
+   }
+  }
+  return audits;
+ };
+ const before=check(r,view.working),s=view.working.surfaces,a=before[0],owner=s.filter(q=>q.entity_id===a.id&&q.pts.every(p=>Math.abs(p[a.axis]-a.plane_mm)<1e-8));
+ assert.throws(()=>check(r,{...view.working,surfaces:[...s,...owner]}),/Zone 5 cupboard strip duplicate or missing/);
+ assert.throws(()=>check(r,{...view.working,surfaces:s.filter(q=>q.entity_id!==a.id)}),/Zone 5 cupboard strip duplicate or missing/);
+ const fixture=JSON.parse(read('apartment-db.json')),changed={};
+ fixture.survey.living_main_zone_depth.value_mm+=20;
+ win.HomeTwinWorking.openDatabase(changed,fixture);
+ assert.deepEqual(check(fixture.records,changed.working),before,'Zone 5 duplicate strip depends on unresolved wardrobe datum');
+ console.log('Zone 5: 442 strip probes, two negative fixtures and independent depth mutation passed');
+}
+
+{
  // Zone 8: the common northern cap must have exactly one surface owner.
  const check=(r,w)=>{
   const a=r.office_living_partition_audit.north_top_overlap,j=r.north_facade_junction_audit;
