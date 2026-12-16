@@ -3147,7 +3147,14 @@ function reconcileKitchenEastWall(db){
  old.source_status='derived_from_kitchen_floor_and_adjacent_archive_face';old.field_verified=false;
  // The old end face is internal to the continuous wall, not an exposed wall end.
  cap.render_suppressed_by='kitchen-east-continuous-wall';
- wall.rings=wall.rings.map(ring=>ring.map(p=>Math.abs(p[1]-oldEnd)<.02?[p[0]>outerX-1?outerX:x,end]:p[1]>=start-.01&&Math.abs(p[0]-10864.357352)<.02?[x,p[1]]:p));
+ // The return node lies on the former east plane but is a distinct
+ // physical corner. Preserve it when its adjacent new corner exists.
+ const southReturnFace=face('face-3440259'),southReturnX=southReturnFace?max(pts(southReturnFace),0):null;
+ wall.rings=wall.rings.map(ring=>ring.map((p,i)=>{
+  const next=ring[i+1];
+  if(southReturnX!==null&&p[0]===southReturnX&&p[1]===start&&next?.[0]===x&&next[1]===start)return p;
+  return Math.abs(p[1]-oldEnd)<.02?[p[0]>outerX-1?outerX:x,end]:p[1]>=start-.01&&Math.abs(p[0]-10864.357352)<.02?[x,p[1]]:p;
+ }));
  wall.source_status='derived_from_kitchen_floor_and_adjacent_archive_face';
  // The inferred cap section was rounded to 0.01 mm in the archive.
  // Derive its existing footprint from the exact source planes instead of

@@ -514,6 +514,10 @@ report.bathroom_west_contact_reopen=verifyBathroomWestContact(reopened,reopenedV
 report.bedroom_bathroom_contacts_reopen=verifyBedroomBathroomContacts(reopened,reopenedView);
 report.bedroom_east_stepped_return_reopen=verifyBedroomEastSteppedReturn(reopened,reopenedView);
 assert.deepEqual(reopened.records.walls.find(q=>q.id==='wall-section-10').stepped_return,db.records.walls.find(q=>q.id==='wall-section-10').stepped_return);
+// Compare complete rings and dimension rows, not just two contact edges.
+const kitchenSnapshot=d=>JSON.stringify({rings:d.records.walls.find(q=>q.id==='wall-section-2').rings,dimensions:d.derived_dimensions.filter(q=>q.entity==='wall-section-2')});
+assert.equal(kitchenSnapshot(db),kitchenSnapshot(reopened),'Kitchen east wall must not generate a duplicate return vertex on reload');
+for(const ring of reopened.records.walls.find(q=>q.id==='wall-section-2').rings)for(let i=1;i<ring.length;i++)assert.ok(dist(ring[i-1],ring[i])>EPS,'Zero-length kitchen section edge');
 report.kitchen_shower_returns_reopen=verifyKitchenShowerReturns(reopened,reopenedView);
 assert.deepEqual(report.kitchen_shower_returns_reopen,report.kitchen_shower_returns);
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
