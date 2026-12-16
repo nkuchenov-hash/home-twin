@@ -135,25 +135,36 @@ try {
  result.livingMotion=livingMotion;
  await page.screenshot({path:out+'/living-door-open.png',animations:'disabled',timeout:30000});
 
- // Capture the corrected corner from the living room and corridor.
- // Poses are derived diagnostic viewpoints, not survey measurements.
+ // Capture full-height context for zone 7, rather than a close-up of
+ // an isolated vertical seam. Camera poses are diagnostics, not surveys.
  result.zone7=await frame.evaluate(()=>{
   const a=window.homeTwinInspection,r=window.twinGeometry.database.records;
-  const c=r.living_straight_corner_audit,x=c.new_inside_x_mm,y=(c.range_y_mm[0]+c.range_y_mm[1])/2;
+  const c=r.living_straight_corner_audit,x=c.new_inside_x_mm,y=c.range_y_mm[0],mid=(c.range_y_mm[0]+c.range_y_mm[1])/2;
   const floor=r.architecture.find(q=>q.id==='floor-room-5'),z=floor.triangles[0][0][2];
-  const views=[{room:5,pos:[x+900,y+600,z+1300]},{room:3,pos:[x-900,y,z+1300]}];
+  const inside=(p,ring)=>{let hit=false;for(let i=0,k=ring.length-1;i<ring.length;k=i++){const A=ring[i],B=ring[k];if((A[1]>p[1])!==(B[1]>p[1])&&p[0]<(B[0]-A[0])*(p[1]-A[1])/(B[1]-A[1])+A[0])hit=!hit;}return hit;};
+  const views=[
+   {room:5,name:'living-context',pos:[x+1600,y+2300,z+1400],target:[x,mid,z+1250],fov:60},
+   {room:5,name:'living-oblique',pos:[x+1250,y+1800,z+1400],target:[x,mid,z+1250],fov:75},
+   {room:3,name:'corridor-context',pos:[x-700,y-1200,z+1400],target:[x-170,mid-40,z+1250],fov:95}
+  ];
   return views.map(v=>{
+   const f=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===v.room).geometry.floor_id);
+   if(!f.rings.reduce((hit,ring)=>hit!==inside(v.pos,ring),false))throw Error('Zone 7 camera outside clear floor: '+v.name);
    a.selectRoom(v.room);
-   const pose={pos:v.pos,yaw:Math.atan2(y-v.pos[1],x-v.pos[0]),pitch:0,fov:78};
-   const state=a.camera(pose),capture=a.capture({reuseRenderedFrame:true});
-   return {room:v.room,state,capture};
+   const dx=v.target[0]-v.pos[0],dy=v.target[1]-v.pos[1],dz=v.target[2]-v.pos[2],d=Math.hypot(dx,dy);
+   const pose={pos:v.pos,yaw:Math.atan2(dy,dx),pitch:Math.atan2(dz,d),fov:v.fov};
+   const state=a.camera(pose),capture=a.capture({reuseRenderedFrame:true}),viewport=a.viewport();
+   const center=a.pick(Math.floor(viewport.width/2),Math.floor(viewport.height/2));
+   return {room:v.room,name:v.name,target:v.target,center,verticalCoverageMm:2*d*Math.tan(v.fov*Math.PI/360),state,capture};
   });
  });
  for(const v of result.zone7){
   assert.equal(v.state.glError,0);
   assert.ok(v.state.batches>0&&v.capture.png.startsWith('data:image/png;base64,'));
-  fs.writeFileSync(out+'/zone-7-room-'+v.room+'.png',Buffer.from(v.capture.png.split(',')[1],'base64'));
+  assert.ok(v.verticalCoverageMm>2550,'Zone 7 view lacks full-height context: '+v.name);
+  fs.writeFileSync(out+'/zone-7-'+v.name+'.png',Buffer.from(v.capture.png.split(',')[1],'base64'));
   v.capture={width:v.capture.width,height:v.capture.height,pose:v.capture.pose};
+  assert.ok(v.center&&Math.hypot(...v.center.pointMm.map((p,i)=>p-v.target[i]))<100,'Zone 7 target occluded or camera missed the corner: '+v.name+' '+JSON.stringify(v.center));
  }
  result.balconyRailing=railing;
  const browserHashes=Object.fromEntries(await Promise.all(assets.map(async n=>[n,loaded[n]?await loaded[n]:'not loaded'])));
