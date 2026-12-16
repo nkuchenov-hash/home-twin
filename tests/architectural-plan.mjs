@@ -1216,3 +1216,36 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
  const again=JSON.parse(read('apartment-db.json'));win.HomeTwinWorking.openDatabase({},again);assert.equal(verify(again.records),before);
  console.log('Living window section, current dimension, archive and common wall dimensions passed');
 }
+
+
+{
+ const checkShower=(db,view)=>{
+  const room=db.records.rooms.find(q=>q.id===6),g=room.geometry,m=room.measurement,rows=db.records.elevations.filter(e=>e.geometry?.room_id===6);
+  assert.equal(rows.length,4,'Four room-specific shower elevations');
+  assert.equal(g.ceiling.height_mm,m.finished_ceiling_mm);
+  for(const a of g.shower_elevation_audit){
+   const el=rows.find(e=>e.id===a.id);
+   assert.ok(el&&el.geometry.height===m.finished_ceiling_mm&&el.geometry.width===a.width_mm);
+   assert.equal(view.engineering.face_to_wall[String(el.geometry.faces[0])],a.id);
+   const area=el.geometry.details.filter(d=>d.kind==='wall').reduce((n,d)=>{const u=d.ring.map(p=>p[0]),v=d.ring.map(p=>p[1]);return n+(Math.max(...u)-Math.min(...u))*(Math.max(...v)-Math.min(...v));},0);
+   assert.ok(Math.abs(area-a.source_wall_area_mm2)<.1,'Elevation does not conserve projected physical wall area '+a.id);
+   assert.equal(el.geometry.field_verified,false);
+  }
+  const door=rows.find(e=>e.geometry.side==='entry').geometry.opening;
+  assert.ok(door&&door.kind==='door'&&door.entity_id==='shower-entry');
+  const plan=db.records.final_room_area_audit.find(x=>x.room_id===6);
+  assert.ok(Math.abs(plan.plan_m2-plan.floor_mesh_m2)<1e-9);
+  assert.ok(Math.abs(plan.plan_m2-plan.ceiling_mesh_m2-g.ceiling.door_recess_excluded_area_m2)<1e-9);
+  assert.ok(g.ceiling.door_recess_excluded_area_m2>0);
+  return rows.map(e=>({id:e.id,geometry:e.geometry,measurements:e.measurements}));
+ };
+ const before=checkShower(db,view);
+ const fixture=JSON.parse(read('apartment-db.json')),changed={};
+ fixture.records.rooms.find(q=>q.id===6).measurement.finished_ceiling_mm+=10;
+ win.HomeTwinWorking.openDatabase(changed,fixture);
+ checkShower(fixture,changed);
+ assert.ok(fixture.records.elevations.filter(e=>e.geometry?.room_id===6).every(e=>e.geometry.height===2490));
+ const repeat={};win.HomeTwinWorking.openDatabase(repeat,db);
+ assert.deepEqual(checkShower(db,repeat),before,'Shower derived elevations must be idempotent');
+ console.log('SH-04/05: shower elevations, projected coverage, threshold footprint, height mutation and reload passed');
+}
