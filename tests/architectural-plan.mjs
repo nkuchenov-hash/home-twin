@@ -513,6 +513,13 @@ if(shard==='structure'){
  const corner=ss.filter(s=>s.pts.filter(p=>p[0]===x&&p[1]===y).length===2);
  assert.ok(corner.length>1);
  assert.throws(()=>check(r,{...view.working,surfaces:view.working.surfaces.filter(s=>s!==corner[0])}),/Perpendicular corner edge T-junction/);
+ const sourceFace=r.architecture.find(q=>q.id==='face-3438770'),contact=sourceFace.living_height_internal_contact;
+ if(db.survey.uniform_finished_ceiling&&r.living_ceiling_owner_audit.finished_ceiling_z_mm>r.living_ceiling_owner_audit.archive_plane_z_mm+3){
+  assert.equal(contact.triangle_indices.length,2);
+  assert.equal(contact.section_probes,38);assert.equal(contact.field_verified,false);
+  const old=contact.triangle_indices.map(i=>sourceFace.triangles[i]);
+  assert.throws(()=>check(r,{...view.working,surfaces:[...view.working.surfaces,...old.map(pts=>({pts,entity_id:sourceFace.id}))]}),/Perpendicular corner edge T-junction/);
+ }
  console.log('Zone 7: conforming shared perpendicular edge, area unchanged; mutation/reopen and missing-edge negative fixture passed');
 }
 

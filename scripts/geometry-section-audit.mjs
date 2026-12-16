@@ -272,14 +272,20 @@ function verifyPartialPartition(db,view,engine){
  const office=r.rooms.find(q=>q.id===4).working;
  assert.deepEqual(on,[office.anchor[0]+office.near_width_mm,office.anchor[1]]);
  assert.deepEqual(of,[office.anchor[0]+office.far_width_mm,office.anchor[1]+office.length_mm]);
- // Existing structural skin is 4 mm above the provisional finished ceiling.
- assert.equal(hi-lo,2501);
- const upper=body.unresolved_upper_interval_mm[1];
- assert.equal(upper-hi,49);
+ // Independently check the physical floor and owner-confirmed ceiling.
+ const upper=body.unresolved_upper_interval_mm[1],survey=db.survey.uniform_finished_ceiling;
+ if(survey){
+  const floor=r.architecture.find(q=>q.id==='floor-room-5'),ceiling=r.architecture.find(q=>q.id==='ceiling-room-5');
+  const z=floor.triangles[0][0][2],Z=z+survey.height_mm;
+  assert.ok(floor.triangles.flat().every(p=>Math.abs(p[2]-z)<1e-8));
+  assert.ok(ceiling.triangles.flat().every(p=>Math.abs(p[2]-Z)<1e-8));
+  assert.equal(lo,z);assert.equal(hi,Math.min(Z,lo+office.height_mm));
+  assert.equal(upper-hi,Math.max(0,office.height_mm-survey.height_mm));
+ }else{assert.equal(hi-lo,2501);assert.equal(upper-hi,49);}
  assert.equal(upper-lo,office.height_mm);
  const shell=verifyPrismShell(body,engine.verticalPrismTriangles(body));
  const samples=[];
- for(const z of [lo+1,100,500,1000,1500,2200,2450,hi-1,(hi+upper)/2,upper+1]){
+ for(const z of [lo+1,100,500,1000,1500,2200,2450,hi-1,...(upper>hi?[(hi+upper)/2]:[]),upper+1]){
   const expected=[{id:'working-face-15',a:on,b:of,active:z>lo&&z<upper},{id:'face-3438717',a:[ln[0],body.existing_living_skin_y_range_mm[0]],b:[lf[0],body.existing_living_skin_y_range_mm[1]],active:z>lo&&z<hi}];
   for(const e of expected){
    const facets=view.working.surfaces.filter(f=>f.entity_id===e.id),actual=meshSection(facets,z).edges;

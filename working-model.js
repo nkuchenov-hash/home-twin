@@ -5099,6 +5099,28 @@ function classifyLivingCornerContacts(db){
  r.living_corner_contact_audit={contacts:rows,external_surface_area_mm2:skin.projected_area_mm2,hidden_closure_verified:false};
 }
 
+// Retain the old oblique 3 mm contact in the archive; it is not an
+// exposed living-room skin once the confirmed ceiling extends above it.
+function classifyLivingHeightCornerContact(db){
+ const r=db.records,h=r.living_ceiling_owner_audit,c=r.living_straight_corner_audit;
+ const f=r.architecture.find(q=>q.id==='face-3438770');
+ delete f.living_height_internal_contact;
+ if(!h||!c||h.finished_ceiling_z_mm<=h.archive_plane_z_mm+3)return;
+ const x=c.new_inside_x_mm,y=c.range_y_mm[0],z=h.archive_plane_z_mm;
+ const on=p=>Math.abs(p[0]-x)<1e-8&&Math.abs(p[1]-y)<1e-8;
+ const indices=f.triangles.flatMap((t,i)=>t.some(on)&&t.some(p=>p[1]<y-1e-8)&&t.every(p=>p[2]>=z-1e-8&&p[2]<=z+3+1e-8)?[i]:[]);
+ assert(indices.length===2,'Living height corner archive contact source');
+ const pts=indices.flatMap(i=>f.triangles[i]),A=pts.find(on),B=pts.find(p=>!on(p)),dx=B[0]-A[0],dy=B[1]-A[1],L=Math.hypot(dx,dy);
+ assert(L>0&&pts.every(p=>Math.abs((p[0]-A[0])*dy-(p[1]-A[1])*dx)<1e-7),'Living height contact coplanarity');
+ const plan=architecturalPlan(r),walls=plan.wall_sections.filter(w=>w.id==='wall-section-12');
+ const inside=(p,ring)=>{let b=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],c=ring[j];if((a[1]>p[1])!==(c[1]>p[1])&&p[0]<(c[0]-a[0])*(p[1]-a[1])/(c[1]-a[1])+a[0])b=!b;}return b;};
+ for(let i=1;i<20;i++)for(const d of [-.02,.02]){
+  const p=[A[0]+dx*i/20-d*dy/L,A[1]+dy*i/20+d*dx/L];
+  assert(walls.some(w=>w.rings.some(ring=>inside(p,ring)))&&!plan.openings.some(w=>w.rings.some(ring=>inside(p,ring))),'Living height contact must be backed by wall, not opening');
+ }
+ f.living_height_internal_contact={triangle_indices:indices,source_refs:[f.id,'wall-section-12','face-3437215'],area_mm2:L*3,section_probes:38,source_status:'calculated_archive_contact_in_existing_wall_cells',field_verified:false};
+}
+
 // Section of the aperture band only, not a closed masonry solid. The
 // supported vertical domain is the intersection of both archived wall faces.
 // Outside that domain do not silently infer material or an opening.
@@ -6429,6 +6451,7 @@ function openDatabase(D,db){
  normalizeLivingStraightCornerSkin(db);
  conformLivingCornerEdge(db);
  classifyLivingCornerContacts(db);
+ classifyLivingHeightCornerContact(db);
  removeCupboardEdgeFacetDuplicates(db);
  retainOfficeCorridorWallSkins(db.records);
  deriveBalconyPartitionEvidence(db.records);
@@ -6451,7 +6474,7 @@ function openDatabase(D,db){
  const seatedDiagnostic=bathroomSeatedAdultDiagnostic(r);
  if(seatedDiagnostic)D.photo_layer.objects.push(seatedDiagnostic);
  D.room_measurements=room_measurements;
- D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&a.boundary_role!=='internal_wall_contact'&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.map((pts,i)=>({pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}))),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
+ D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&a.boundary_role!=='internal_wall_contact'&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.flatMap((pts,i)=>a.living_height_internal_contact?.triangle_indices.includes(i)?[]:[{pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}])),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
  // A migrated body may not be independently changed by a legacy transform.
  for(const body of r.resolved_geometry?.solids||[]){
   const mesh=r.architecture.find(q=>q.id===body.id),section=r.walls.find(q=>q.id===body.id),expected=prismWallRecord(body,PLAN_CUT_WORLD_Z_MM);
