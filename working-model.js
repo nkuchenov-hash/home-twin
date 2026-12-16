@@ -7048,8 +7048,9 @@ function openDatabase(D,db){
  reconstructBathroomDoor(db);
  reconstructLivingDoor(db);
  reconstructBedroomDoor(db);
- instantiateSharedInteriorDoors(db);
+ // Resolve the common front plane before generating shared leaf coordinates.
  alignLivingEntranceFront(db);
+ instantiateSharedInteriorDoors(db);
  reconcileBedroomEastPartition(db);
  deriveBedroomWestFloorPlane(db);
  deriveRemainingArchiveFloorPlanes(db);

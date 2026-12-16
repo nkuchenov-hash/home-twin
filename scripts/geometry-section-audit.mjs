@@ -515,6 +515,12 @@ assert.ok(report.plan.plan_length_mm>0&&report.plan.matched_mm>0&&report.mesh.so
 const contactSnapshot=d=>JSON.stringify(d.records.walls.filter(q=>['wall-section-5','wall-section-6','wall-section-11','derived-wall-cut-bedroom-entry-pier'].includes(q.id)).map(q=>({id:q.id,rings:q.rings,west:q.west_internal_contact,junction:q.junction_contacts})));
 const reopened=JSON.parse(JSON.stringify(db)),reopenedView={},contactBefore=contactSnapshot(reopened);
 win.HomeTwinWorking.openDatabase(reopenedView,reopened);
+// Compare by physical identity, not incidental record ordering. No
+// coordinate rounding or tolerance hides drift on subsequent opens.
+const geometrySnapshot=x=>x.records.architecture.map(q=>[q.id,q.triangles]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+assert.deepEqual(geometrySnapshot(reopened),geometrySnapshot(db),'Architecture changes on repeated open');
+report.architecture_reopen={surface_ids:db.records.architecture.length,changed_ids:0};
+
 // A material union can be decomposed into cells, but reopening may not
 // introduce artificial edges into an already disjoint wall section.
 const officePartition=x=>x.records.walls.find(q=>q.id==='wall-section-12');
