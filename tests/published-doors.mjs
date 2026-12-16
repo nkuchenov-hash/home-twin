@@ -112,6 +112,23 @@ try {
   assert.ok(Math.hypot(...state.endpoint.map((v,i)=>v-expected[i]))<.01,'Kitchen leaf disagrees with the published plan');
  }
  result.kitchenMotion=kitchen;
+ // Living door has an open-base mesh, unlike the closed-base kitchen leaf.
+ // Exercise both WebGL states and preserve the unresolved collision evidence.
+ const livingMotion=await frame.evaluate(()=>{
+  const id='living-entry',api=window.homeTwinInspection;
+  const r=window.twinGeometry.database.records;
+  const {swing}=r.plan_features.find(f=>f.entity_id===id&&f.kind==='door_opening_symbol');
+  const closed=api.door(id,false),open=api.door(id,true);
+  return {closed,open,expectedClosed:swing.points[1],expectedOpen:swing.points[2],collision:r.living_door_swing_audit};
+ });
+ for(const [state,expected] of [[livingMotion.closed,livingMotion.expectedClosed],[livingMotion.open,livingMotion.expectedOpen]]){
+  assert.equal(state.glError,0);
+  assert.ok(state.batches>0,'Living leaf has no movable 3D surfaces');
+  assert.ok(Math.hypot(...state.endpoint.map((v,i)=>v-expected[i]))<.01,'Living leaf disagrees with the published plan');
+ }
+ assert.ok(livingMotion.collision&&livingMotion.collision.field_verified===false,'Missing living door clearance diagnostic');
+ result.livingMotion=livingMotion;
+ await page.screenshot({path:out+'/living-door-open.png',animations:'disabled',timeout:30000});
  result.balconyRailing=railing;
  const browserHashes=Object.fromEntries(await Promise.all(assets.map(async n=>[n,loaded[n]?await loaded[n]:'not loaded'])));
  assert.deepEqual(browserHashes,expectedHashes,'Browser actually loaded a different revision');

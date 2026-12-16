@@ -3503,6 +3503,39 @@ function fitDoorCasingsAndLeafSections(r){
 }
 
 
+// Report the installed living leaf / jamb conflict from the actual final plan
+// section. A nominal clearance or a successful draw does not prove a clear
+// swing. The hinge axis is not measured; never shift it to hide a collision.
+function auditLivingDoorSwing(r){
+ const f=r.plan_features.find(q=>q.entity_id==='living-entry'&&q.kind==='door_opening_symbol');
+ if(!f?.swing||f.closed_leaf?.length!==4||f.jambs?.length!==2)return;
+ const [h,c,o]=f.swing.points,u=c.map((v,k)=>v-h[k]),v=o.map((x,k)=>x-h[k]);
+ const angle=Math.atan2(u[0]*v[1]-u[1]*v[0],u[0]*v[0]+u[1]*v[1]);
+ const clip=(poly,k,b,sign)=>{
+  const out=[];
+  for(let i=0;i<poly.length;i++){
+   const p=poly[i],q=poly[(i+1)%poly.length],a=sign*(p[k]-b),c=sign*(q[k]-b);
+   if(a>=0)out.push(p);
+   if((a>=0)!==(c>=0))out.push(p.map((x,j)=>x+(q[j]-x)*a/(a-c)));
+  }
+  return out;
+ };
+ const intersection=(ring,jamb)=>{
+  let poly=ring;
+  for(let k=0;k<2;k++){const [lo,hi]=ext(jamb,k);poly=clip(poly,k,lo,1);poly=clip(poly,k,hi,-1);}
+  // Translate to local coordinates before the shoelace sum.
+  return poly.length<3?0:area(poly.map(p=>p.map((x,k)=>x-poly[0][k])));
+ };
+ const sample=t=>{
+  const a=angle*t,ring=f.closed_leaf.map(p=>{const x=p[0]-h[0],y=p[1]-h[1];return [h[0]+x*Math.cos(a)-y*Math.sin(a),h[1]+x*Math.sin(a)+y*Math.cos(a)];});
+  return {angle_deg:Math.abs(a)*180/Math.PI,jamb_overlap_mm2:f.jambs.map(j=>intersection(ring,j))};
+ };
+ const n=Math.max(1,Math.ceil(Math.abs(angle)*180/Math.PI)),steps=Array.from({length:n+1},(_,i)=>sample(i/n));
+ const max=Math.max(...steps.flatMap(q=>q.jamb_overlap_mm2)),blocked=max>.01;
+ r.living_door_swing_audit={source:'final_installed_leaf_and_jamb_sections',entity_id:f.entity_id,hinge_world_xy_mm:h.slice(),jamb_source_ids:f.frame_section_source_ids.slice(),closed:steps[0],opened:steps.at(-1),samples:steps,max_sampled_overlap_mm2:max,collision_detected:blocked,status:blocked?'unresolved_working_hinge_jamb_collision':'sampled_leaf_jamb_clear_not_field_verified',field_verified:false,scope:'leaf_body_vs_jambs_only; sampled_angles_not_full_hardware_or_swept_volume_certificate'};
+}
+
+
 // The bounded common interval of the two existing partition skins is a
 // single analytical body. Hidden caps are not asserted or rendered.
 function resolveOfficeLivingPartition(db){
@@ -3920,6 +3953,7 @@ function openDatabase(D,db){
  reconcileWardrobeNearPierContact(db);
  syncDoorConstructionSections(db.records);
  fitDoorCasingsAndLeafSections(db.records);
+ auditLivingDoorSwing(db.records);
  completeCommonBaseboards(db);
  reconcileFinalRoomAreas(db);
  syncFinalLivingDimensions(db);

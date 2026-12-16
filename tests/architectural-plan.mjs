@@ -699,3 +699,27 @@ console.log('Foam-block/right-wall contact intervals, unknown band, dimensions a
  }
 }
 console.log('Wardrobe cabinet depth, fixed owner measurements, passage and conflict detection verified');
+
+
+// D03 diagnostic: current unmeasured pivot penetrates the installed hinge-side
+// jamb during opening. This is not a clearance acceptance test.
+{
+ const audit=r.living_door_swing_audit,f=r.plan_features.find(q=>q.entity_id==='living-entry'&&q.kind==='door_opening_symbol');
+ assert.equal(audit.field_verified,false);
+ assert.deepEqual(audit.hinge_world_xy_mm,f.swing.points[0]);
+ assert.deepEqual(audit.jamb_source_ids,f.frame_section_source_ids);
+ assert.ok(audit.closed.jamb_overlap_mm2.every(x=>x<.01));
+ // Independent integration of horizontal slices of the actual open polygon.
+ const poly=f.open_leaf,j=f.jambs[1],x0=Math.min(...j.map(p=>p[0])),x1=Math.max(...j.map(p=>p[0])),y0=Math.min(...j.map(p=>p[1])),y1=Math.max(...j.map(p=>p[1]));
+ let approx=0;const N=4000;
+ for(let i=0;i<N;i++){const y=y0+(y1-y0)*(i+.5)/N,x=[];
+  for(let k=0;k<poly.length;k++){const a=poly[k],b=poly[(k+1)%poly.length];if((a[1]>y)!==(b[1]>y))x.push(a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]));}
+  if(x.length===2)approx+=Math.max(0,Math.min(x1,Math.max(...x))-Math.max(x0,Math.min(...x)))*(y1-y0)/N;
+ }
+ assert.ok(Math.abs(approx-audit.opened.jamb_overlap_mm2[1])<.1,'Independent actual open leaf/jamb area differs');
+ assert.equal(audit.collision_detected,audit.max_sampled_overlap_mm2>.01);
+ assert.ok(audit.max_sampled_overlap_mm2>=audit.opened.jamb_overlap_mm2[1]-.001);
+ const source=JSON.parse(read('apartment-db.json')),again={};win.HomeTwinWorking.openDatabase(again,source);
+ assert.deepEqual(source.records.living_door_swing_audit,audit,'Swing diagnostic must be deterministic');
+ console.log('Living leaf/jamb swing diagnostic (not acceptance):',JSON.stringify({status:audit.status,opened:audit.opened,max:audit.max_sampled_overlap_mm2}));
+}
