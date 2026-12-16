@@ -360,7 +360,8 @@ assert.equal(new Set(r.rooms.map(room => room.id)).size, r.rooms.length);
 assert.equal(new Set(r.photo_objects.map(item => item.id)).size, r.photo_objects.length);
 const showerLighting=r.inventory.items.filter(q=>q.room_id===6&&['derived','owner_observation'].includes(q.source));
 const shLightOwner=r.rooms.find(q=>q.id===6).ceiling_construction.owner_lighting_observation;
-assert.equal(r.inventory.items.length,r.objects.length+r.photo_objects.length+showerLighting.length);
+const showerArchiveSurfaces=r.inventory.items.filter(q=>q.source==='archive_surface');
+assert.equal(r.inventory.items.length,r.objects.length+r.photo_objects.length+showerLighting.length+showerArchiveSurfaces.length);
 assert.equal(new Set(r.inventory.items.map(q=>q.id)).size,r.inventory.items.length);
 assert.equal(showerLighting.length,shLightOwner.recessed_count+shLightOwner.vanity_fixture_count);
 assert.equal(r.inventory.items.find(q=>q.id==='archive-7').physical_status,'superseded');
@@ -390,6 +391,17 @@ assert.equal(pendingLight.geometry_bounds_mm,null);assert.equal(pendingLight.act
    assert.equal(item.photo_match_status,'archive_candidate_not_geometry_verified');
   }
  }
+ const vanity=survey.observed_features.find(q=>q.id==='shower-vanity-observed').archive_surface_groups[0];
+ const cabinet=showerArchiveSurfaces.find(q=>q.source_id===vanity.id);
+ assert.equal(showerArchiveSurfaces.length,1);assert.equal(cabinet.room_id,6);
+ assert.deepEqual(cabinet.surface_ids,vanity.surface_ids);assert.equal(new Set(cabinet.surface_ids).size,25);
+ const points=cabinet.surface_ids.flatMap(id=>r.architecture.find(q=>q.id===id).triangles.flat());
+ assert.deepEqual(cabinet.geometry_bounds_mm,[0,1].map(k=>[0,1,2].map(j=>(k?Math.max:Math.min)(...points.map(p=>p[j])))));
+ assert.equal(cabinet.actual_dimensions_mm,null);
+ assert.equal(cabinet.photo_observed_front.panel_orientation,'vertical_side_by_side');
+ assert.equal(cabinet.archive_front_layout,'horizontal_stacked_drawers');
+ assert.equal(cabinet.photo_match_status,'archive_geometry_candidate_photo_observed_front_mismatch');
+ assert.deepEqual(evidence.find(q=>q.id==='shower-vanity-observed').archive_surface_candidates[0].surface_ids,cabinet.surface_ids);
  assert.equal(r.inventory.items.find(q=>q.id==='archive-81').physical_status,'superseded');
  assert.ok(geometry.skipObjects.has(81),'Do not restore archived shower door');
 }

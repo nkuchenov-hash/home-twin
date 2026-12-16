@@ -1409,7 +1409,7 @@ function inventoryApartment(db){
  const showerEvidence=[];
  if(showerSurvey){
   const validRefs=new Set(showerSurvey.persistent_archive?.files?.map(q=>q.id)||[]);
-  const linked=new Set();
+  const linked=new Set(),linkedSurfaces=new Set();
   for(const feature of showerSurvey.observed_features||[]){
    const refs=[...new Set(feature.refs||[])];assert(refs.length&&refs.every(q=>validRefs.has(q)),'Unknown shower source photo '+feature.id);
    const archiveIds=feature.archive_ids||[];
@@ -1423,7 +1423,21 @@ function inventoryApartment(db){
     item.photo_match_status='archive_candidate_not_geometry_verified';
     return {inventory_id:item.id,archive_id:id,footprint_room_id:footprintRoom,physical_status:item.physical_status,field_verified:false};
    });
-   showerEvidence.push({id:feature.id,room_id:showerSurvey.room_id,source_refs:refs,canonical_id:feature.canonical_id??null,archive_candidates:associations,status:associations.length?'archive_candidate_not_geometry_verified':'observed_feature_mapping_pending',field_verified:false});
+   // Existing loose archive faces can constitute one physical furniture candidate.
+   // Keep the original triangles, but give their group a single inventory identity.
+   const surfaceGroups=(feature.archive_surface_groups||[]).map(group=>{
+    assert(group.surface_ids?.length&&group.source_refs?.length&&group.source_refs.every(q=>refs.includes(q)),'Invalid shower surface group provenance '+group.id);
+    const surfaces=group.surface_ids.map(id=>{
+     const s=r.architecture.find(q=>q.id===id);
+     assert(s?.triangles?.length&&!linkedSurfaces.has(id),'Missing or duplicate shower furniture surface '+id);
+     linkedSurfaces.add(id);return s;
+    });
+    const pts=surfaces.flatMap(q=>q.triangles.flat()),b=[0,1,2].map(j=>ext(pts,j));
+    const item={...record(group,[b.map(q=>q[0]),b.map(q=>q[1])],'archive_surface',showerSurvey.room_id,[]),room_status:'photo_observed_archive_candidate',source_feature_id:feature.id,source_photo_refs:group.source_refs.slice(),surface_ids:group.surface_ids.slice(),photo_match_status:group.source_status,physical_status:'current_working',photo_observed_front:group.photo_observed_front,archive_front_layout:group.archive_front_layout};
+    items.push(item);
+    return {inventory_id:item.id,canonical_id:group.id,surface_ids:item.surface_ids,source_refs:item.source_photo_refs,field_verified:false};
+   });
+   showerEvidence.push({id:feature.id,room_id:showerSurvey.room_id,source_refs:refs,canonical_id:feature.canonical_id??null,archive_candidates:associations,archive_surface_candidates:surfaceGroups,status:associations.length||surfaceGroups.length?'archive_candidate_not_geometry_verified':'observed_feature_mapping_pending',field_verified:false});
   }
  }
  // Room 6: each actual luminaire has one inventory identity.
