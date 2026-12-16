@@ -158,10 +158,34 @@ if(shard==='structure'){
   const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
   const count=p=>s.filter(q=>{const [a,b,c]=q.pts,k=[cross(a,b,p),cross(b,c,p),cross(c,a,p)];return k.every(v=>v>1e-7)||k.every(v=>v< -1e-7)}).length;
   for(let i=0;i<31;i++)for(let j=0;j<23;j++)assert.equal(count([x+(X-x)*(i+.37)/31,y+(Y-y)*(j+.61)/23]),1,'Zone 8 north cap duplicate or gap');
-  // The archive top must still cover the partition and its adjoining
-  // living return outside the new cap footprint.
+  // Below the new ceiling the former partition top is a buried
+  // contact. Check both retained provenance and its absence in the
+  // actual external mesh, with the adjacent facade cap still present.
   const body=w.architectural_plan.wall_sections.find(q=>q.id==='derived-wall-cut-office-living').rings[0],near=Math.min(...body.map(p=>p[1])),far=y;
-  for(let i=1;i<16;i++)assert.equal(count([(x+X)/2,near+(far-near)*(i+.17)/17]),1,'Zone 8 partition top remainder missing');
+  const source=r.architecture.find(q=>q.id===a.source_id),cap=source.living_height_partition_cap;
+  const resolved=r.resolved_geometry.partial_solids.find(q=>q.id==='derived-wall-cut-office-living');
+  const insideInterval=z>resolved.vertical_range_mm[0]+1e-8&&z<resolved.vertical_range_mm[1]-1e-8;
+  const contains=(t,p)=>{const [a,b,c]=t,k=[cross(a,b,p),cross(b,c,p),cross(c,a,p)];return k.every(v=>v>1e-7)||k.every(v=>v< -1e-7);};
+  if(insideInterval){
+   assert.ok(cap&&cap.field_verified===false&&cap.internal_area_mm2>0,'Missing buried partition cap evidence');
+   assert.ok(Math.abs(cap.source_area_mm2-cap.retained_area_mm2-cap.internal_area_mm2)<1e-6,'Buried partition cap area conservation');
+   assert.ok(Math.abs(cap.source_area_mm2-a.retained_area_mm2)<1e-6,'Archive partition cap provenance changed');
+   for(let i=1;i<16;i++)for(let j=1;j<12;j++){
+    const pY=near+(far-near)*(i+.17)/17,pX=body[0][0]+(body[3][0]-body[0][0])*(pY-near)/(far-near);
+    const pt=[pX+(X-pX)*j/12,pY];
+    assert.equal(source.triangles.filter(t=>contains(t,pt)).length,1,'Zone 8 partition cap source missing');
+    assert.equal(cap.internal_triangles.filter(t=>contains(t,pt)).length,1,'Zone 8 buried partition cap missing');
+    assert.equal(count(pt),0,'Zone 8 buried partition cap exposed');
+   }
+   const retained=cap.active_triangles.filter(t=>t.every(p=>Math.abs(p[2]-z)<1e-8));
+   for(const t of retained){
+    const pt=[0,1].map(k=>t.reduce((n,p)=>n+p[k],0)/3);
+    if(Math.abs(cross(...t))>1e-5)assert.equal(count(pt),1,'Zone 8 exterior partition cap missing');
+   }
+  }else{
+   assert.ok(!cap,'Exposed archive cap classified as buried');
+   for(let i=1;i<16;i++)assert.equal(count([(x+X)/2,near+(far-near)*(i+.17)/17]),1,'Zone 8 partition top remainder missing');
+  }
   for(const id of [3,4,5]){
    assert.ok(Math.abs(r.final_room_area_audit.find(q=>q.room_id===id).mesh_minus_plan_m2)<1e-6,'Zone 8 floor area mismatch');
    assert.equal(r.wall_floor_intersection_audit.find(q=>q.room_id===id).section_overlaps.length,0,'Zone 8 floor-wall overlap');
@@ -171,11 +195,18 @@ if(shard==='structure'){
  const before=check(r,view.working),s=view.working.surfaces,owner=s.filter(q=>q.entity_id===before.owner_id&&q.pts.every(p=>Math.abs(p[2]-before.plane_z_mm)<1e-8));
  assert.throws(()=>check(r,{...view.working,surfaces:[...s,...owner]}),/Zone 8 north cap duplicate or gap/);
  assert.throws(()=>check(r,{...view.working,surfaces:s.filter(q=>!owner.includes(q))}),/Zone 8 north cap duplicate or gap/);
+ const capSource=r.architecture.find(q=>q.id===before.source_id),cap=capSource.living_height_partition_cap;
+ if(cap){
+  const leak=cap.internal_triangles.map(pts=>({entity_id:capSource.id,pts,kind:capSource.kind,color:capSource.color}));
+  assert.throws(()=>check(r,{...view.working,surfaces:[...s,...leak]}),/Zone 8 buried partition cap exposed/);
+  const omit=s.filter(q=>q.entity_id!==capSource.id);
+  assert.throws(()=>check(r,{...view.working,surfaces:omit}),/Zone 8 exterior partition cap missing/);
+ }
  const fixture=JSON.parse(read('apartment-db.json')),changed={};
  fixture.survey.living_main_zone_depth.value_mm+=20;
  win.HomeTwinWorking.openDatabase(changed,fixture);
  assert.deepEqual(check(fixture.records,changed.working),before,'Zone 8 cap depends on unverified wardrobe datum');
- console.log('Zone 8: 713 cap samples, 15 retained top samples, negative overlap/gap and independent depth mutation passed');
+ console.log('Zone 8: 713 facade cap probes, 165 archived/buried cap probes (or 15 exposed archive probes), negative overlap/gap and independent depth mutation passed');
 }
 
 {

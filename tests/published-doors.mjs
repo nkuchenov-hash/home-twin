@@ -253,6 +253,30 @@ try {
   assert.ok(v.center&&v.center.pointMm.every(Number.isFinite),'Zone 8 missing diagnostic center ray '+v.name);
  }
 
+ // The old partition cap edge was visible as a dotted light line below
+ // the new ceiling. Compare the projected edge against the same flat
+ // painted wall six pixels lower, not against the actual cornice.
+ const northShot=fs.readFileSync(out+'/zone-8-living-north-return.png').toString('base64');
+ result.zone8CapDiagnostic=await frame.evaluate(async png=>{
+  const r=window.twinGeometry.database.records,cap=r.architecture.find(q=>q.id==='face-3437857').living_height_partition_cap;
+  if(!cap)return {applicable:false};
+  const image=new Image();image.src='data:image/png;base64,'+png;await image.decode();
+  if(image.width!==1028||image.height!==1000)throw Error('Zone 8 cap regression reference viewport');
+  const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;
+  const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);
+  const data=ctx.getImageData(0,0,image.width,image.height).data;
+  const rgb=(x,y,k)=>data[4*(y*image.width+x)+k];
+  let glintColumns=0;
+  // Fixed camera from actual published north-return evidence.
+  for(let x=280;x<520;x++){
+   const y=Math.round((101.9+42)/(526.6-165.6)*(x-165.6)-42);
+   let bright=false;for(let j=Math.max(0,y-2);j<=y+2;j++)if([0,1,2].some(k=>rgb(x,j,k)>rgb(x,y+6,k)+4))bright=true;
+   if(bright)glintColumns++;
+  }
+  if(glintColumns)throw Error('Zone 8 buried partition cap edge glints: '+glintColumns);
+  return {applicable:true,source_id:'face-3437857',glintColumns,referenceBeforeColumns:104};
+ },northShot);
+
  // Zone 6: actual full-height views of the small cupboard pier from
  // corridor and living room. Never remove furniture or other real objects.
  result.zone6=await frame.evaluate(()=>{

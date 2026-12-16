@@ -5142,6 +5142,46 @@ function classifyLivingHeightCornerContact(db){
  f.living_height_internal_contact={triangle_indices:indices,source_refs:[f.id,'wall-section-12','face-3437215'],area_mm2:L*3,section_probes:38,source_status:'calculated_archive_contact_in_existing_wall_cells',field_verified:false};
 }
 
+// The archived top is now inside the extended opposing-skin interval.
+// Split its exact overlap with the common body; retain every source
+// triangle and the outside/facade remainder, without asserting masonry.
+function classifyLivingHeightPartitionCap(db){
+ const r=db.records,a=r.office_living_partition_audit,h=r.living_ceiling_owner_audit;
+ const old=r.architecture.find(q=>q.id==='face-3437857');
+ delete old.living_height_partition_cap;
+ if(!a?.north_top_overlap||!h)return;
+ const body=r.resolved_geometry.partial_solids.find(q=>q.id===a.body_id),z=a.north_top_overlap.plane_z_mm;
+ if(!(z>body.vertical_range_mm[0]+1e-8&&z<body.vertical_range_mm[1]-1e-8))return;
+ assert(!old.triangle_colors,'Partition cap source must retain uniform color');
+ const ring=body.footprint,area=p=>p.length<3?0:Math.abs(p.slice(1,-1).reduce((n,b,i)=>{const a=p[0],c=p[i+2];return n+(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);},0))/2;
+ const planes=ring.map((a,i)=>{const b=ring[(i+1)%ring.length],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy);return p=>(dx*(p[1]-a[1])-dy*(p[0]-a[0]))/l;});
+ assert(ring.every(p=>planes.every(f=>f(p)>=-1e-8)),'Common partition cap clip requires convex footprint');
+ const clean=p=>{const out=[];for(const q of p)if(!out.length||Math.hypot(q[0]-out.at(-1)[0],q[1]-out.at(-1)[1])>1e-9)out.push(q);if(out.length>1&&Math.hypot(out[0][0]-out.at(-1)[0],out[0][1]-out.at(-1)[1])<=1e-9)out.pop();return out;};
+ const triangulate=p=>p.slice(1,-1).map((b,i)=>[p[0],b,p[i+2]]).filter(t=>area(t)>1e-10);
+ const active=[],buried=[];let sourceArea=0;
+ for(const t of old.triangles){
+  if(!t.every(p=>Math.abs(p[2]-z)<1e-8)){active.push(t);continue;}
+  sourceArea+=area(t);let inside=t,parts=[];
+  for(const f of planes){
+   if(inside.length<3)break;
+   const yes=[],no=[];
+   for(let i=0;i<inside.length;i++){
+    const a=inside[i],b=inside[(i+1)%inside.length],u=f(a),v=f(b),A=u>=0,B=v>=0;
+    (A?yes:no).push(a);
+    if(A!==B){const k=u/(u-v),q=a.map((w,j)=>w+(b[j]-w)*k);yes.push(q);no.push(q);}
+   }
+   inside=clean(yes);const outside=clean(no);if(area(outside)>1e-10)parts.push(outside);
+  }
+  if(area(inside)<=1e-10){active.push(t);continue;}
+  assert(Math.abs(area(t)-area(inside)-parts.reduce((n,p)=>n+area(p),0))<1e-6,'Common partition cap split area conservation');
+  buried.push(...triangulate(inside));active.push(...parts.flatMap(triangulate));
+ }
+ const insideArea=buried.reduce((n,t)=>n+area(t),0),outsideArea=active.filter(t=>t.every(p=>Math.abs(p[2]-z)<1e-8)).reduce((n,t)=>n+area(t),0);
+ assert(insideArea>0&&Math.abs(sourceArea-insideArea-outsideArea)<1e-6,'Common partition cap total area conservation');
+ assert(buried.flat().every(p=>planes.every(f=>f(p)>=-1e-8)),'Buried cap lies outside opposing-skin footprint');
+ old.living_height_partition_cap={active_triangles:active,internal_triangles:buried,source_refs:[old.id,...body.source_refs,body.id],plane_z_mm:z,source_area_mm2:sourceArea,internal_area_mm2:insideArea,retained_area_mm2:outsideArea,source_status:'calculated_contact_within_common_visible_skin_interval',field_verified:false};
+}
+
 // Section of the aperture band only, not a closed masonry solid. The
 // supported vertical domain is the intersection of both archived wall faces.
 // Outside that domain do not silently infer material or an opening.
@@ -6473,6 +6513,7 @@ function openDatabase(D,db){
  conformLivingCornerEdge(db);
  classifyLivingCornerContacts(db);
  classifyLivingHeightCornerContact(db);
+ classifyLivingHeightPartitionCap(db);
  removeCupboardEdgeFacetDuplicates(db);
  retainOfficeCorridorWallSkins(db.records);
  deriveBalconyPartitionEvidence(db.records);
@@ -6495,7 +6536,7 @@ function openDatabase(D,db){
  const seatedDiagnostic=bathroomSeatedAdultDiagnostic(r);
  if(seatedDiagnostic)D.photo_layer.objects.push(seatedDiagnostic);
  D.room_measurements=room_measurements;
- D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&a.boundary_role!=='internal_wall_contact'&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>a.triangles.flatMap((pts,i)=>a.living_height_internal_contact?.triangle_indices.includes(i)?[]:[{pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}])),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
+ D.working={...m.working,rooms:roomWork,plan_features:r.plan_features,face_measurements:Object.fromEntries(r.elevations.filter(e=>e.measurements.length).map(e=>[e.id,e.measurements])),surfaces:[...r.architecture.filter(a=>!a.render_suppressed_by&&a.boundary_role!=='internal_wall_contact'&&!a.id.startsWith('wall-living-right-')&&!['face-3440234','face-3439594'].includes(a.id)).flatMap(a=>(a.living_height_partition_cap?.active_triangles||a.triangles).flatMap((pts,i)=>a.living_height_internal_contact?.triangle_indices.includes(i)?[]:[{pts,color:a.triangle_colors?.[i]||a.color,kind:a.kind,status:a.source_status,entity_id:a.id,material_id:a.material_id}])),...rightWallSurfaces(db)],living_lighting:r.lighting,pending_surveys:(db.survey.additional_surveys||[]).filter(rec=>!r.rooms.some(x=>x.measurement?.id===rec.id))};
  // A migrated body may not be independently changed by a legacy transform.
  for(const body of r.resolved_geometry?.solids||[]){
   const mesh=r.architecture.find(q=>q.id===body.id),section=r.walls.find(q=>q.id===body.id),expected=prismWallRecord(body,PLAN_CUT_WORLD_Z_MM);
