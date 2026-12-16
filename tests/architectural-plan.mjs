@@ -1290,3 +1290,70 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
  }
 }
 console.log('Photo-identified wardrobe reference checked against installed casing triangles');
+
+
+
+// K03: photo-observed checkerboard covers the canonical floor once.
+{
+ const verify=(r,w)=>{
+  const f=r.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor'),room=r.rooms.find(q=>q.id===7),floor=r.floors.find(q=>q.id===room.geometry.floor_id),base=r.architecture.find(q=>q.id==='face-'+floor.id);
+  assert.equal(base.render_suppressed_by,f.id);
+  assert.ok(!w.surfaces.some(s=>s.entity_id===base.id),'Kitchen base must not render below coplanar finish');
+  const finish=r.architecture.filter(q=>q.material_id===f.id&&q.parent_floor_id===floor.id),surfaces=w.surfaces.filter(q=>finish.some(a=>a.id===q.entity_id));
+  assert.equal(finish.length,3);assert.ok(surfaces.length>0);
+  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  const area=surfaces.reduce((s,t)=>s+Math.abs(cross(...t.pts))/2,0);
+  assert.ok(finish.every(q=>q.field_verified===false&&q.module_field_verified===true&&q.layout_verified===false),'Measured module must not certify working phase');
+  const source=r.architecture.find(q=>q.id==='doorway-floor-kitchen-room');
+  assert.ok(source&&source.render_suppressed_by===f.id,'Old kitchen transition still renders');
+  const entry=r.architecture.filter(q=>q.source_surface_id===source.id),visible=w.surfaces.filter(q=>entry.some(a=>a.id===q.entity_id));
+  assert.ok(entry.length>=2&&visible.length>0,'Missing measured kitchen threshold finish');
+  assert.ok(!w.surfaces.some(q=>q.entity_id===source.id));
+  const entryArea=visible.reduce((n,t)=>n+Math.abs(cross(...t.pts))/2,0),sourceArea=source.triangles.reduce((n,t)=>n+Math.abs(cross(...t))/2,0);
+  assert.ok(Math.abs(entryArea-sourceArea)<.01,'Kitchen threshold finish changes area');
+  assert.ok(visible.every(t=>t.pts.every(p=>p[1]<=room.geometry.bounds[1]+1e-6)),'Kitchen transition overlaps clear floor');
+  const transition=r.doorway_floor_transitions.find(q=>q.id==='kitchen-entry');
+  assert.ok(entry.every(a=>transition.surface_ids.includes(a.id))&&transition.source_surface_ids.includes(source.id),'Kitchen threshold ownership lost');
+  assert.ok(Math.abs(area-floor.area*1e6)<.01,'Kitchen finish does not preserve floor area');
+  const [x,y,X,Y]=room.geometry.bounds,z=base.triangles[0][0][2],pitch=f.actual_dimensions_mm[0]+f.actual_joint_mm;
+  assert.ok(surfaces.every(s=>s.pts.every(p=>p[2]===z&&p[0]>=x-1e-7&&p[0]<=X+1e-7&&p[1]>=y-1e-7&&p[1]<=Y+1e-7)));
+  const at=p=>surfaces.filter(s=>{const [a,b,c]=s.pts,k=[cross(a,b,p),cross(b,c,p),cross(c,a,p)];return k.every(v=>v>1e-7)||k.every(v=>v< -1e-7)});
+  for(let i=0;i<Math.floor((X-x)/pitch);i++)for(let j=0;j<Math.floor((Y-y)/pitch);j++){
+   const p=[x+(i+.39)*pitch,y+(j+.53)*pitch],s=at(p);
+   assert.equal(s.length,1,'Kitchen tile gap or overlap');assert.deepEqual(s[0].color,f.colors[(i+j+f.working_phase)%2]);
+  }
+  for(let i=0;i<19;i++)for(let j=0;j<17;j++)assert.equal(at([x+(X-x)*(i+.37)/19,y+(Y-y)*(j+.61)/17]).length,1,'Kitchen floor coverage');
+  return {area,count:surfaces.length};
+ };
+ assert.deepEqual(r.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor').actual_dimensions_mm,[315,315]);
+ assert.equal(r.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor').actual_joint_mm,3);
+ const wall=r.wall_finishes.find(q=>q.id==='kitchen-cooking-wall-tile');assert.deepEqual([wall.actual_tile_width_mm,wall.actual_tile_height_mm,wall.actual_grout_mm],[98,98,3]);
+ assert.deepEqual([r.baseboard_standard.kitchen.actual_height_mm,r.baseboard_standard.kitchen.actual_projection_mm],[55,10]);
+ const before=verify(r,view.working),fixture=JSON.parse(read('apartment-db.json')),changed={};
+ fixture.records.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor').actual_dimensions_mm=[335,335];
+ win.HomeTwinWorking.openDatabase(changed,fixture);
+ const after=verify(fixture.records,changed.working);
+ assert.ok(Math.abs(after.area-before.area)<.01);assert.notEqual(after.count,before.count);
+ console.log('Kitchen checkerboard: coverage, parity, no coplanar base, area and module mutation passed');
+}
+
+{
+ const f=r.floor_finishes.find(q=>q.id==='kitchen-checkerboard-floor'),sill=r.architecture.find(q=>q.id==='face-3439283'),a=f.runtime_balcony_sill;
+ assert.ok(a&&a.surface_ids.length>=2&&sill.render_suppressed_by===f.id);
+ assert.ok(!view.working.surfaces.some(q=>q.entity_id===sill.id));
+ const ts=view.working.surfaces.filter(q=>a.surface_ids.includes(q.entity_id)),area=t=>Math.abs((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[1][1]-t[0][1])*(t[2][0]-t[0][0]))/2;
+ assert.ok(Math.abs(ts.reduce((n,q)=>n+area(q.pts),0)-sill.triangles.reduce((n,q)=>n+area(q),0))<.01);
+ assert.ok(ts.every(q=>q.pts.every(p=>p[2]===a.level_mm)));
+ assert.equal(a.layout_verified,false);
+ const p=r.baseboard_standard.kitchen,board=r.architecture.find(q=>q.id==='kitchen-photo-baseboard');
+ assert.ok(board?.triangles.length&&board.runs.length>=2);
+ assert.equal(board.working_height_mm,55);assert.ok(board.runs.every(q=>q.projection_mm===10));
+ assert.ok(board.profile_field_verified&&!board.coverage_verified&&!board.field_verified);
+ assert.ok(!r.architecture.some(q=>q.id==='common-baseboard-7'));
+ const z=r.architecture.find(q=>q.id==='face-3440128').triangles[0][0][2],[x,y,X,Y]=r.rooms.find(q=>q.id===7).geometry.bounds;
+ assert.ok(board.triangles.flat().every(v=>v[0]>=x-1e-6&&v[0]<=X+1e-6&&v[1]>=y-1e-6&&v[1]<=Y+1e-6&&v[2]>=z-1e-6&&v[2]<=z+55+1e-6));
+ assert.ok(board.corner_union_audit.removed_overlap_mm2>=-1e-6);
+ const fixture=JSON.parse(read('apartment-db.json'));fixture.records.baseboard_standard.kitchen.actual_height_mm=65;fixture.records.baseboard_standard.kitchen.actual_projection_mm=12;win.HomeTwinWorking.openDatabase({},fixture);const changed=fixture.records.architecture.find(q=>q.id===board.id);
+ assert.equal(changed.working_height_mm,65);assert.ok(changed.runs.every(q=>q.projection_mm===12));
+ console.log('Kitchen raised balcony sill, independent measured skirting profile, corner union and profile mutation passed');
+}
