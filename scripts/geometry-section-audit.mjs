@@ -809,6 +809,42 @@ function verifyBalconyVerticalEvidence(db,view){
 report.balcony_vertical_evidence=verifyBalconyVerticalEvidence(db,view);
 assert.deepEqual(verifyBalconyVerticalEvidence(reopened,reopenedView),report.balcony_vertical_evidence);
 
+
+function verifyBalconyApertureSlice(db,view,engine){
+ const r=db.records,e=r.balcony_aperture_evidence;
+ const [A,B,C]=e,lo=C.world_z_range_mm[0],sill=A.world_z_range_mm[0],head=A.world_z_range_mm[1];
+ const sides=['face-3440219','face-3439348'],area=q=>{const [a,b,c]=q.ring;return Math.abs((b[0]-a[0])*(c[1]-b[1]));};
+ const total=e.reduce((n,q)=>n+area(q),0),windowArea=area(A)+area(B);
+ const rows=[];
+ for(const [z,ids,expectedArea] of [[lo-50,[],total],[(lo+sill)/2,[C.id],windowArea],[(sill+head)/2,e.map(q=>q.id),0],[head+20,[],total],[lo,[C.id],windowArea],[sill,e.map(q=>q.id),0],[head,[],total]]){
+  const s=engine.balconyApertureSlice(r,z);
+  assert.equal(s.supported,true);assert.equal(s.hidden_solid_verified,false);
+  assert.deepEqual(s.active_ids,ids);
+  assert.ok(Math.abs(s.wall_sections.reduce((n,q)=>n+area({ring:q.rings[0]}),0)-expectedArea)<1e-6);
+  assert.ok(s.wall_sections.every(q=>q.field_verified===false&&q.source_refs.some(id=>sides.includes(id))));
+  // In non-coplanar sections compare material edges against both actual surfaces.
+  if(![lo,sill,head].includes(z)){
+   const edges=meshSection(view.working.surfaces,z).edges;
+   for(const q of e)for(const [a,b] of [[q.ring[0],q.ring[1]],[q.ring[3],q.ring[2]]]){
+    // Only the two external finished planes, not the inner seam between window parts.
+    if(a[1]!==A.ring[0][1]&&a[1]!==B.ring[2][1])continue;
+    const id=a[1]===A.ring[0][1]?sides[0]:sides[1];
+    const matched=coverage({a,b},edges.filter(e=>e.id===id),1e-6).matched_mm;
+    const expected=ids.includes(q.id)?0:dist(a,b);
+    assert.ok(Math.abs(matched-expected)<1e-6,'Balcony slice material boundary differs from actual mesh');
+   }
+  }
+  rows.push({z_mm:z,active_ids:ids,working_material_area_mm2:expectedArea});
+ }
+ const [min,max]=engine.balconyApertureSlice(r,lo).common_face_world_z_range_mm;
+ for(const z of [min-1,max]){const s=engine.balconyApertureSlice(r,z);assert.equal(s.supported,false);assert.equal(s.active_ids.length,0);assert.equal(s.wall_sections.length,0);}
+ const atPlan=engine.balconyApertureSlice(r,view.working.architectural_plan.cut_height_mm);
+ assert.deepEqual(atPlan.active_ids,e.map(q=>q.id));assert.equal(atPlan.wall_sections.length,0);
+ return {common_world_z_range_mm:[min,max],rows,field_verified:false,hidden_solid_verified:false};
+}
+report.balcony_aperture_band_sections=verifyBalconyApertureSlice(db,view,win.HomeTwinWorking);
+assert.deepEqual(verifyBalconyApertureSlice(reopened,reopenedView,win.HomeTwinWorking),report.balcony_aperture_band_sections);
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));

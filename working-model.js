@@ -4487,6 +4487,26 @@ function classifyLivingCornerContacts(db){
  r.living_corner_contact_audit={contacts:rows,external_surface_area_mm2:skin.projected_area_mm2,hidden_closure_verified:false};
 }
 
+// Section of the aperture band only, not a closed masonry solid. The
+// supported vertical domain is the intersection of both archived wall faces.
+// Outside that domain do not silently infer material or an opening.
+function balconyApertureSlice(r,z){
+ const evidence=r.balcony_aperture_evidence;
+ if(!evidence?.length)return null;
+ assert(Number.isFinite(z),'Finite balcony slice height required');
+ const sideIds=evidence[0].source_refs.slice(2),sides=sideIds.map(id=>r.architecture.find(q=>q.id===id));
+ assert(sides.length===2&&sides.every(q=>q?.triangles.length),'Both balcony finished faces required');
+ const ranges=sides.map(f=>{const zs=f.triangles.flat().map(p=>p[2]);return [Math.min(...zs),Math.max(...zs)];});
+ const range=[Math.max(...ranges.map(q=>q[0])),Math.min(...ranges.map(q=>q[1]))];
+ assert(range[0]<range[1],'Balcony finished faces do not share a vertical range');
+ const supported=z>=range[0]&&z<range[1],active_ids=[],wall_sections=[];
+ if(supported)for(const q of evidence){
+  if(z>=q.world_z_range_mm[0]&&z<q.world_z_range_mm[1])active_ids.push(q.id);
+  else wall_sections.push({id:'balcony-aperture-band-'+q.id,rings:[q.ring],source_refs:q.source_refs,source_status:'working_section_from_both_archive_finished_faces_not_closed_solid',field_verified:false,room_ids:[7,8]});
+ }
+ return {z_mm:z,common_face_world_z_range_mm:range,supported,active_ids,wall_sections,field_verified:false,hidden_solid_verified:false};
+}
+
 function architecturalPlan(r){
  const bodies=[...(r.resolved_geometry?.solids||[]),...(r.resolved_geometry?.partial_solids||[])],bodyIds=new Set(bodies.map(b=>b.id));
  const sectionById=new Map(bodies.map(b=>[b.id,prismWallRecord(b,PLAN_CUT_WORLD_Z_MM)]));
@@ -4494,8 +4514,10 @@ function architecturalPlan(r){
  const legacy=[...r.walls,...r.uncertain_walls],records=legacy.flatMap(w=>bodyIds.has(w.id)?(sectionById.get(w.id)?[sectionById.get(w.id)]:[]):[w]);
  for(const [id,section] of sectionById)if(section&&!legacy.some(w=>w.id===id))records.push(section);
  const inactiveWindowIds=new Set(bodies.filter(b=>b.window_id!=null&&(b.id.endsWith('-below')||b.id.endsWith('-above'))&&verticalPrismSection(b,PLAN_CUT_WORLD_Z_MM).length).map(b=>b.window_id));
+ const balconySlice=balconyApertureSlice(r,PLAN_CUT_WORLD_Z_MM);
+ if(balconySlice?.supported)records.push(...balconySlice.wall_sections);
  const apertureAtCut=id=>(r.balcony_aperture_evidence||[]).find(q=>q.id===id);
- const atCut=q=>PLAN_CUT_WORLD_Z_MM>=q.world_z_range_mm[0]&&PLAN_CUT_WORLD_Z_MM<q.world_z_range_mm[1];
+ const atCut=q=>balconySlice?.supported&&balconySlice.active_ids.includes(q.id);
  const openings=[...r.windows.filter(w=>!inactiveWindowIds.has(w.id)&&(!apertureAtCut(w.id)||atCut(apertureAtCut(w.id)))).map(w=>({id:w.id,rings:w.rings})),...r.plan_features.filter(f=>f.kind==='door_opening_symbol').map(f=>({id:f.entity_id,rings:[f.aperture_evidence?.plan_cut.ring||f.rough_opening||f.points],...(f.aperture_evidence?{source_status:f.aperture_evidence.plan_cut.source_status,field_verified:false}: {})}))];
 
  const balcony=r.objects.find(q=>q.id===2&&q.name==='Balkon Kapısı'),sill=r.architecture.find(q=>q.id==='face-3439283'),balconyDoors=[];
@@ -5373,5 +5395,5 @@ function isHideableFurniture(o){
  if(o.visibility_role!=null)return o.visibility_role==='furniture';
  return o.category==='furniture'||o.plan_role==='furniture';
 }
-window.HomeTwinWorking={entryTileModule,completeEntryBaseboards,entryConstraints,syncEntryProjections,isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,triangulateWallComponentUnion,verticalPrismSection,verticalPrismTriangles,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
+window.HomeTwinWorking={entryTileModule,completeEntryBaseboards,entryConstraints,syncEntryProjections,isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,triangulateWallComponentUnion,verticalPrismSection,verticalPrismTriangles,balconyApertureSlice,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
 })();
