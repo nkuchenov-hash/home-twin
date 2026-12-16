@@ -1290,3 +1290,34 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
  }
 }
 console.log('Photo-identified wardrobe reference checked against installed casing triangles');
+
+
+// BR-03: provenance and common floor invariants, not a field survey.
+{
+ const source=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16');
+ assert.ok(source&&source.room_id===1);
+ assert.equal(source.source_refs.length,11);
+ assert.equal(new Set(source.source_refs.map(q=>q.id)).size,11);
+ assert.ok(source.source_refs.every(q=>/^[a-f0-9]{64}$/.test(q.sha256)&&q.bytes>0&&q.width>0&&q.height>0));
+ assert.equal(source.original_photo_archive.binary_files_public_repo,false);
+ const legacy=db.survey.photo_surveys.find(q=>q.room_id===1);
+ assert.ok(legacy!==source&&legacy.door_photo_profile.owner_survey_2026_12_16);
+ const room=r.rooms.find(q=>q.id===1),floor=r.floors.find(q=>q.id===room.geometry.floor_id);
+ const triangleArea=t=>Math.abs((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[1][1]-t[0][1])*(t[2][0]-t[0][0]))/2;
+ const structural=r.architecture.find(q=>q.id==='face-'+floor.id);
+ const finish=view.working.surfaces.filter(q=>q.entity_id.startsWith('shared-wood-floor-1-'));
+ assert.ok(structural.triangles.length&&finish.length);
+ assert.ok(Math.abs(structural.triangles.reduce((a,t)=>a+triangleArea(t),0)/1e6-floor.area)<1e-8);
+ assert.ok(Math.abs(finish.reduce((a,q)=>a+triangleArea(q.pts),0)/1e6-floor.area)<1e-8);
+ assert.ok(Math.abs(room.geometry.area_m2-floor.area)<1e-8);
+ assert.equal(new Set(finish.flatMap(q=>q.pts.map(v=>v[2]))).size,1);
+ const owner=legacy.door_photo_profile.owner_survey_2026_12_16;
+ const door=r.door_aperture_evidence.find(q=>q.entity_id==='bedroom-entry');
+ assert.equal(door.clear_passage.width_mm,owner.clear_width_mm);
+ assert.equal(door.clear_passage.residual_mm,0);
+ assert.equal(door.concealed_structural_aperture.field_verified,false);
+ const dims=view.working.architectural_plan.room_dimensions.filter(q=>q.room_id===1);
+ assert.equal(dims.length,2);
+ for(const d of dims)assert.ok(Math.abs(Math.hypot(d.a[0]-d.b[0],d.a[1]-d.b[1])-d.length_mm)<1e-8);
+ console.log('BR-03: photo provenance, common floor area and measured door PASS');
+}
