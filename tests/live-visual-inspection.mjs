@@ -140,6 +140,26 @@ try{
   await frame.evaluate(()=>window.homeTwinInspection.overview(7));await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   await canvas.screenshot({path:path.join(out,'kitchen-overview.png'),timeout:30000});
   record('kitchen-floor-material-focused',{source:q.source,groups:q.groups,hits:q.hits,changedPixels:changed,restoredResidual,pixels:on.width*on.height});
+  if(db.records.wall_finishes.some(f=>f.id==='kitchen-sink-wall-graphite')){
+   stage='K05 actual kitchen wall finish views';
+   const wall=await frame.evaluate(()=>{
+    const a=window.homeTwinInspection,r=window.twinGeometry.database.records,room=r.rooms.find(x=>x.id===7),[x,y,X,Y]=room.geometry.bounds,z=r.architecture.find(q=>q.id==='face-'+room.geometry.floor_id).triangles[0][0][2];
+    a.selectRoom(7);
+    const groups=a.meshes(0).filter(m=>m.group?.startsWith('kitchen-wall-'));
+    const views=[
+     ['cooking',{pos:[x+1150,y+1780,z+1500],yaw:0,pitch:.03,fov:78}],
+     ['sink',{pos:[x+2770,y+2450,z+1500],yaw:-Math.PI/2,pitch:.04,fov:75}],
+     ['dining',{pos:[x+2650,y+1780,z+1450],yaw:Math.PI,pitch:0,fov:78}],
+     ['window',{pos:[x+1900,y+850,z+1450],yaw:Math.PI/2,pitch:0,fov:78}]
+    ].map(([name,pose])=>{const state=a.camera(pose);return {name,state,capture:a.capture({reuseRenderedFrame:true})};});
+    return {groups,views};
+   });
+   const expected=['kitchen-wall-cooking-tile','kitchen-wall-cooking-grout','kitchen-wall-sink-wall-graphite','kitchen-wall-dining-wall-gray','kitchen-wall-window-wall-light','kitchen-wall-entry-wall-gray'];
+   assert.deepEqual(new Set(wall.groups.filter(g=>g.visible&&g.vertices>0).map(g=>g.group)),new Set(expected));
+   for(const g of wall.groups){const f=db.records.wall_finishes.find(f=>g.group==='kitchen-wall-'+f.id.slice(8)||f.id==='kitchen-cooking-wall-tile'&&g.group.startsWith('kitchen-wall-cooking-'));assert.ok(f);const color=g.group.endsWith('-grout')?f.grout_rgba:f.tile_rgba??f.working_rgba;assert.ok(g.sampleVertexColors.includes(color.slice(0,3).join(',')),'Wrong wall GPU palette '+g.group);}
+   for(const v of wall.views){assert.equal(v.state.glError,0);fs.writeFileSync(path.join(out,'kitchen-wall-'+v.name+'.png'),png(v.capture));}
+   record('kitchen-wall-finishes-focused',{groups:wall.groups,views:wall.views.map(v=>({name:v.name,state:v.state}))});
+  }
   report.liveChecked=true;report.geometryGate='not-evaluated-kitchen-material-only';report.photoMatch='not-verified';
  }else{
  stage='verify owner-removed office archive geometry';
