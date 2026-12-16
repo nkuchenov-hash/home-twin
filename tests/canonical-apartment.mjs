@@ -575,9 +575,10 @@ assert.equal(tileProfile.measured_material_dimensions_source,'owner_measured_202
 assert.equal(tileProfile.profile_field_verified,false,'Tile relief profile cannot be called measured');
 assert.equal(tileProfile.grout_surface_offset_working_mm,1.5);
 assert.ok(tileProfile.face_raise_from_grout_working_mm>tileProfile.edge_raise_from_grout_working_mm,'Pillowed bathroom tiles lost raised faces');
-const photoFinishedSides=new Set(r.wall_finishes.map(x=>x.side));
+const bathroomWallFinishes=r.wall_finishes.filter(x=>x.room_id===2);
+ const photoFinishedSides=new Set(bathroomWallFinishes.map(x=>x.side));
 assert.deepEqual(photoFinishedSides,new Set(['bath','entrance','step','vanity_right','vanity_back','window','shaft_long','shaft_return']));
-for(const finish of r.wall_finishes){
+for(const finish of bathroomWallFinishes){
  assert.equal(finish.field_verified,true,'Owner-confirmed tile dimensions missing');
  assert.equal(finish.actual_tile_width_mm,180);
  assert.equal(finish.actual_tile_height_mm,115);
