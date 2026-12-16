@@ -1017,7 +1017,8 @@ function verifyOwnerJunctionMeasurements(db,view){
  const rightTrim=trim(office,cr.entity_id,0);
  if(o.office.corridor_side_right_casing_width_mm!=null)assert.ok(near(rightTrim,o.office.corridor_side_right_casing_width_mm));
  const targetCorners=[x(cl.points,'min')-o.office.corridor_side_left_corner_to_outer_casing_mm,x(cr.points,'max')+o.office.corridor_side_right_corner_to_outer_casing_mm];
- const chain={current_width_mm:hallRun[1]-hallRun[0],target_width_mm:targetCorners[1]-targetCorners[0],working_corner_x_mm:hallRun,target_corner_x_mm:targetCorners,corner_displacement_mm:targetCorners.map((v,i)=>v-hallRun[i]),field_verified:false};
+ const workingInnerSpan=x(cr.points,'min')-x(cl.points,'max'),observedInnerSpan=o.office.corridor_side_inner_casing_span_mm??null;
+ const chain={current_width_mm:hallRun[1]-hallRun[0],target_width_mm:targetCorners[1]-targetCorners[0],target_width_status:observedInnerSpan==null?'conditional_on_working_corridor_casing_inner_span_not_an_independent_measurement':'working_geometry_compare_with_owner_corridor_inner_span',working_corridor_casing_inner_span_mm:workingInnerSpan,observed_corridor_casing_inner_span_mm:observedInnerSpan,observed_chain_width_mm:observedInnerSpan==null?null:observedInnerSpan+o.office.corridor_side_left_casing_width_mm+o.office.corridor_side_right_casing_width_mm+o.office.corridor_side_left_corner_to_outer_casing_mm+o.office.corridor_side_right_corner_to_outer_casing_mm,working_corner_x_mm:hallRun,target_corner_x_mm:targetCorners,corner_displacement_mm:targetCorners.map((v,i)=>v-hallRun[i]),field_verified:false};
  const jambs=e.installed_frame.source_ids.map(id=>r.architecture.find(q=>q.id===id).triangles.flat()).sort((a,b)=>Math.min(...a.map(p=>p[1]))-Math.min(...b.map(p=>p[1])));
  const inner=[Math.max(...jambs[0].map(p=>p[1])),Math.min(...jambs[1].map(p=>p[1]))];
  assert.deepEqual(e.frame_body_span.span_mm,inner);

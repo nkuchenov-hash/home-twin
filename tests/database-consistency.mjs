@@ -227,6 +227,53 @@ for(const room of r.rooms)for(const conflict of room.working?.dimension_audit?.c
   report('shower-clear-door',Math.min(...ys[1])-Math.max(...ys[0]),m.clear_door_mm,p.linear_tolerance_mm,'mm');
  }
 }
+// Owner-confirmed local door junction measurements are release constraints,
+// not merely informational rows in the independent section diagnostic.
+{
+ const o=db.survey.p0_junction_owner_measurements;
+ if(o){
+  const symbol=id=>r.plan_features.find(q=>q.entity_id===id&&q.kind==='door_opening_symbol');
+  const mesh=id=>{const q=r.architecture.find(s=>s.id===id);assert.ok(q?.triangles.length,'Missing measured door mesh '+id);return q.triangles.flat();};
+  const range=(pts,j)=>[Math.min(...pts.map(v=>v[j])),Math.max(...pts.map(v=>v[j]))],width=(pts,j)=>{const [a,b]=range(pts,j);return b-a;};
+  const casing=(door,id,axis)=>{
+   const part=door.casings.find(q=>q.entity_id===id),pts=mesh(id);
+   assert.ok(part,'Missing casing section '+id);
+   for(const j of [0,1])assert.deepEqual(range(part.points,j),range(pts,j),'Casing and 3D differ '+id);
+   return {span:range(pts,axis),width:width(pts,axis)};
+  };
+  const b=symbol('bathroom-door-63'),bath=o.bathroom;
+  const jambs=b.frame_section_source_ids.map(mesh).sort((a,b)=>range(a,1)[0]-range(b,1)[0]);
+  report('bathroom-frame-body-span',range(jambs[1],1)[0]-range(jambs[0],1)[1],bath.maximum_inner_frame_body_span_mm,p.linear_tolerance_mm,'mm');
+  report('bathroom-frame-depth',width(jambs.flat(),0),bath.frame_depth_excluding_casings_mm,p.linear_tolerance_mm,'mm');
+  report('bathroom-room-left-casing',casing(b,'bath-door-shared-frame-trim-room-right-edges',1).width,bath.room_side_left_casing_width_mm,p.linear_tolerance_mm,'mm');
+  if(bath.minimum_clear_passage_mm!=null){
+   const stops=['left','right'].map(side=>mesh('local-door-rebate-bathroom-door-63-jamb-'+side+'-edges')).sort((a,b)=>range(a,1)[0]-range(b,1)[0]);
+   report('bathroom-minimum-clear-passage',range(stops[1],1)[0]-range(stops[0],1)[1],bath.minimum_clear_passage_mm,p.linear_tolerance_mm,'mm');
+  }
+  const f=symbol('office-detail-door'),office=o.office;
+  const cl=casing(f,'office-entry-shared-frame-trim-room-left-edges',0),cr=casing(f,'office-entry-shared-frame-trim-room-right-edges',0),rc=casing(f,'office-entry-shared-frame-trim-hall-right-edges',0);
+  report('office-corridor-left-casing-width',cl.width,office.corridor_side_left_casing_width_mm,p.linear_tolerance_mm,'mm');
+  if(office.corridor_side_right_casing_width_mm!=null)report('office-corridor-right-casing-width',cr.width,office.corridor_side_right_casing_width_mm,p.linear_tolerance_mm,'mm');
+  const frame=f.frame_section_source_ids.map(mesh),y=range(frame.flat(),1),x=range(f.points,0),center=(x[0]+x[1])/2;
+  const floor=id=>r.floors.find(q=>q.id===r.rooms.find(q=>q.id===id).geometry.floor_id);
+  // Walk the connected boundary at the two actual faces of the frame.
+  // Never use world-coordinate windows, the global room bounding box or a stored residual.
+  const faceRun=(floor,face)=>{
+   const spans=floor.rings.flatMap(ring=>ring.slice(0,-1).flatMap((a,i)=>{
+    const b=ring[i+1];return Math.abs(a[1]-face)<=.05&&Math.abs(b[1]-face)<=.05&&Math.abs(a[0]-b[0])>1e-7?[[Math.min(a[0],b[0]),Math.max(a[0],b[0])]]:[];
+   })).sort((a,b)=>a[0]-b[0]);
+   const joined=[];
+   for(const s of spans){const q=joined.at(-1);if(q&&s[0]<=q[1]+1e-7)q[1]=Math.max(q[1],s[1]);else joined.push(s.slice());}
+   const run=joined.filter(q=>q[0]<=center&&q[1]>=center);assert.equal(run.length,1,'Missing unique door-adjacent boundary');
+   return run[0];
+  };
+  const room=faceRun(floor(4),y[1]),hall=faceRun(floor(3),y[0]);
+  report('office-room-left-corner-to-casing',room[1]-rc.span[1],office.room_side_left_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
+  report('office-corridor-left-corner-to-casing',cl.span[0]-hall[0],office.corridor_side_left_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
+  report('office-corridor-right-corner-to-casing',hall[1]-cr.span[1],office.corridor_side_right_corner_to_outer_casing_mm,p.linear_tolerance_mm,'mm');
+  if(office.corridor_side_inner_casing_span_mm!=null)report('office-corridor-inner-casing-span',cr.span[0]-cl.span[1],office.corridor_side_inner_casing_span_mm,p.linear_tolerance_mm,'mm');
+ }
+}
 const known=new Map(p.known_conflicts.map(q=>[q.id,q]));for(const q of issues){console.log('OPEN',JSON.stringify(q));const k=known.get(q.id);assert.ok(k,'New contradiction: '+q.id);assert.ok(q.unit==='mm'&&q.residual<=k.maximum_residual_mm+0.001,'Worsened contradiction: '+q.id)}
 for(const k of known.keys())assert.ok(issues.some(q=>q.id===k),'Resolved exception must be removed: '+k);
 // Known conflicts are diagnostics, never a successful release check.
