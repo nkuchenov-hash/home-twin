@@ -1911,6 +1911,84 @@ const missingKitchenFinish={working:{...view.working,surfaces:view.working.surfa
 assert.throws(()=>verifyRemainingActiveFloorCoverage(db,missingKitchenFinish),/Active remaining floor gap room 7/);
 assert.deepEqual([...report.active_wood_floor_coverage,...report.remaining_active_floor_coverage].map(q=>q.room_id).sort((a,b)=>a-b),db.records.rooms.map(q=>q.id).sort((a,b)=>a-b),'Incomplete active floor coverage scope');
 
+// CORE-P67 / C07: use the same independently validated physical ceiling
+// outlines, not the floor perimeter blindly (upper hall recess, shower reveal).
+// Keep structural contact, intentional full-height openings and nearby offset
+// candidate faces separate. A missing line is not proof of missing masonry.
+function inspectApartmentUpperContacts(db,view){
+ const r=db.records,active=view.working.surfaces;
+ const ward=r.rooms.find(q=>q.id===9),m=ward.measurement,[wx,wy,wz]=ward.working.anchor;
+ const passage=m.opening_to_ceiling===true&&m.opening_height_mm===ward.working.height_mm?
+  {a:[wx,wy+m.door_wall_to_opening_mm],b:[wx,wy+m.door_wall_to_opening_mm+m.opening_width_mm],z:wz+m.opening_height_mm,id:'wardrobe-full-height-passage'}:null;
+ const clipEast=(ring,x)=>{
+  const out=[];for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length],A=a[0]>=x,B=b[0]>=x;
+   if(A)out.push(a);if(A!==B)out.push([x,a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0])]);}
+  return out;
+ };
+ const ringArea=ring=>Math.abs(ring.reduce((n,p,i)=>n+cross(p,ring[(i+1)%ring.length]),0))/2;
+ return r.rooms.map(room=>{
+  const c=r.architecture.find(q=>q.kind==='ceiling'&&q.room_id===room.id&&!q.render_suppressed_by);
+  if(!c)return {room_id:room.id,ceiling_id:null,status:'no_active_ceiling',field_verified:false};
+  const f=r.floors.find(q=>q.id===room.geometry.floor_id);
+  let rings=f.rings.map(q=>q.map(p=>p.slice()));
+  if(room.id===3)rings[0]=r.corridor_ceiling_datum_audit.perimeter_xy_mm;
+  if(room.id===6){
+   const west=r.architecture.find(q=>q.id==='face-3437686'),x=west.triangles[0][0][0];
+   rings=rings.map(q=>clipEast(q,x)).filter(q=>q.length>=3&&ringArea(q)>EPS);
+  }
+  // Internal luminaire/power cutouts are not room wall junctions; their
+  // separate canonical rings are already checked by room_footprint_coverage.
+  const ceiling=active.filter(q=>q.entity_id===c.id);
+  assert.ok(ceiling.length,'Missing active room ceiling '+room.id);
+  const Z=ceiling[0].pts[0][2],h=Z-.01;
+  assert.ok(ceiling.every(q=>q.pts.every(p=>Math.abs(p[2]-Z)<EPS)),'Non-planar primary room ceiling '+room.id);
+  const perimeter=ringEdges([{id:c.id,rings}]),perimeter_mm=perimeter.reduce((n,e)=>n+length(e),0);
+  const walls=meshSection(active,h).edges;
+  const opening=passage&&[5,9].includes(room.id)&&Math.abs(passage.z-Z)<EPS?passage:null;
+  const gaps=perimeter.flatMap(e=>coverage(e,walls).unmatched).map(g=>{
+   const intentional=opening?coverage(g,[opening]).matched_mm:0;
+   return {...g,intentional_opening_mm:intentional,unexplained_mm:Math.max(0,g.length_mm-intentional)};
+  });
+  const uncovered_mm=gaps.reduce((n,g)=>n+g.length_mm,0),intentional_opening_mm=gaps.reduce((n,g)=>n+g.intentional_opening_mm,0);
+  assert.ok(uncovered_mm>=0&&uncovered_mm<=perimeter_mm+EPS,'Invalid upper contact coverage '+room.id);
+  const result={room_id:room.id,ceiling_id:c.id,z_mm:Z,slice_z_mm:h,perimeter_mm,uncovered_mm,intentional_opening_mm,
+   unexplained_mm:Math.max(0,uncovered_mm-intentional_opening_mm),opening_expected_mm:opening?length(opening):0,
+   opening_obstructed_mm:opening?coverage(opening,walls).matched_mm:0,gaps,field_verified:false};
+  if(room.id===2){
+   const hdr=walls.filter(e=>e.id==='face-3436821');
+   const main=gaps.find(g=>g.length_mm>100&&Math.abs(g.a[0]-g.b[0])<EPS);
+   if(hdr.length&&main){
+    const dx=hdr[0].a[0]-main.a[0],translated={a:[main.a[0]+dx,main.a[1]],b:[main.b[0]+dx,main.b[1]]};
+    result.offset_header_candidate={entity_id:'face-3436821',signed_x_offset_mm:dx,parallel_covered_mm:coverage(translated,hdr).matched_mm,source_status:'archive_geometry_not_field_verified'};
+   }
+  }
+  return result;
+ });
+}
+report.apartment_upper_contacts=inspectApartmentUpperContacts(db,view);
+assert.deepEqual(inspectApartmentUpperContacts(reopened,reopenedView),report.apartment_upper_contacts);
+assert.deepEqual(report.apartment_upper_contacts.map(q=>q.room_id).sort((a,b)=>a-b),db.records.rooms.map(q=>q.id).sort((a,b)=>a-b),'Incomplete ceiling contact scope');
+const upperRow=(rows,id)=>rows.find(q=>q.room_id===id);
+for(const id of [5,9]){
+ const a=upperRow(report.apartment_upper_contacts,id);
+ assert.ok(Math.abs(a.opening_expected_mm-a.intentional_opening_mm)<EPS&&a.opening_obstructed_mm<EPS,'Full-height passage must be open on both room boundaries');
+}
+const noUpperPassageRule={...db,records:{...db.records,rooms:db.records.rooms.map(q=>q.id===9?{...q,measurement:{...q.measurement,opening_to_ceiling:false}}:q)}};
+const noRuleContacts=inspectApartmentUpperContacts(noUpperPassageRule,view);
+for(const id of [5,9]){
+ assert.equal(upperRow(noRuleContacts,id).intentional_opening_mm,0);
+ assert.ok(upperRow(noRuleContacts,id).unexplained_mm>=upperRow(report.apartment_upper_contacts,id).intentional_opening_mm-EPS,'Unconfirmed passage must not hide a gap');
+}
+const noKitchenUpperContacts=inspectApartmentUpperContacts(db,missingKitchenWestUpper);
+assert.ok(upperRow(noKitchenUpperContacts,7).unexplained_mm>upperRow(report.apartment_upper_contacts,7).unexplained_mm+1,'Apartment upper contact diagnostic missed removed wall');
+const wp=db.records.rooms.find(q=>q.id===9),[px,py,pz]=wp.working.anchor,pm=wp.measurement,y0=py+pm.door_wall_to_opening_mm,y1=y0+pm.opening_width_mm,Z=pz+pm.opening_height_mm;
+const addedHeader={working:{...view.working,surfaces:[...view.working.surfaces,
+ {kind:'wall',entity_id:'synthetic-blocked-passage',pts:[[px,y0,Z-10],[px,y1,Z-10],[px,y1,Z+10]]},
+ {kind:'wall',entity_id:'synthetic-blocked-passage',pts:[[px,y0,Z-10],[px,y1,Z+10],[px,y0,Z+10]]}]}};
+const blockedPassageContacts=inspectApartmentUpperContacts(db,addedHeader);
+for(const id of [5,9])assert.ok(Math.abs(upperRow(blockedPassageContacts,id).opening_obstructed_mm-pm.opening_width_mm)<EPS,'Upper contact diagnostic missed blocked full-height passage');
+console.error('APARTMENT_UPPER_CONTACTS '+JSON.stringify(report.apartment_upper_contacts.map(({gaps,...q})=>q)));
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
