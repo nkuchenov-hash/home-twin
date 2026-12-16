@@ -65,7 +65,12 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-save playwright@1.51.1 pngjs@7.0.0
-      - run: npx playwright install --with-deps chromium
+      # Hosted Ubuntu runners already ship browser libraries. Avoid unrelated apt
+      # repositories during setup, but retain an explicit dependency fallback.
+      - run: npx playwright install chromium
+      - name: Verify Chromium starts (install system dependencies only if needed)
+        run: |
+          node -e "require('playwright').chromium.launch({headless:true}).then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})" || (npx playwright install-deps chromium && node -e "require('playwright').chromium.launch({headless:true}).then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})")
       - name: Verify actual kitchen photo texture on and off in production WebGL
         env:
           HOME_TWIN_PASSWORD: ${{ secrets.HOME_TWIN_PASSWORD }}
