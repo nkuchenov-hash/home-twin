@@ -1,9 +1,26 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+
+// Each shard starts from the same raw canonical DB in a separate Node process.
+// This prevents the full-size mutation fixtures in earlier groups from consuming
+// the later groups' heap; default invocation still runs every assertion.
+const ARCH_PLAN_SHARDS=['structure','constraints','room-regressions'];
+const shard=process.argv[2];
+if(process.argv.length===2){
+ for(const name of ARCH_PLAN_SHARDS){
+  console.log('Architectural plan shard: '+name);
+  const run=spawnSync(process.execPath,[...process.execArgv,fileURLToPath(import.meta.url),name],{stdio:'inherit'});
+  if(run.error||run.status!==0){console.error('Architectural plan shard failed: '+name,run.error||run.signal||run.status);process.exitCode=1;}
+ }
+}else{
+ assert.ok(process.argv.length===3&&ARCH_PLAN_SHARDS.includes(shard),'Unknown architectural plan shard: '+shard);
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const win={};new Function('window',read('working-model.js'))(win);
 const db=JSON.parse(read('apartment-db.json')),view={};win.HomeTwinWorking.openDatabase(view,db);
 const p=view.working.architectural_plan,r=db.records;
+if(shard==='structure'){
 
 {
  // Zone 1: the facade, balcony return and far right wall are a single
@@ -567,6 +584,7 @@ for(const [id,index] of [[58,0],[62,0]]){
 }
 assert.ok(p.room_dimensions.filter(d=>d.room_id===9&&d.axis===1).every(d=>d.overview_eligible===false)&&p.room_dimensions.some(d=>d.room_id===9&&d.axis===0&&d.overview_eligible===true),'Keep wardrobe dimensions in its detail view, not over the label');
 console.log('Living entrance front is coplanar in plan and 3D');
+}else if(shard==='constraints'){
 
  // Every calculated clear dimension must traverse actual clear floor, not the
  // enclosing box or a recess. Test both rectangular and irregular rooms.
@@ -1274,6 +1292,8 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
 }
 
 
+
+}else if(shard==='room-regressions'){
 {
  const checkShower=(db,view)=>{
   const room=db.records.rooms.find(q=>q.id===6),g=room.geometry,m=room.measurement,rows=db.records.elevations.filter(e=>e.geometry?.room_id===6);
@@ -1497,7 +1517,9 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
  const s=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16');
  const o=r.photo_objects.find(q=>q.id===1002&&q.room===1),live=view.photo_layer.objects.find(q=>q.id===1002&&q.room===1);
  const [[x,y,z],[X,Y,Z]]=o.preview_bounds;
- assert.equal(s.layout_review.wall_roles.positive_x,'brick_headboard_and_shelf');
+ assert.equal(s.layout_review.wall_roles.positive_x,'brick_in_bed_zone_only_smooth_on_entry_side_of_shelf');
+ const brick=s.layout_review.owner_feedback_2026_12_16.brick_cladding;
+ assert.equal(brick.wall,'positive_x');assert.equal(brick.boundary_reference_object_id,1002);assert.equal(brick.brick_side,'toward_end_window_and_bed');assert.equal(brick.entry_side,'smooth_wall');assert.equal(brick.exact_boundary_y_mm,null);
  assert.equal(o.layout_review.axis,'world_x');
  assert.ok(X-x>Y-y,'Bedroom shelf must divide the room transversely');
  assert.equal(o.layout_review.field_verified,false);
@@ -1510,4 +1532,7 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
   assert.ok(Math.min(X,a+w)<=Math.max(x,a)||Math.min(Y,c+d)<=Math.max(y,c),'Shelf overlaps individual part of '+q.id);
  }
  console.log('BR-03: transverse shelf, shared live parts and clear provisional layout PASS');
+}
+
+}
 }
