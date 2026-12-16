@@ -3305,6 +3305,23 @@ function reconcileKitchenEastWall(db){
  // The missing outside surface is bounded by the existing roof-cap inference
  // and the interior kitchen face. Do not extend it into the balcony.
  r.architecture.push({id:skinId,kind:'wall',room_id:7,triangles:quad([outerX,end,z0],[outerX,upper,z0],[outerX,upper,z1],[outerX,end,z1]),color:outer.color,source_refs:[3435731,3439221,3440211],source_status:'calculated_from_archive_cap_and_room_floor',field_verified:false});
+ // Owner photos establish a continuous visible end wall, not its outside
+ // position. The existing cap-derived plan remains the working footprint.
+ // Derive its previously missing outer skin from the SAME footprint and
+ // archived terminal face, without inventing a measurement or hidden solid.
+ const balconySkinId='balcony-east-outer-working-skin';
+ r.architecture=r.architecture.filter(q=>q.id!==balconySkinId);
+ const observation=db.survey.p0_junction_photo_observation;
+ const terminal=face('face-3439537'),capSource=face('face-3435731');
+ if(observation?.balcony?.end_wall_visible_continuity===true&&terminal&&capSource){
+  const ring=inferred.rings[0],outside=ring.filter(p=>p[0]===outerX);
+  const Y=max(outside,1),bottom=min(pts(terminal),2),top=max(pts(terminal),2);
+  assert(outside.length===2&&max(pts(capSource),0)===outerX&&max(pts(capSource),1)===Y&&min(pts(terminal),1)===Y&&max(pts(terminal),1)===Y&&max(pts(terminal),0)===outerX&&min(pts(capSource),2)===top&&bottom===z0&&top>bottom&&Y>upper,'balcony working outer skin source contact');
+  const refs=[inferred.id,capSource.id,terminal.id,skinId];
+  const edge=[[outerX,upper],[outerX,Y]];
+  r.architecture.push({id:balconySkinId,kind:'wall',room_id:8,triangles:quad([...edge[0],bottom],[...edge[1],bottom],[...edge[1],top],[...edge[0],top]),color:outer.color,source_refs:refs,source_status:'calculated_working_outer_skin_from_archive_not_field_measured',field_verified:false});
+  inferred.balcony_outer_working_skin={id:balconySkinId,edge,z_range_mm:[bottom,top],source_refs:refs,photo_observation_id:observation.id,field_verified:false,hidden_solid_verified:false,actual_thickness_mm:null};
+ }else delete inferred.balcony_outer_working_skin;
  r.kitchen_east_wall_audit={inside_plane_mm:x,outside_plane_mm:outerX,section_thickness_mm:outerX-x,junction_y_mm:end,source_refs:[3439640,3439221,3439214,3440211,3435731],field_verified:false};
 }
 

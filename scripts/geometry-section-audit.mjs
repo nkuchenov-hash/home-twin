@@ -936,6 +936,26 @@ const noTrim={working:{...view.working,surfaces:view.working.surfaces.filter(q=>
 assert.ok(auditDoorAdjacentCasing(db,noTrim,report).every(q=>q.casing_matched_mm===0),'Missing installed casing must not be inferred from its 2D envelope');
 assert.deepEqual(auditDoorAdjacentCasing(reopened,reopenedView,report),report.door_adjacent_casing_evidence);
 
+
+function verifyBalconyOuterWorkingSkin(db,view){
+ const r=db.records,section=r.uncertain_walls.find(q=>q.id==='unverified-section-0'),q=section.balcony_outer_working_skin;
+ assert.ok(q&&!q.field_verified&&!q.hidden_solid_verified&&q.actual_thickness_mm===null);
+ const [a,b]=q.edge,face=r.architecture.find(f=>f.id===q.id);
+ assert.ok(face&&!face.field_verified&&face.source_refs.includes(section.id));
+ assert.ok(section.rings[0].some(p=>dist(p,b)<EPS));
+ for(const z of [100,500,1000,1500,2400,2500]){
+  const edges=meshSection(view.working.surfaces,z).edges.filter(e=>e.id===q.id);
+  assert.ok(Math.abs(coverage({a,b},edges,1e-6).matched_mm-dist(a,b))<1e-6,'Missing balcony outer working skin at '+z);
+ }
+ return {length_mm:dist(a,b),source_refs:q.source_refs,field_verified:false,hidden_solid_verified:false,actual_thickness_mm:null};
+}
+report.balcony_outer_working_skin=verifyBalconyOuterWorkingSkin(db,view);
+assert.deepEqual(verifyBalconyOuterWorkingSkin(reopened,reopenedView),report.balcony_outer_working_skin);
+const withoutPhoto=JSON.parse(read('apartment-db.json')),withoutPhotoView={};
+delete withoutPhoto.survey.p0_junction_photo_observation;
+win.HomeTwinWorking.openDatabase(withoutPhotoView,withoutPhoto);
+assert.ok(!withoutPhotoView.working.surfaces.some(q=>q.entity_id==='balcony-east-outer-working-skin'),'Do not infer photo-supported working skin without observation');
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));
