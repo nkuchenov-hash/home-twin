@@ -15,6 +15,8 @@ assert.equal(new Set(db.records.architecture.map(a=>a.id)).size,db.records.archi
 const result = {};
 const geometry=engine.openDatabase(result, db);
 const r = db.records;
+// SH-11: exact source-palette override, scoped to the existing room-6 archive mesh.
+{const o=r.objects.find(q=>q.id===4),rule=o.archive_material_color_overrides?.[0];if(rule){assert.equal(rule.room_id,6);assert.deepEqual(rule.source_refs,['shower-photo-01','shower-photo-07']);assert.equal(rule.field_verified,false);const brown=[...rule.archive_rgb,255];assert.deepEqual(geometry.archiveTriangleColor(4,brown),[...rule.working_rgb,255]);assert.deepEqual(geometry.archiveTriangleColor(4,[...rule.archive_rgb,180]),[...rule.working_rgb,180]);assert.deepEqual(geometry.archiveTriangleColor(4,[205,207,200,255]),[205,207,200,255]);for(const id of [3,5,77,78,79,82,83])assert.deepEqual(geometry.archiveTriangleColor(id,brown),brown,'Unrelated source palette altered');}}
 
 // The owner reaffirmed the existing side-window chain on 2026-12-16.
 // Its middle component is approximate; this is not a direct clear-span survey.

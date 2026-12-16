@@ -7149,7 +7149,9 @@ function openDatabase(D,db){
  const translations=new Map(r.objects.map(o=>[o.id,o.asset_translation_mm||[0,0,0]]));
  const skipObjects=new Set([0,...m.skip_asset_ids]);const point=(p,id)=>{const t=translations.get(id)||[0,0,0];return p.map((v,j)=>v+(t[j]||0));};
  const dropTriangle=(points,id)=> (m.archive_triangle_exclusions||[]).some(q=>Number(id)===q.asset_id&&points.some(p=>point(p,id)[q.axis]>=q.min_world_mm));
- return {data:D,database:db,revision:D.working,skipObjects,point,dropTriangle};
+ const archiveColorRules=new Map(r.objects.filter(o=>o.archive_material_color_overrides?.length).map(o=>[o.id,o.archive_material_color_overrides]));
+ const archiveTriangleColor=(id,rgba)=>{const rule=archiveColorRules.get(Number(id))?.find(q=>q.archive_rgb.every((v,k)=>rgba[k]===v));return rule?[...rule.working_rgb,rgba[3]]:rgba;};
+ return {data:D,database:db,revision:D.working,skipObjects,point,dropTriangle,archiveTriangleColor};
 }
 
 // Exterior wall section: a reusable survey-derived record. The unmeasured
