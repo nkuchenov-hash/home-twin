@@ -166,6 +166,64 @@ try {
   v.capture={width:v.capture.width,height:v.capture.height,pose:v.capture.pose};
   assert.ok(v.center&&Math.hypot(...v.center.pointMm.map((p,i)=>p-v.target[i]))<100,'Zone 7 target occluded or camera missed the corner: '+v.name+' '+JSON.stringify(v.center));
  }
+
+ // Zone 7: reversible A/B test of contact facets in the actual WebGL draw.
+ // Do not change the database, CPU geometry, GPU buffers or production viewer.
+ const diagnostic=await frame.evaluate(async()=>{
+  const a=window.homeTwinInspection,g=window.twinGeometry,r=g.database.records;
+  const ids=['face-3438668','face-3439083','face-3439089'];
+  const key=pts=>pts.map(p=>p.map(Math.fround).join(',')).sort().join(';');
+  const targets=new Map(g.data.working.surfaces.filter(s=>ids.includes(s.entity_id)).map(s=>[key(s.pts),s.entity_id]));
+  if(targets.size!==4)throw Error('Zone 7 diagnostic: unexpected source facets '+targets.size);
+  const c=r.living_straight_corner_audit,x=c.new_inside_x_mm,y=c.range_y_mm[0],mid=(y+c.range_y_mm[1])/2;
+  const z=r.architecture.find(q=>q.id==='floor-room-5').triangles[0][0][2],pos=[x+1600,y+2300,z+1400],target=[x,mid,z+1250];
+  const dx=target[0]-pos[0],dy=target[1]-pos[1],dz=target[2]-pos[2];
+  a.selectRoom(5);a.camera({pos,yaw:Math.atan2(dy,dx),pitch:Math.atan2(dz,Math.hypot(dx,dy)),fov:60});
+  const baseline=a.capture({reuseRenderedFrame:true});
+  const canvas=document.querySelector('canvas.ht3-canvas'),gl=canvas.getContext('webgl2');
+  if(!gl)throw Error('Zone 7 diagnostic requires WebGL2');
+  const original=gl.drawArrays,seen=new Map(),cache=new Map();
+  gl.drawArrays=function(mode,first,count){
+   if(mode!==gl.TRIANGLES||first!==0||count<3||count%3!==0||gl.getVertexAttrib(0,gl.VERTEX_ATTRIB_ARRAY_TYPE)!==gl.FLOAT||gl.getVertexAttrib(0,gl.VERTEX_ATTRIB_ARRAY_STRIDE)!==16||gl.getVertexAttribOffset(0,gl.VERTEX_ATTRIB_ARRAY_POINTER)!==0)return original.call(this,mode,first,count);
+   const buffer=gl.getVertexAttrib(0,gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING);
+   if(buffer!==gl.getParameter(gl.ARRAY_BUFFER_BINDING))return original.call(this,mode,first,count);
+   let skip=cache.get(buffer);
+   if(!skip){
+    skip=[];const raw=new ArrayBuffer(count*16);gl.getBufferSubData(gl.ARRAY_BUFFER,0,new Uint8Array(raw));
+    const v=new Float32Array(raw);
+    for(let i=0;i<count;i+=3){
+     const pts=[i,i+1,i+2].map(j=>[v[j*4],v[j*4+1],v[j*4+2]]);
+     const id=targets.get(key(pts));if(id)skip.push({i,id});
+    }
+    cache.set(buffer,skip);
+   }
+   let start=0;
+   for(const {i,id} of skip){
+    if(i>start)original.call(this,mode,start,i-start);
+    start=i+3;seen.set(id,(seen.get(id)||0)+1);
+   }
+   if(start<count)original.call(this,mode,start,count-start);
+  };
+  let variant;
+  try{variant=a.capture();}finally{gl.drawArrays=original;}
+  const restored=a.capture();
+  if(restored.png!==baseline.png)throw Error('Zone 7 diagnostic did not restore baseline');
+  const hits=Object.fromEntries(seen);
+  if(ids.some(id=>!hits[id])||Object.values(hits).reduce((a,b)=>a+b,0)!==4)throw Error('Zone 7 diagnostic could not identify exactly four source triangles on GPU: '+JSON.stringify(hits));
+  async function pixels(frame){
+   const image=new Image();image.src=frame.png;await image.decode();
+   const c=document.createElement('canvas');c.width=frame.width;c.height=frame.height;
+   const ctx=c.getContext('2d');ctx.drawImage(image,0,0);return ctx.getImageData(0,0,c.width,c.height).data;
+  }
+  const b=await pixels(baseline),v=await pixels(variant);let changedPixels=0,minX=Infinity,minY=Infinity,maxX=-1,maxY=-1;
+  for(let i=0;i<b.length;i+=4){if(b[i]===v[i]&&b[i+1]===v[i+1]&&b[i+2]===v[i+2]&&b[i+3]===v[i+3])continue;changedPixels++;const x=(i/4)%baseline.width,y=Math.floor(i/4/baseline.width);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}
+  return {hits,sourceIds:ids,baseline:baseline.png,variant:variant.png,restored:true,changedPixels,changedBounds:changedPixels?[minX,minY,maxX,maxY]:null};
+ });
+ for(const key of ['baseline','variant']){
+  fs.writeFileSync(out+'/zone-7-contact-'+key+'.png',Buffer.from(diagnostic[key].split(',')[1],'base64'));
+  delete diagnostic[key];
+ }
+ result.zone7ContactDiagnostic=diagnostic;
  result.balconyRailing=railing;
  const browserHashes=Object.fromEntries(await Promise.all(assets.map(async n=>[n,loaded[n]?await loaded[n]:'not loaded'])));
  assert.deepEqual(browserHashes,expectedHashes,'Browser actually loaded a different revision');
