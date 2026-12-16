@@ -746,8 +746,18 @@ function signature() {
  const unitSpans=[15002,15003].map(id=>r.photo_objects.find(q=>q.id===id).plan_rings[0].map(p=>p[1])).map(v=>[Math.min(...v),Math.max(...v)]).sort((a,b)=>a[0]-b[0]);
  assert.ok(wardrobe.label_xy_mm[1]<unitSpans[1][0]&&wardrobe.label_xy_mm[1]-230>unitSpans[0][1],'Wardrobe label and area must remain in aisle');
  const hallDims=result.working.architectural_plan.room_dimensions.filter(d=>d.room_id===3);
- assert.equal(hallDims.length,1,'No misleading corridor bounding-box dimension across adjacent rooms');
- near(hallDims[0].length_mm,1345,'Confirmed corridor cross-section');
+ const corridorDims=hallDims.filter(d=>d.dimension_kind!=='cupboard_clear_depth');
+ assert.equal(corridorDims.length,1,'No misleading corridor bounding-box dimension across adjacent rooms');
+ assert.equal(corridorDims[0].id,'corridor-measured-cross-section');
+ near(corridorDims[0].length_mm,1345,'Confirmed corridor cross-section');
+ const cupboardDims=hallDims.filter(d=>d.dimension_kind==='cupboard_clear_depth');
+ assert.deepEqual(cupboardDims.map(d=>d.id).sort((a,b)=>a-b),[-98202,-98201]);
+ for(const dim of cupboardDims){
+  assert.equal(dim.overview_eligible,false,'Cupboard clear depth must not become an overview corridor dimension');
+  near(dim.length_mm,595,'Owner confirmed clear depth of each cupboard');
+  near(Math.abs(dim.b[1]-dim.a[1]),595,'Cupboard dimension must span physical planes');
+  near(dim.residual_mm,0,'Cupboard depth discrepancy');
+ }
  const clearFloor=r.floors.find(q=>q.id===wardrobe.geometry.floor_id),checks=r.living_wardrobe_geometry_audit.area_checks;
  near(wardrobe.geometry.area_m2,1610*2635/1e6,'External envelope area');
  near(wardrobe.geometry.clear_floor_area_m2,clearFloor.area,'Clear area matches plan');
