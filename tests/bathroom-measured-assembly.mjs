@@ -140,3 +140,30 @@ console.log('Bathroom robe wall contact, draped mesh and idempotence passed');
  close(c[0]+c[3],x+150);
  console.log('Bathroom radiator ledge, ceramic joints and shaft-mounted accessories passed');
 }
+
+
+// Real photos show round pipe bends, a taller oval lid and a rounded
+// ceramic tank. No verified fixture or room dimensions are changed.
+{
+ const d0=load(),r0=run(d0),t=r0.photo_objects.find(q=>q.id===1018),rail=r0.photo_objects.find(q=>q.id===1021);
+ const lid=t.parts[4],tank=t.parts[3],seat=t.parts[2],slab=r0.photo_objects.find(q=>q.id===1020).parts[0];
+ assert.equal(t.bowl_profile.actual_lid_height_mm,null);
+ assert.ok(lid[5]>lid[3]&&lid[2]+lid[5]<slab[2]);
+ close(lid[2],seat[2]+seat[5]-8);
+ assert.equal(rail.pipe_profile.actual_bend_radius_mm,null);
+ const p=rail.parts[0][7].points,world=p.map(a=>a.map((v,j)=>v*rail.parts[0][j+3]));
+ assert.equal(p.length,101);
+ for(let k=1;k<world.length-1;k++){
+  const a=world[k].map((v,j)=>v-world[k-1][j]),b=world[k+1].map((v,j)=>v-world[k][j]);
+  const c=a.reduce((s,v,j)=>s+v*b[j],0)/(Math.hypot(...a)*Math.hypot(...b));
+  assert.ok(c>.98,'Angular pipe bend in reconstructed path');
+ }
+ const lv=mesh(lid,t,4),sv=mesh(seat,t,2),tv=mesh(tank,t,3);
+ assert.ok(lv.length>15000&&sv.length>10000,'Wood grain cap needs local tessellation');
+ assert.ok(tv.length>1500,'Rounded ceramic cistern mesh missing');
+ for(const [part,verts] of [[lid,lv],[seat,sv],[tank,tv]])assert.ok(verts.every(v=>v.slice(0,3).every((a,j)=>a>=part[j]-.001&&a<=part[j]+part[j+3]+.001)),'Photo-derived geometry escapes canonical envelope');
+ assert.deepEqual(r0.bathroom_geometry_audit.collision_candidates,[]);
+ const view={};win.HomeTwinWorking.openDatabase(view,d0);
+ assert.deepEqual(view.working.bathroom_seated_adult_diagnostic.contacts,[]);
+ console.log('Bathroom photo-observed pipe bends, oval wooden lid and rounded cistern mesh passed');
+}

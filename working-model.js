@@ -807,6 +807,13 @@ function syncBathroomMeasuredAssembly(db,X,Y,rear,z0){
   // the lower communication box remains behind/beside the toilet.
   const seat=t.parts[2],lid=t.parts[4],dx=(X+2+left)/2-(seat[0]+seat[3]/2),dy=front-(lid[1]+lid[4]);
   t.parts=t.parts.map(p=>[p[0]+dx,p[1]+dy,...p.slice(2)]);
+  // The original photo shows a tall oval wooden lid, not the previous
+  // almost circular plate. Its working height is explicitly unmeasured.
+  if(t.bowl_profile?.working_lid_height_mm&&t.bowl_profile.actual_lid_height_mm==null){
+   const lid=t.parts[4],seat=t.parts[2];
+   lid[2]=seat[2]+seat[5]-8;
+   lid[5]=t.bowl_profile.working_lid_height_mm;
+  }
   t.geometry_status='photo_estimate_from_box_and_countertop_relationships_not_measured';
   t.photo_layout_source_refs=layout.source_refs;
   v.photo_layout_source_refs=layout.source_refs;
