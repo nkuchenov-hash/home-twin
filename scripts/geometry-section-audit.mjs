@@ -1016,7 +1016,7 @@ assert.ok(auditInstalledJambEndCoverage(db,duplicatedReveal).some(q=>q.jamb_id==
 
 report.door_adjacent_casing_evidence=auditDoorAdjacentCasing(db,view,report);
 const officeCasing=report.door_adjacent_casing_evidence.find(q=>q.entity_id==='office-detail-door');
-assert.ok(officeCasing.raw_wall_gap_mm>officeCasing.casing_matched_mm&&officeCasing.casing_matched_mm>0,'Office casing coverage must not imply structural closure');
+assert.ok(officeCasing.casing_matched_mm>0&&Math.abs(officeCasing.raw_wall_gap_mm-officeCasing.casing_matched_mm-officeCasing.not_explained_by_casing_mm)<1e-6&&!officeCasing.concealed_structural_aperture_verified,'Office casing coverage must not imply structural closure');
 const noTrim={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.kind!=='trim')}};
 assert.ok(auditDoorAdjacentCasing(db,noTrim,report).every(q=>q.casing_matched_mm===0),'Missing installed casing must not be inferred from its 2D envelope');
 assert.deepEqual(auditDoorAdjacentCasing(reopened,reopenedView,report),report.door_adjacent_casing_evidence);
@@ -1365,6 +1365,43 @@ report.corridor_far_node=verifyCorridorFarNode(db,view);
 assert.deepEqual(verifyCorridorFarNode(reopened,reopenedView),report.corridor_far_node);
 const badCorridor={records:{...db.records,floors:db.records.floors.map(f=>f.id===3439849?{...f,rings:f.rings.map(r=>r.map(p=>dist(p,report.corridor_far_node)<EPS?[p[0]-.002,p[1]]:p))}:f)}};
 assert.throws(()=>verifyCorridorFarNode(badCorridor,view),/Rounded corridor floor node/);
+
+
+// CORE-P60d: the independent archive return coordinates must agree with
+// the floor, actual installed jamb ends and the casing contact surfaces.
+function verifyOfficeCorridorReturnPlane(db,view){
+ const r=db.records,ids=['face-3438935','face-3438863'];
+ const points=ids.flatMap(id=>r.architecture.find(q=>q.id===id).triangles.flat().map(p=>p.slice(0,2)));
+ const nodes=[...new Map(points.map(p=>[p.join(','),p])).values()].sort((a,b)=>a[0]-b[0]),y=nodes[0][1];
+ assert.equal(nodes.length,4,'Four independent office return endpoints');
+ assert.ok(nodes.every(p=>Math.abs(p[1]-y)<EPS),'Office source return plane');
+ const floor=r.floors.find(q=>q.id===3439849),wall=r.walls.find(q=>q.id==='wall-section-12');
+ assert.ok(nodes.every(p=>floor.rings.flat().some(q=>dist(p,q)<EPS)),'Office corridor floor return endpoint');
+ assert.ok([nodes[0],nodes[3]].every(p=>wall.rings.flat().some(q=>dist(p,q)<EPS)),'Office corridor wall return endpoint');
+ const f=r.plan_features.find(q=>q.entity_id==='office-detail-door'&&q.kind==='door_opening_symbol'),z=view.working.architectural_plan.cut_height_mm;
+ const mesh=meshSection(view.working.surfaces.map(q=>({...q,kind:'architecture'})),z).edges;
+ const range=(ps,j)=>[Math.min(...ps.map(p=>p[j])),Math.max(...ps.map(p=>p[j]))];
+ const rows=f.frame_section_source_ids.map((id,k)=>{
+  const j=r.architecture.find(q=>q.id===id),c=f.casings[k],part=r.architecture.find(q=>q.id===c.entity_id);
+  const J=j.triangles.flat(),C=part.triangles.flat(),x=range(J,0),cx=range(C,0);
+  assert.ok(Math.abs(range(J,1)[0]-y)<EPS&&Math.abs(range(C,1)[1]-y)<EPS,'Office jamb and casing share physical return plane');
+  const actual=mesh.filter(e=>e.id===id);
+  assert.ok(actual.some(e=>[e.a,e.b].some(p=>Math.abs(p[1]-y)<EPS)),'Office active jamb end absent');
+  assert.ok(c.points.some(p=>Math.abs(p[1]-y)<EPS),'Office casing section lost shared plane');
+  return {id,casing_id:c.entity_id,jamb_width_mm:x[1]-x[0],casing_width_mm:cx[1]-cx[0]};
+ });
+ const owner=db.survey.p0_junction_owner_measurements.office;
+ assert.ok(Math.abs(rows[0].casing_width_mm-owner.corridor_side_left_casing_width_mm)<EPS&&Math.abs(rows[1].casing_width_mm-owner.corridor_side_right_casing_width_mm)<EPS,'Measured office casing widths preserved');
+ return {y_mm:y,nodes,rows,source_refs:ids,field_verified:false};
+}
+report.office_corridor_return_plane=verifyOfficeCorridorReturnPlane(db,view);
+assert.deepEqual(verifyOfficeCorridorReturnPlane(reopened,reopenedView),report.office_corridor_return_plane);
+const badOfficeFloor={...db,records:{...db.records,floors:db.records.floors.map(f=>f.id===3439849?{...f,rings:f.rings.map(r=>r.map(p=>dist(p,report.office_corridor_return_plane.nodes[3])<EPS?[p[0],p[1]+.002]:p))}:f)}};
+assert.throws(()=>verifyOfficeCorridorReturnPlane(badOfficeFloor,view),/Office corridor floor return endpoint/);
+const badOfficeCasing={...db,records:{...db.records,architecture:db.records.architecture.map(q=>q.id===report.office_corridor_return_plane.rows[0].casing_id?{...q,triangles:q.triangles.map(t=>t.map(p=>[p[0],p[1]+.002,p[2]]))}:q)}};
+assert.throws(()=>verifyOfficeCorridorReturnPlane(badOfficeCasing,view),/Office jamb and casing share physical return plane/);
+assert.ok(report.office_shaft_contact.exposed_plan_mm<EPS,'Office shaft contact must no longer expose an artificial edge');
+assert.ok(report.casing_back_classification.unexplained_mm<EPS,'Remaining unclassified plan/mesh boundary residual');
 
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));

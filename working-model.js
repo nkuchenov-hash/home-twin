@@ -3017,6 +3017,19 @@ function reconstructBedroomDoor(db){
  r.plan_features.push({kind:'door_leaf',entity_id:'bedroom-entry',room_id:1,points:[[hinge[0],near],[free[0],near],[free[0],near+t],[hinge[0],near+t]],status:'archive_opening_photo_estimated_leaf'},{kind:'door_swing',entity_id:'bedroom-entry',room_id:1,points:[hinge,free,swingEnd],radius_mm:W,sweep:1,status:'photo_inferred_direction_schematic_angle',rendered_state:'closed'});
 }
 // Instantiate one photo-derived leaf mesh at each existing opening, never change measured opening geometry.
+// Corridor-side office door and masonry share the same archived return plane.
+// The source faces remain evidence even when the old door infill is suppressed.
+function officeCorridorReturnPlane(r){
+ const refs=['face-3438935','face-3438863','face-3436553','face-3436565'];
+ const pts=id=>r.architecture.find(q=>q.id===id)?.triangles.flat().map(p=>p.slice(0,2))||[];
+ const returns=refs.slice(0,2).map(pts),ends=returns.flat();
+ assert(returns.every(q=>q.length),'Office corridor return faces missing');
+ const y=ends[0][1];
+ assert(ends.every(p=>Math.abs(p[1]-y)<1e-8),'Office corridor return source plane');
+ const caps=refs.slice(2).map(id=>pts(id).filter(p=>Math.abs(p[1]-y)<1e-8));
+ assert(caps.every(q=>q.length),'Office corridor return cap plane missing');
+ return {y,ends,capPoints:caps.flat(),source_refs:refs,field_verified:false};
+}
 function instantiateSharedInteriorDoors(db){
  const r=db.records,profile=sharedInteriorDoorProfile(db),bed=r.rooms.find(q=>q.id===1)?.geometry?.openings?.find(q=>q.id==='bedroom-entry');
  if(!profile||!bed)return;
@@ -3140,9 +3153,8 @@ function instantiateSharedInteriorDoors(db){
  }
  if(office?.working?.door?.outer&&office.working.anchor){
   const w=office.working,od=w.door,[a,b]=od.outer,y=w.anchor[1],z=w.anchor[2];
-  const corridor=r.floors.find(q=>q.id===r.rooms.find(q=>q.id===3)?.geometry?.floor_id);
-  const candidates=(corridor?.rings||[]).flat().filter(p=>p[0]>=a-.01&&p[0]<=b+.01&&p[1]<y&&y-p[1]<250).map(p=>p[1]);
-  const far=candidates.length?Math.max(...candidates):y-od.leaf.thickness_mm;
+  const far=officeCorridorReturnPlane(r).y;
+  assert(far<y&&y-far<250,'Office corridor return outside working frame depth');
   // The old closed archive leaf was classified as architecture on both sides of the measured opening.
   // Retain its source records but never draw these two solid infill faces over the new door.
   for(const a0 of r.architecture)if(['face-3438897','face-3438929','face-3438851','face-3438905','face-3438913','face-3438863','face-3438935','face-3438885','face-3438839','face-3438869','face-3438877'].includes(a0.id))a0.render_suppressed_by='office-detail-door';
@@ -3732,6 +3744,15 @@ function reconcileArchiveSharedFloorNodes(db){
  const rightSnap=snap(rightNodes);
  map(wall('wall-section-12'),rightSnap);map(floor(3439849),rightSnap);
  wall('wall-section-12').exact_corridor_far_node={point:rightNodes[0],source_refs:rightRefs,field_verified:false};
+ // Replace the identified legacy transcribed plane, not arbitrary nearby
+ // points. Both door-side end faces and existing cap nodes support this
+ // plane; do not tilt the full wall by moving only one end.
+ const officePlane=officeCorridorReturnPlane(r),oy=officePlane.y;
+ const ox=ext(officePlane.ends,0),capPoints=officePlane.capPoints;
+ const officeSnap=snap([...officePlane.ends,...capPoints]);
+ const officeAlign=p=>Math.abs(p[1]-8695.81536352)<1e-8&&p[0]>=ox[0]-.01&&p[0]<=Math.max(...capPoints.map(q=>q[0]))+.01?officeSnap([p[0],oy]):p;
+ map(wall('wall-section-12'),officeAlign);map(floor(3439849),officeAlign);
+ wall('wall-section-12').exact_office_corridor_plane={y_mm:oy,source_refs:officePlane.source_refs,field_verified:false};
  const showerRefs=['face-3439688','face-3437297','face-3437686','face-3435710','face-3435718','face-3435785','face-3437622','face-3437667','face-3437713','face-3439179'],shower=points(showerRefs),sh=snap(shower),east=Math.max(...points(['face-3439688']).map(q=>q[0]));
  map(floor(3439688),q=>{const m=sh(q);return m===q&&Math.abs(q[0]-east)<.01?[east,q[1]]:m;});
  for(const id of ['wall-section-0','wall-section-2'])map(wall(id),sh);
@@ -4350,7 +4371,7 @@ function reconcileOfficeShaftContact(db){
  assert(crossing>B[0]&&crossing-B[0]<5,'Office/shaft legacy seam no longer supported');
  // Retain the old aperture-plane vertex: replacing it tilts the full
  // door-facing edge and intrudes into the installed casing.
- ring.splice(i+1,0,A.slice(),B.slice());
+ ring.splice(i+1,0,...(dist(old,A)<1e-8?[]:[A.slice()]),B.slice());
  wall.office_shaft_internal_contact={edge:[A.slice(),B.slice()],old_edge:[old,tail],old_crossing_x_mm:crossing,source_refs:[shaft.id,cap.id,returnFace.id],field_verified:false};
 }
 
