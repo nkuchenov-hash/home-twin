@@ -1403,6 +1403,34 @@ assert.throws(()=>verifyOfficeCorridorReturnPlane(badOfficeCasing,view),/Office 
 assert.ok(report.office_shaft_contact.exposed_plan_mm<EPS,'Office shaft contact must no longer expose an artificial edge');
 assert.ok(report.casing_back_classification.unexplained_mm<EPS,'Remaining unclassified plan/mesh boundary residual');
 
+
+// CORE-P61a: compare final room area registry against actual active 3D
+// surfaces, including nonstandard IDs and late-generated room ceilings.
+function verifyFinalCeilingRegistry(db,view){
+ const records=db.records,rows=records.final_room_area_audit;
+ assert.equal(rows.length,records.rooms.length);
+ const projected=ts=>ts.reduce((n,t)=>n+Math.abs((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[1][1]-t[0][1])*(t[2][0]-t[0][0]))/2,0)/1e6;
+ return rows.map(row=>{
+  const ceilings=records.architecture.filter(q=>q.kind==='ceiling'&&q.room_id===row.room_id&&!q.render_suppressed_by);
+  if(!ceilings.length){
+   assert.equal(row.ceiling_mesh_m2,null,'Unknown ceiling must stay null');
+   assert.equal(row.ceiling_gross_projected_m2,null);
+   return {room_id:row.room_id,ceiling_id:null,mesh_m2:null};
+  }
+  assert.equal(ceilings.length,1);
+  const c=ceilings[0],tris=view.working.surfaces.filter(q=>q.entity_id===c.id).map(q=>q.pts);
+  assert.ok(tris.length,'Active room ceiling missing '+c.id);
+  const mesh=projected(tris);
+  assert.ok(Number.isFinite(row.ceiling_mesh_m2)&&Math.abs(row.ceiling_mesh_m2-mesh)<1e-8,'Final ceiling registry differs from active mesh '+c.id);
+  return {room_id:row.room_id,ceiling_id:c.id,mesh_m2:mesh};
+ });
+}
+report.final_ceiling_registry=verifyFinalCeilingRegistry(db,view);
+assert.deepEqual(verifyFinalCeilingRegistry(reopened,reopenedView),report.final_ceiling_registry);
+for(const id of [1,2,4,5,6,9])assert.ok(report.final_ceiling_registry.find(q=>q.room_id===id).mesh_m2>0,'Known primary ceiling omitted '+id);
+const staleCeilingRegistry={...db,records:{...db.records,final_room_area_audit:db.records.final_room_area_audit.map(q=>q.room_id===1?{...q,ceiling_mesh_m2:null}:q)}};
+assert.throws(()=>verifyFinalCeilingRegistry(staleCeilingRegistry,view),/Final ceiling registry differs/);
+
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
 console.error('WALL_FLOOR_UNION '+JSON.stringify(report.wall_floor_union.map(({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall})=>({room_id,raw_union_overlap_mm2,net_union_overlap_mm2,multiple_wall_coverage_mm2,by_wall}))));
 console.error('SECTION_COMPARISON '+JSON.stringify(report.plan));

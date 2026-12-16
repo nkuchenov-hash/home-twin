@@ -5428,7 +5428,9 @@ function reconcileFinalRoomAreas(db){
   const g=room.geometry,f=r.floors.find(q=>q.id===g?.floor_id);
   if(!f?.rings?.length)continue;
   const clear=net(f),structural=r.architecture.find(q=>q.id==='floor-room-'+room.id)||r.architecture.find(q=>q.id==='face-'+f.id)||(room.id===4?r.architecture.find(q=>q.id==='working-face-0'&&q.kind==='floor'):null);
-  const ceiling=r.architecture.find(q=>q.id==='ceiling-room-'+room.id);
+  const ceilings=r.architecture.filter(q=>q.kind==='ceiling'&&q.room_id===room.id&&!q.render_suppressed_by);
+  assert(ceilings.length<=1,'Ambiguous primary room ceiling '+room.id);
+  const ceiling=ceilings[0];
   f.area=clear;
   if(g.area_type==='external_envelope'){
    g.clear_floor_area_m2=clear;
@@ -6526,12 +6528,12 @@ function openDatabase(D,db){
  syncLivingCeilingCornice(db);
  syncLivingCeilingPowerOpening(db);
  syncShowerMeasuredFinish(db);
- reconcileFinalRoomAreas(db);
  syncFinalElevationSchedules(db);
  applyArchiveExclusions(db);
  syncMeasuredEntryCoatRack(db);
  syncBedroomShelfChain(db);
  syncBedroomMeasuredCeiling(db);
+ reconcileFinalRoomAreas(db);
  auditBedroomEndWindowDatum(db);
  reconstructSmallCupboardPhoto(db);
  reconstructKitchenCabinetry(db);
