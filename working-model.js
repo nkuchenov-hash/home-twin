@@ -3525,7 +3525,17 @@ function completeDoorwayFloorTransitions(db){
   }
  }
  const kitchen=room(7)?.geometry?.openings?.find(q=>q.id==='kitchen-entry')?.working_opening_bounds_mm;
- if(kitchen){const [a,y,,b,Y]=kitchen,mid=(y+Y)/2,ids=[other('kitchen-hall',3,[[a,y],[b,y],[b,mid],[a,mid]],z,tile.colors[0],tile.id),other('kitchen-room',7,[[a,mid],[b,mid],[b,Y],[a,Y]],z,base(7).color,'kitchen-floor')];note('kitchen-entry',7,'flush_material_joint',0,ids);}
+ if(kitchen){
+  const [a,y,,b,Y]=kitchen,mid=(y+Y)/2,ring=floor(3).rings[0];
+  // The actual corridor boundary is slightly oblique. Use the existing
+  // floor edge, not the rectangular frame envelope, as the finish seam.
+  const edges=ring.slice(0,-1).map((p,i)=>[p,ring[i+1]]).filter(([p,q])=>Math.min(p[0],q[0])<=a&&Math.max(p[0],q[0])>=b&&p[0]!==q[0]&&Math.max(Math.abs(p[1]-y),Math.abs(q[1]-y))<1);
+  assert(edges.length===1,'Kitchen entry corridor floor edge not unique');
+  const [P,Q]=edges[0],at=x=>P[1]+(Q[1]-P[1])*(x-P[0])/(Q[0]-P[0]),nearA=at(a),nearB=at(b);
+  assert(nearA<mid&&nearB<mid,'Kitchen entry corridor edge crosses material joint');
+  const ids=[other('kitchen-hall',3,[[a,nearA],[b,nearB],[b,mid],[a,mid]],z,tile.colors[0],tile.id),other('kitchen-room',7,[[a,mid],[b,mid],[b,Y],[a,Y]],z,base(7).color,'kitchen-floor')];
+  note('kitchen-entry',7,'flush_material_joint',0,ids);
+ }
  if(room(6)?.geometry?.openings?.some(q=>q.id==='shower-entry'))note('shower-entry',6,'flush_material_joint',0,[]);
  // The shower leaf and frame are already derived from the finished floor; do not shift either after fitting.
  r.doorway_floor_transitions=transitions;

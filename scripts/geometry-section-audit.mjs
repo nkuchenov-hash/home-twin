@@ -1530,6 +1530,51 @@ function verifyEntryFloorLevel(db,view){
  assert.ok(Math.abs(delta-obs.tile_minus_parquet_mm)<EPS,'Entrance tile/parquet level conflict');
  return {observation_id:obs.id,tile_z_mm:min(tile),parquet_z_mm:min(wood),delta_mm:delta};
 }
+
+// F02: independently integrate the active horizontal floor surfaces over
+// each working clear-passage strip. The frame envelope is provisional, not
+// a surveyed threshold or proof of the concealed slab. Lower grout is
+// coverage, but not a coplanar top-face collision.
+function auditDoorwayFloorCoverage(db,view){
+ const r=db.records,base=id=>({2:'floor-room-2',4:'working-face-0',5:'floor-room-5',9:'floor-room-9'}[id]??('face-'+r.rooms.find(q=>q.id===id).geometry.floor_id));
+ const bases=new Set(r.rooms.map(q=>base(q.id))),transitionIds=new Set(r.doorway_floor_transitions.flatMap(q=>q.surface_ids));
+ const dry=r.architecture.find(q=>q.id===base(4)).triangles[0][0][2],wet=dry-r.doorway_floor_policy.bathroom_drop_mm;
+ const src=view.working.surfaces.filter(q=>(bases.has(q.entity_id)||transitionIds.has(q.entity_id)||q.kind==='finish'&&/^(shared-wood-floor-|entrance-tile-floor-|bathroom-photo-floor-|shower-floor-|kitchen-checkerboard-)/.test(q.entity_id))&&q.pts.every(p=>Math.abs(p[2]-q.pts[0][2])<EPS)&&q.pts[0][2]>=wet-1&&q.pts[0][2]<=dry+EPS);
+ const polys=src.map((s,i)=>({id:String(i),rings:[s.pts.map(p=>p.slice(0,2))]}));
+ return r.door_aperture_evidence.map(q=>{
+  const ring=q.plan_cut?.ring,span=q.clear_passage?.span_mm,axis=q.axis;
+  assert.ok(ring?.length&&span?.length===2,'Door floor coverage requires a working aperture '+q.entity_id);
+  const [a,b]=span,lo=Math.min(...ring.map(p=>p[1-axis])),hi=Math.max(...ring.map(p=>p[1-axis])),p=(u,v)=>axis===0?[u,v]:[v,u];
+  const rect={id:q.entity_id,rings:[[p(a,lo),p(b,lo),p(b,hi),p(a,hi)]]};
+  const u=wallFloorUnionArea(rect,polys,[]),levels=new Map();
+  for(const row of u.by_wall){
+   const s=src[Number(row.wall_id)],z=s.pts[0][2];
+   if(!levels.has(z))levels.set(z,[]);
+   levels.get(z).push(polys[Number(row.wall_id)]);
+  }
+  const by_level=[...levels.entries()].sort((a,b)=>a[0]-b[0]).map(([z,p])=>{
+   const v=wallFloorUnionArea(rect,p,[]);
+   return {z_mm:z,coverage_mm2:v.raw_union_overlap_mm2,coplanar_overlap_mm2:v.multiple_wall_coverage_mm2};
+  });
+  const result={id:q.entity_id,working_strip_area_mm2:u.floor_area_mm2,covered_mm2:u.raw_union_overlap_mm2,uncovered_mm2:u.floor_area_mm2-u.raw_union_overlap_mm2,by_level,field_verified:false};
+  if(q.entity_id!=='bathroom-door-63')assert.ok(Math.abs(result.uncovered_mm2)<1e-6,'Uncovered working door floor '+q.entity_id);
+  if(q.entity_id==='kitchen-entry')assert.ok(by_level.every(q=>q.coplanar_overlap_mm2<1e-6),'Kitchen entrance coplanar finish overlap');
+  if(q.entity_id==='bathroom-door-63'){
+   const step=view.working.surfaces.filter(s=>s.entity_id==='doorway-floor-bathroom-step').flatMap(s=>s.pts);
+   assert.ok(step.length&&Math.abs(Math.max(...step.map(p=>p[2]))-Math.min(...step.map(p=>p[2]))-r.doorway_floor_policy.bathroom_drop_mm)<EPS,'Bathroom physical step height');
+  }
+  return result;
+ });
+}
+report.doorway_floor_coverage=auditDoorwayFloorCoverage(db,view);
+const reopenedFloorCoverage=auditDoorwayFloorCoverage(reopened,reopenedView);
+for(const [i,row] of report.doorway_floor_coverage.entries()){
+ const next=reopenedFloorCoverage[i];assert.equal(row.id,next.id);
+ assert.ok(Math.abs(row.uncovered_mm2-next.uncovered_mm2)<1e-6,'Doorway coverage changes on reopen');
+}
+const missingLivingFinish={working:{...view.working,surfaces:view.working.surfaces.filter(s=>!s.entity_id.startsWith('shared-wood-floor-3-'))}};
+assert.throws(()=>auditDoorwayFloorCoverage(db,missingLivingFinish),/Uncovered working door floor living-entry/);
+
 report.corridor_entry_floor_level=verifyEntryFloorLevel(db,view);
 assert.deepEqual(verifyEntryFloorLevel(reopened,reopenedView),report.corridor_entry_floor_level);
 const raisedEntranceTile={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id.startsWith('entrance-tile-floor-tile-')?{...q,pts:q.pts.map(p=>[p[0],p[1],p[2]+.8])}:q)}};
