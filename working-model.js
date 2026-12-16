@@ -1426,6 +1426,19 @@ function inventoryApartment(db){
    showerEvidence.push({id:feature.id,room_id:showerSurvey.room_id,source_refs:refs,canonical_id:feature.canonical_id??null,archive_candidates:associations,status:associations.length?'archive_candidate_not_geometry_verified':'observed_feature_mapping_pending',field_verified:false});
   }
  }
+ // Room 6: each actual luminaire has one inventory identity.
+ const sh=rooms.find(q=>q.id===6),layout=sh?.geometry?.ceiling?.luminaire_layout,owner=sh?.ceiling_construction?.owner_lighting_observation;
+ if(layout&&owner){
+  assert(layout.fixtures.length===owner.recessed_count,'SH-Q07 recessed fixture count');
+  for(const f of layout.fixtures){
+   const surfaces=f.surface_ids.map(id=>r.architecture.find(q=>q.id===id));
+   assert(surfaces.every(q=>q?.room_id===6&&q.triangles.length),'SH-Q07 fixture surface identity');
+   const pts=surfaces.flatMap(q=>q.triangles.flat()),b=[0,1,2].map(j=>ext(pts,j));
+   items.push({...record({id:f.id,name:'Встроенный светильник GU10',category:'lighting'},[b.map(q=>q[0]),b.map(q=>q[1])],'derived',6,[]),room_status:'owner_confirmed_room',source_photo_refs:f.source_refs,source_feature_id:'SH-Q07',surface_ids:f.surface_ids.slice(),photo_match_status:'working_geometry_not_field_verified',physical_status:'current_working'});
+  }
+  assert(owner.vanity_fixture_count===1&&owner.vanity_spot_count===2,'SH-Q07 one double vanity fixture');
+  items.push({...record({id:'shower-vanity-double-light',name:'Двойной светильник над раковинами',category:'lighting'},null,'owner_observation',6,[]),room_status:'owner_confirmed_room',source_feature_id:owner.id,photo_match_status:'geometry_pending',physical_status:'owner_confirmed_geometry_pending',lamp_count:owner.vanity_spot_count,approximate_globe_diameter_mm:owner.vanity_globe_diameter_approx_mm,surface_ids:[]});
+ }
  const result={items,photo_refs:[...new Set(items.filter(o=>o.source==='photo').flatMap(o=>(o.photo_refs||[]).map(ref=>String(o.room_id)+':'+String(ref))))],photo_ref_identity:'room_id:photo_index',rooms:rooms.map(room=>{const a=items.filter(o=>o.room_id===room.id);return {id:room.id,name:room.name,has_floor:floor.some(f=>f.id===room.id),archive_objects:a.filter(o=>o.source==='archive').length,photo_objects:a.filter(o=>o.source==='photo').length,confirmed_dimensions:a.filter(o=>o.dimensions_status==='measured').length};}),unassigned:items.filter(o=>o.room_id==null).length,photo_archive_completeness:'unknown',photo_match_verified:false};
  result.shower_photo_evidence=showerEvidence;r.inventory=result;r.bathroom_geometry_audit=bathroomGeometryAudit(db);return result;
 }

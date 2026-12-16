@@ -358,7 +358,23 @@ assert.strictEqual(result.engineering.floors,r.floors,'Plan floor data diverges 
 assert.equal(r.rooms.length, 9);
 assert.equal(new Set(r.rooms.map(room => room.id)).size, r.rooms.length);
 assert.equal(new Set(r.photo_objects.map(item => item.id)).size, r.photo_objects.length);
-assert.equal(r.inventory.items.length, r.objects.length + r.photo_objects.length);
+const showerLighting=r.inventory.items.filter(q=>q.room_id===6&&['derived','owner_observation'].includes(q.source));
+const shLightOwner=r.rooms.find(q=>q.id===6).ceiling_construction.owner_lighting_observation;
+assert.equal(r.inventory.items.length,r.objects.length+r.photo_objects.length+showerLighting.length);
+assert.equal(new Set(r.inventory.items.map(q=>q.id)).size,r.inventory.items.length);
+assert.equal(showerLighting.length,shLightOwner.recessed_count+shLightOwner.vanity_fixture_count);
+assert.equal(r.inventory.items.find(q=>q.id==='archive-7').physical_status,'superseded');
+for(const f of showerLighting.filter(q=>q.source==='derived')){
+ const pts=f.surface_ids.flatMap(id=>r.architecture.find(q=>q.id===id).triangles.flat());
+ assert.equal(f.surface_ids.length,2);
+ assert.deepEqual(f.geometry_bounds_mm,[0,1].map(k=>[0,1,2].map(j=>(k?Math.max:Math.min)(...pts.map(p=>p[j])))));
+ assert.equal(f.actual_dimensions_mm,null);
+}
+const pendingLight=showerLighting.find(q=>q.source==='owner_observation');
+assert.equal(pendingLight.lamp_count,shLightOwner.vanity_spot_count);
+assert.equal(pendingLight.approximate_globe_diameter_mm,shLightOwner.vanity_globe_diameter_approx_mm);
+assert.equal(pendingLight.geometry_bounds_mm,null);assert.equal(pendingLight.actual_dimensions_mm,null);assert.deepEqual(pendingLight.surface_ids,[]);
+
 {
  const survey=db.survey.photo_surveys.find(q=>q.feature_id==='shower-photo-survey-2026-12-16');
  const evidence=r.inventory.shower_photo_evidence;
