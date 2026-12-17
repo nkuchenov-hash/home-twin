@@ -2242,6 +2242,56 @@ for(const q of db.records.cupboard_front_return_audit)for(const interval of q.in
  assert.ok(Math.abs(interval.restored_area_mm2-(interval.previous_front_y_mm-q.front_y_mm)*(interval.z_range_mm[1]-interval.z_range_mm[0]))<1e-8,'Cupboard source restoration area identity');
 }
 report.reopen_source_datum={wall:db.records.living_right_wall_section_audit,cupboard_returns:db.records.cupboard_front_return_audit,field_verified:false};
+
+// Independently measure final drawing rings against the actual emitted mesh.
+// These single-face groups must not silently return to archived bounds.
+function verifyFinalSingleFaceElevations(db,view){
+ const rows=[];
+ for(const [id,n,axis,sign,legacyOffset,ringCount] of [
+  ["12",3434520,1,-1,false,1],
+  ["14",3434569,0,-1,false,1],
+  ["20",3434647,0,-1,false,1],
+  ["90",3436091,1,1,false,1],
+  ["141",3437072,1,1,true,1],
+  ["221",3438536,1,-1,false,1],
+  ["222",3438566,1,-1,false,1],
+  ["224",3438596,1,1,false,1],
+  ["230",3438717,1,1,false,1],
+  ["285",3439785,1,1,true,1],
+  ["286",3439793,1,1,true,1],
+  ["288",3439820,1,-1,true,1],
+  ["291",3439901,1,-1,false,1],
+  ["304",3440219,0,1,true,2]
+ ]){
+  const g=view.engineering.wallgroups[id],source='face-'+n,ts=view.working.surfaces.filter(q=>q.entity_id===source).map(q=>q.pts);
+  assert.ok(ts.length&&g?.active_source_ids?.length===1&&g.active_source_ids[0]===source,'Final elevation source '+id);
+  const pts=ts.flat(),lo=Math.min(...pts.map(p=>p[axis])),hi=Math.max(...pts.map(p=>p[axis])),z=Math.min(...pts.map(p=>p[2])),Z=Math.max(...pts.map(p=>p[2])),plane=pts[0][1-axis];
+  assert.ok(pts.every(p=>Math.abs(p[1-axis]-plane)<EPS),'Final elevation plane '+id);
+  assert.ok(Math.abs(g.width-(hi-lo))<EPS&&Math.abs(g.height-(Z-z))<EPS&&Math.abs(g.plane_offset-sign*plane)<EPS,'Final elevation dimensions '+id);
+  const projected=ts.map(t=>t.map(p=>[p[axis]-lo,p[2]])),rings=g.rings[0];
+  const polygonArea=r=>Math.abs(r.reduce((a,p,i)=>a+cross(p,r[(i+1)%r.length]),0))/2;
+  const meshArea=projected.reduce((a,t)=>a+polygonArea(t),0),drawingArea=rings.reduce((a,t,i)=>a+(i?-1:1)*polygonArea(t),0);
+  assert.ok(g.rings.length===1&&rings.length===ringCount&&Math.abs(meshArea-drawingArea)<1e-5,'Final elevation area/opening '+id);
+  const edges=projected.flatMap(t=>t.map((a,i)=>({a,b:t[(i+1)%t.length]})));
+  for(const ring of rings){
+   assert.ok(dist(ring[0],ring.at(-1))<EPS,'Final elevation closure '+id);
+   for(let i=1;i<ring.length;i++){const e={a:ring[i-1],b:ring[i]};assert.ok(Math.abs(coverage(e,edges,1e-6).matched_mm-length(e))<1e-5,'Final elevation boundary '+id);}
+  }
+  const f=db.records.faces.find(q=>q.id===n);
+  assert.deepEqual(f.loops,rings.map(ring=>ring.slice(0,-1).map(([u,h])=>[u-(legacyOffset?g.width:0),h])),'Final legacy projection '+id);
+  rows.push({id,source,width_mm:g.width,height_mm:g.height,net_area_mm2:drawingArea,opening_count:rings.length-1,field_verified:false});
+ }
+ return rows;
+}
+report.final_single_face_elevations=verifyFinalSingleFaceElevations(db,view);
+assert.deepEqual(verifyFinalSingleFaceElevations(reopened,reopenedView),report.final_single_face_elevations);
+const staleElevation={...view,engineering:{...view.engineering,wallgroups:{...view.engineering.wallgroups,'230':{...view.engineering.wallgroups['230'],height:view.engineering.wallgroups['230'].height-49}}}};
+assert.throws(()=>verifyFinalSingleFaceElevations(db,staleElevation),/Final elevation dimensions 230/);
+const missingElevationSource={...view,working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='face-3434520')}};
+assert.throws(()=>verifyFinalSingleFaceElevations(db,missingElevationSource),/Final elevation source 12/);
+const filledElevationOpening={...view,engineering:{...view.engineering,wallgroups:{...view.engineering.wallgroups,'304':{...view.engineering.wallgroups['304'],rings:[[view.engineering.wallgroups['304'].rings[0][0]]]}}}};
+assert.throws(()=>verifyFinalSingleFaceElevations(db,filledElevationOpening),/Final elevation area\/opening 304/);
+
 console.error('APARTMENT_UPPER_CONTACTS '+JSON.stringify(report.apartment_upper_contacts.map(({gaps,...q})=>q)));
 
 // A compact summary is also visible in CI logs when JSON stdout is redirected.

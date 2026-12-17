@@ -6258,6 +6258,40 @@ function reconcileCorridorFarElevation(db){
  }
 }
 
+// Final single-face elevations must use physical triangles, never stale
+// archive bounds. Preserve the existing local orientation and attached details.
+function reconcileSingleFaceElevations(db){
+ const r=db.records;
+ for(const [id,n,axis,offsetSign,legacyOffset] of [
+  ["12",3434520,1,-1,false,1],
+  ["14",3434569,0,-1,false,1],
+  ["20",3434647,0,-1,false,1],
+  ["90",3436091,1,1,false,1],
+  ["141",3437072,1,1,true,1],
+  ["221",3438536,1,-1,false,1],
+  ["222",3438566,1,-1,false,1],
+  ["224",3438596,1,1,false,1],
+  ["230",3438717,1,1,false,1],
+  ["285",3439785,1,1,true,1],
+  ["286",3439793,1,1,true,1],
+  ["288",3439820,1,-1,true,1],
+  ["291",3439901,1,-1,false,1],
+  ["304",3440219,0,1,true,2]
+ ]){
+  const g=r.elevations.find(e=>e.id===id)?.geometry,q=r.architecture.find(q=>q.id==='face-'+n),f=r.faces.find(f=>f.id===n);
+  assert(g?.faces.length===1&&g.faces[0]===n&&q?.triangles.length&&!q.render_suppressed_by&&f,'Single-face elevation sources '+id);
+  const pts=q.triangles.flat(),plane=pts[0][1-axis];
+  assert(pts.every(p=>Math.abs(p[1-axis]-plane)<1e-7),'Single-face elevation nonplanar '+id);
+  const p=projectedWallOutline(q.triangles,axis);
+  const rings=p.rings.sort((a,b)=>area(b)-area(a));
+  assert(rings.length>0,'Single-face elevation boundary absent '+id);
+  Object.assign(g,{rings:[rings],width:p.width,height:p.height,plane_offset:offsetSign*plane,active_source_ids:[q.id],projection_source_status:'derived_from_canonical_3d_face_projection',field_verified:false});
+  g.source_status??=g.projection_source_status;
+  f.loops=rings.map(ring=>ring.slice(0,-1).map(([u,z])=>[u-(legacyOffset?p.width:0),z]));
+  f.source_status='derived_from_canonical_3d_face';
+ }
+}
+
 function reconcileFinalRoomAreas(db){
  const r=db.records,records=[];
  const net=f=>f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);
@@ -8541,6 +8575,7 @@ function openDatabase(D,db){
  syncFinalBathroomSillElevation(db);
  syncFinalElevationSchedules(db);
  syncBedroomEndWindowProjections(db);
+ reconcileSingleFaceElevations(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
  const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));

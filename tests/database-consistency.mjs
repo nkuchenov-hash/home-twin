@@ -43,7 +43,12 @@ const report=(id,actual,expected,tol,unit)=>{assert.ok(Number.isFinite(actual)&&
 {
  const o=r.kitchen_geometry_audit?.dining_reconstruction?.owner_request;
  if(o?.status==='owner_measured'){
-  const group=measuredView.photo_layer.objects.filter(q=>q.feature_id==='K11-dining-photo-v1'),table=group.find(q=>q.id===17140),top=table.parts.find((q,i)=>table.part_roles[i]==='tabletop'),floor=measuredView.working.surfaces.filter(q=>q.entity_id==='face-3440128').flatMap(q=>q.pts);
+  const group=measuredView.photo_layer.objects.filter(q=>q.feature_id==='K11-dining-photo-v1'),table=group.find(q=>q.id===17140),top=table.parts.find((q,i)=>table.part_roles[i]==='tabletop'),floorId=r.rooms.find(q=>q.id===7).geometry.floor_id,sourceId='face-'+floorId;
+  // The actual kitchen floor is a material partition of the canonical floor.
+  // Read only its emitted clear-floor cells, not the suppressed base or raised sill.
+  const floorParts=r.architecture.filter(q=>q.parent_floor_id===floorId&&q.source_surface_id===sourceId&&!q.render_suppressed_by);
+  const floorIds=new Set(floorParts.map(q=>q.id)),floor=measuredView.working.surfaces.filter(q=>floorIds.has(q.entity_id)).flatMap(q=>q.pts);
+  assert.ok(floorParts.length&&floor.length&&floor.every(p=>Math.abs(p[2]-floor[0][2])<1e-6),'K11 active canonical finished-floor plane');
   assert.ok(top&&floor.length,'K11 active table and floor');
   report('kitchen-k11-table-width',top[3],o.table_width_mm,1e-6,'mm');
   report('kitchen-k11-table-depth',top[4],o.table_depth_mm,1e-6,'mm');
