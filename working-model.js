@@ -8180,7 +8180,7 @@ function reconstructShowerHooksPhoto(db){
 function restoreShowerAccessPhoto(db){
  const r=db.records,id='SH-13-access-hatches-photo-r1',ids=new Set([16005,16006]);
  r.photo_objects=r.photo_objects.filter(q=>!(q.feature_id===id&&ids.has(q.id)));
- for(const e of r.elevations)if(e.geometry?.object_details)e.geometry.object_details=e.geometry.object_details.filter(q=>!(q.feature_id===id&&ids.has(q.id)));
+ r.elevations=r.elevations.map(e=>e.geometry?.object_details?.some(q=>q.feature_id===id&&ids.has(q.id))?{...e,geometry:{...e.geometry,object_details:e.geometry.object_details.filter(q=>!(q.feature_id===id&&ids.has(q.id)))}}:e);
  delete r.shower_access_photo_audit;
 }
 function reconstructShowerAccessPhoto(db){
