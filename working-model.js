@@ -1708,14 +1708,14 @@ function completeLargeCupboardOuterHeight(db){
  const opening=r.rooms.find(q=>q.id===5).geometry.openings.find(q=>q.id==='living-entry').working_detail.working_opening_bounds_mm;
  const left=wall('wall-section-1'),opposite=face('face-3437215'),cap=face('face-3437199');
  const [lx,ly,lX]=bounds(left.rings[0]);
- assert(same(ly,ry)&&same(lX,opening[0])&&same(opening[1],ry)&&opening[5]<sourceTop&&opposite&&cap,'C05 hall header source planes');
- const topEdges=owner.triangles.filter(t=>t.every(p=>same(p[1],ry))).map(t=>t.filter(p=>same(p[2],sourceTop))).filter(t=>t.length===2).map(t=>ext(t,0)).sort((a,b)=>a[0]-b[0]);
+ assert(same(lX,opening[0])&&same(opening[1],ly)&&opening[5]<sourceTop&&opposite&&cap,'C05 hall header source planes');
+ const topEdges=owner.triangles.filter(t=>t.every(p=>same(p[1],ly))).map(t=>t.filter(p=>same(p[2],sourceTop))).filter(t=>t.length===2).map(t=>ext(t,0)).sort((a,b)=>a[0]-b[0]);
  assert(topEdges.some(([a,b])=>same(a,lx)&&same(b,lX))&&topEdges.some(([a,b])=>same(a,lX)&&same(b,bx)),'C05 hall header archive top edges');
  const capPts=cap.triangles.flat(),oppPts=opposite.triangles.flat();
- assert(capPts.some(p=>same(p[0],lx)&&same(p[1],ry)&&same(p[2],sourceTop))&&oppPts.some(p=>same(p[0],lX)&&p[2]>=Z-1e-6),'C05 hall header cap and opposite wall support');
+ assert(capPts.some(p=>same(p[0],lx)&&same(p[1],ly)&&same(p[2],sourceTop))&&oppPts.some(p=>same(p[0],lX)&&p[2]>=Z-1e-6),'C05 hall header cap and opposite wall support');
  const headerId='living-entry-hall-upper-skin';
- const header={id:headerId,axis:1,plane_mm:ry,span_mm:[lx,bx],z_mm:[sourceTop,Z],added_area_mm2:(bx-lx)*(Z-sourceTop),source_refs:[owner.id,left.id,opposite.id,cap.id,hall.id,'living-entry'],field_verified:false};
- r.architecture.push({id:headerId,kind:'wall',feature_id:'living-entry',source_status:'derived_existing_hall_wall_to_finished_ceiling',source_refs:header.source_refs,field_verified:false,color:owner.color,triangles:quad([lx,ry,sourceTop],[bx,ry,sourceTop],[bx,ry,Z],[lx,ry,Z])});
+ const header={id:headerId,axis:1,plane_mm:ly,span_mm:[lx,bx],z_mm:[sourceTop,Z],added_area_mm2:(bx-lx)*(Z-sourceTop),source_refs:[owner.id,left.id,opposite.id,cap.id,hall.id,'living-entry'],field_verified:false};
+ r.architecture.push({id:headerId,kind:'wall',feature_id:'living-entry',source_status:'derived_existing_hall_wall_to_finished_ceiling',source_refs:header.source_refs,field_verified:false,color:owner.color,triangles:quad([lx,ly,sourceTop],[bx,ly,sourceTop],[bx,ly,Z],[lx,ly,Z])});
  if(commonCeiling)for(const w of [block,ret])w.confirmed_finished_vertical_range_mm=[z,Z];
  r.large_cupboard_outer_height_audit={observation_id:s.id,source_refs:[block.id,ret.id,ward.id,hall.id,ply.id],floor_z_mm:z,ceiling_z_mm:Z,wardrobe_ceiling_z_mm:wZ,common_ceiling:commonCeiling,archive_top_z_mm:sourceTop,extension_mm:Z-sourceTop,faces,hall_header:header,hidden_material_boundary_verified:false,concealed_upper_contact_verified:false,field_verified:false};
 }
@@ -4586,7 +4586,7 @@ function fitExistingDoorReturns(r,observation=null){
  const reshape=(a,fn)=>{a.triangles=a.triangles.map(tr=>tr.map(fn));a.source_status='calculated_from_existing_wall_returns_unmeasured_frame_section';a.field_verified=false;};
  const pref='living-entry-shared-frame-',left=mesh(pref+'jamb-left-edges'),right=mesh(pref+'jamb-right-edges'),head=mesh(pref+'jamb-head-edges');
  const L=range(left.triangles.flat(),0),R=range(right.triangles.flat(),0),Y=range(left.triangles.flat(),1),Z=range(head.triangles.flat(),2);
- const x=range(pts('face-3438536'),0)[0],X=range(pts('face-3439785'),0)[0],y=range(pts('face-3439833'),1)[0],z=range(pts('face-3438159'),2)[0];
+ const x=range(pts('face-3438536'),0)[0],X=range(pts('face-3439785'),0)[0],y=range(mesh('face-3439833').triangles.filter(t=>t.every(p=>p[0]<=X+.001)).flat(),1)[0],z=range(pts('face-3438159'),2)[0];
  const detail=r.rooms.find(q=>q.id===5).geometry.openings.find(q=>q.id==='living-entry').working_detail;
  const j=detail.working_frame_profile_mm;
  const x0=Math.max(x,L[1]-j),x1=Math.min(X,R[0]+j),top=Math.min(z,Z[0]+j);
@@ -5938,7 +5938,23 @@ function alignLivingEntranceFront(db){
  hall.geometry.area_m2=f.area;
  if(mesh){const z=mesh.triangles[0][0][2];mesh.triangles=triangulateFace(f.rings.map(ring=>ring.map(p=>[...p,z])),[0,0,1]);}
  r.living_wardrobe_geometry_audit.areas_m2.corridor=f.area;
- r.living_entrance_front_audit={source_status:'owner_confirmed_coplanarity_archive_absolute_anchor_provisional',front_y_mm:target,old_left_front_y_mm:old,old_step_mm:-delta,door_translation_mm:dy,wardrobe_reference_plane_y_mm:r.rooms.find(q=>q.id===9).working.anchor[1],wardrobe_reference_status:r.living_wardrobe_geometry_audit.wardrobe_length_reference?'owner_confirmed_inner_corner_working_coordinates':'archive_reference_provisional',field_verified:false};
+ // The owner measured the exposed casing against the fixed cupboard frame,
+ // not the supporting masonry. Keep the two physical datums separate.
+ const obs=db.survey.additional_surveys.find(q=>q.id==='wardrobe')?.length_reference?.corridor_photo_observation;
+ const projection=db.survey.photo_surveys.find(q=>q.room_id===1)?.door_photo_profile?.working_dimensions_mm?.trim_projection??0;
+ const offset=obs?.measurement_observation?.source_status==='owner_measured'?projection-obs.corridor_casing_to_cupboard_frame_signed_offset_mm:0;
+ const doorY=target+offset,wall=r.walls.find(q=>q.id==='wall-section-1'),[lx,,lX]=bounds(wall.rings.flat()),bx=ext(r.architecture.find(q=>q.id==='face-3439785').triangles.flat(),0)[0];
+ const doorMap=p=>near(p[1],target)&&p[0]>=lx-.001&&p[0]<=bx+.001?[p[0],doorY,...p.slice(2)]:p.slice();
+ if(Math.abs(offset)>.001){
+  for(const q of r.architecture.filter(q=>['face-3439833','face-3437199','face-3438159','face-3438536','face-3438647'].includes(q.id)))q.triangles=q.triangles.map(tr=>q.id==='face-3439833'&&!tr.every(p=>p[0]<=bx+.001)?tr:tr.map(doorMap));
+  wall.rings=wall.rings.map(ring=>ring.map(doorMap));
+  for(const q of r.segments.filter(q=>[3439833,3437199,3438159,3438536,3438647].includes(q.id)&&[q.a,q.b].every(p=>p[0]<=bx+.001))){q.a=doorMap(q.a);q.b=doorMap(q.b);q.length=Math.hypot(...q.a.map((v,i)=>v-q.b[i]));}
+  for(const q of r.architecture.filter(q=>q.id.startsWith('living-entry-detail-')||q.id.startsWith('living-entry-shared-frame-')||q.id.startsWith('local-door-rebate-living-entry-')))q.triangles=q.triangles.map(tr=>tr.map(p=>shift(p,offset)));
+  for(const q of r.plan_features.filter(q=>q.entity_id==='living-entry')){for(const k of ['points','closed_leaf'])if(q[k])q[k]=q[k].map(p=>shift(p,offset));if(q.jambs)q.jambs=q.jambs.map(ring=>ring.map(p=>shift(p,offset)));if(q.swing?.points)q.swing.points=q.swing.points.map(p=>shift(p,offset));}
+  d.working_hinge_world_xy_mm=shift(d.working_hinge_world_xy_mm,offset);d.working_leaf_closed_bounds_mm=d.working_leaf_closed_bounds_mm.map((v,i)=>i===1||i===4?v+offset:v);d.working_opening_bounds_mm[1]=doorY;if(door.swing?.hinge_world_xy_mm)door.swing.hinge_world_xy_mm=shift(door.swing.hinge_world_xy_mm,offset);
+  f.rings=f.rings.map(ring=>ring.map(p=>p[0]>=lx-.01&&p[0]<=lX+.01?doorMap(p):p));f.area=f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);hall.geometry.area_m2=f.area;if(mesh){const z=mesh.triangles[0][0][2];mesh.triangles=triangulateFace(f.rings.map(ring=>ring.map(p=>[...p,z])),[0,0,1]);}r.living_wardrobe_geometry_audit.areas_m2.corridor=f.area;
+ }
+ r.living_entrance_front_audit={door_front_y_mm:doorY,working_casing_projection_mm:projection,owner_casing_offset_mm:obs?.corridor_casing_to_cupboard_frame_signed_offset_mm??null,source_status:'owner_confirmed_coplanarity_archive_absolute_anchor_provisional',front_y_mm:target,old_left_front_y_mm:old,old_step_mm:-delta,door_translation_mm:dy,wardrobe_reference_plane_y_mm:r.rooms.find(q=>q.id===9).working.anchor[1],wardrobe_reference_status:r.living_wardrobe_geometry_audit.wardrobe_length_reference?'owner_confirmed_inner_corner_working_coordinates':'archive_reference_provisional',field_verified:false};
 }
 
 // Final area registry: derive from the final room polygons and independently
