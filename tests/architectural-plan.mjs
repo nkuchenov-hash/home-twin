@@ -1859,7 +1859,25 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
      assert.equal(b.actual_casing_minus_wardrobe_datum_mm,null);
      assert.equal(b.geometry_translation_authorized,false);
      assert.ok(b.source_observation_ids.includes('HT-Z2-B01-06'));
-     assert.equal(b.status,Math.abs(conditional)<1e-6?'conditional_chain_closes_endpoints_unverified':'owner_advice_required_on_physical_endpoint_identity');
+     const authority=D.survey.plan.length_authority;
+     if(authority?.source_status==='owner_directed_authoritative_length'){
+      const fixed=c.owner_authoritative_length;
+      assert.equal(fixed.observation_id,authority.id);
+      near(fixed.target_mm,owner);near(fixed.actual_mm,O-wall);near(fixed.residual_mm,O-wall-owner);
+      near(fixed.conditional_other_chain_mm,sideLength+conditional);
+      assert.equal(fixed.conditional_other_chain_is_length_target,false);
+      near(fixed.fixed_office_finished_near_y_mm,O-owner);
+      near(fixed.candidate_office_casing_y_mm,O-owner-s.office_installation_depth_mm);
+      near(fixed.candidate_living_hall_casing_y_mm,O-owner-s.office_installation_depth_mm-span);
+      near(fixed.candidate_living_room_casing_y_mm,O-owner-s.office_installation_depth_mm-span+s.casing_outer_to_outer_depth_mm);
+      near(fixed.candidate_casing_minus_conditional_wardrobe_datum_mm,fixed.candidate_living_room_casing_y_mm-D.records.living_measured_depth_audit.required_reference_corner_y_mm);
+      assert.equal(fixed.candidate_coordinates_field_verified,false);
+      assert.equal(fixed.geometry_translation_authorized,false);
+      assert.equal(b.status,'owner_length_confirmed_reference_chain_unresolved');
+      assert.equal(c.length_target_status,'owner_directed_authoritative_length_other_chain_diagnostic_only');
+     }else{
+      assert.equal(b.status,Math.abs(conditional)<1e-6?'conditional_chain_closes_endpoints_unverified':'owner_advice_required_on_physical_endpoint_identity');
+     }
     }
    }
    assert.equal(a.field_verified,false);return a;

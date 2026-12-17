@@ -2977,6 +2977,26 @@ function auditLivingMeasuredCasingPlanes(db){
      // With a common far plane, side-near minus door-near equals the
      // conditional chain difference only IF casing and wardrobe datum coincide.
      const difference=closure.required_length_from_confirmed_relative_alignment_mm-chain;
+     const authority=db.survey.plan.length_authority;
+     if(authority?.source_status==='owner_directed_authoritative_length'){
+      assert(authority.value_source==='survey.plan.length_mm','Office authoritative length source');
+      const fixedNear=officeFar-ownerLength,fixedOfficeCasing=fixedNear-observed;
+      const fixedLivingHallCasing=fixedOfficeCasing-C,fixedLivingRoomCasing=fixedLivingHallCasing+A;
+      closure.owner_authoritative_length={
+       observation_id:authority.id,target_mm:ownerLength,actual_mm:officeLength,
+       residual_mm:officeLength-ownerLength,
+       conditional_other_chain_mm:closure.required_length_from_confirmed_relative_alignment_mm,
+       conditional_other_chain_is_length_target:false,
+       fixed_office_finished_near_y_mm:fixedNear,
+       candidate_office_casing_y_mm:fixedOfficeCasing,
+       candidate_living_hall_casing_y_mm:fixedLivingHallCasing,
+       candidate_living_room_casing_y_mm:fixedLivingRoomCasing,
+       candidate_casing_minus_conditional_wardrobe_datum_mm:fixedLivingRoomCasing-required,
+       candidate_coordinates_field_verified:false,
+       geometry_translation_authorized:false
+      };
+      closure.length_target_status='owner_directed_authoritative_length_other_chain_diagnostic_only';
+     }
      closure.datum_resolution={
       id:'HT-Z2-B01-07',
       assumption:'wardrobe_reference_equals_living_room_casing_outer_plane_and_side_chain_uses_same_finished_end_planes',
@@ -2989,7 +3009,7 @@ function auditLivingMeasuredCasingPlanes(db){
       actual_casing_minus_wardrobe_datum_mm:null,
       geometry_translation_authorized:false,
       source_observation_ids:[s.length_reference.photo_observation.id,o.measurement_observation.id,o.office_casing_span_observation.id,o.office_installation_depth_observation.id,alignment.id,side.frame_width_observation.id],
-      status:Math.abs(difference)<1e-6?'conditional_chain_closes_endpoints_unverified':'owner_advice_required_on_physical_endpoint_identity'
+      status:authority?.source_status==='owner_directed_authoritative_length'?'owner_length_confirmed_reference_chain_unresolved':Math.abs(difference)<1e-6?'conditional_chain_closes_endpoints_unverified':'owner_advice_required_on_physical_endpoint_identity'
      };
     }
    }

@@ -204,6 +204,14 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
    const floorY=id=>Math.max(...r.floors.find(f=>f.id===r.rooms.find(room=>room.id===id).geometry.floor_id).rings.flat().map(p=>p[1]));
    report('office-living-finished-window-plane-alignment',O-L,alignment.offset_mm,p.linear_tolerance_mm,'mm');
    report('office-window-wall-floor-contact',floorY(4),O,p.linear_tolerance_mm,'mm');
+   if(db.survey.plan.length_authority?.source_status==='owner_directed_authoritative_length'){
+    const nearY=Math.min(...y('working-face-2'));
+    const target=db.survey.plan.length_mm;
+    const floor=r.floors.find(f=>f.id===r.rooms.find(room=>room.id===4).geometry.floor_id);
+    assert.ok(floor.rings.some(ring=>ring.some((v,i)=>i+1<ring.length&&Math.abs(v[1]-nearY)<.001&&Math.abs(ring[i+1][1]-nearY)<.001&&Math.abs(v[0]-ring[i+1][0])>1)),'Office near finished wall/floor contact');
+    report('office-authoritative-clear-length',O-nearY,target,p.linear_tolerance_mm,'mm');
+    report('office-authoritative-floor-length',floorY(4)-nearY,target,p.linear_tolerance_mm,'mm');
+   }
    report('living-window-wall-floor-contact',floorY(5),L,p.linear_tolerance_mm,'mm');
   }
   report('living-casing-wardrobe-datum',r.wardrobe_photo_datum_audit.physical_wardrobe_length_mm,r.wardrobe_photo_datum_audit.observed_wardrobe_length_mm,p.linear_tolerance_mm,'mm');
