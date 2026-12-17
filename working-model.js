@@ -1233,6 +1233,21 @@ function completeBathroomDetails(db){
    if(face)face.loops=[[[0,B],[0,T],[b[1]-R,T],[a[1]-R,B]]];
    if(el){const origin=Math.min(a[1],b[1]);el.geometry.rings=[[[[R-origin,B],[R-origin,T],[b[1]-origin,T],[a[1]-origin,B],[R-origin,B]]]];el.geometry.width=R-origin;el.geometry.height=T-B;}
    upperAudit.lintel_join_derived=true;
+   // The top face belongs to this same junction; leaving its archived
+   // rectangular corner behind creates a wedge between it and the lintel.
+   const cap=source(3436827),farReturn=source(3436618);
+   if(cap?.triangles.length===2&&farReturn){
+    const cp=cap.triangles.flat(),U=Math.max(...cp.map(q=>q[0]));
+    const near=atX(section(leftReturn,T),X),far=atX(section(leftReturn,T),U);
+    const back=atX(section(farReturn,T),U);
+    if(U>X&&near&&far&&back&&Math.abs(back[1]-R)<eps&&cp.every(q=>Math.abs(q[2]-T)<eps&&(Math.abs(q[0]-X)<eps||Math.abs(q[0]-U)<eps)&&(Math.abs(q[1]-R)<eps||Math.abs(q[1]-L)<1||Math.abs(q[1]-(Math.abs(q[0]-X)<eps?near[1]:far[1]))<eps))){
+     const C0=[X,near[1],T],C1=[U,far[1],T],C2=[U,R,T],C3=[X,R,T];
+     cap.triangles=[[C0,C1,C2],[C0,C2,C3]];
+     cap.source_status='calculated_existing_lintel_cap_return_intersections';
+     cap.source_refs=[lintel.id,leftReturn.id,rightReturn.id,farReturn.id];cap.field_verified=false;
+     upperAudit.cap_join_derived=true;
+    }
+   }
   }
  }
  const ls=section(lintel,Z).flat(),left=section(leftReturn,Z),right=section(rightReturn,Z),same=(a,b)=>a&&b&&Math.hypot(a[0]-b[0],a[1]-b[1])<eps;

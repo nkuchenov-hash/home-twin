@@ -1897,6 +1897,29 @@ function verifyBathLintelJoin(db,view){
 }
 verifyBathLintelJoin(db,view);
 verifyBathLintelJoin(reopened,reopenedView);
+
+// CORE-P81: the horizontal cap must share its three supported boundaries
+// with actual active vertical surfaces, not just the audit metadata.
+function verifyBathLintelCap(view){
+ const surfaces=view.working.surfaces,cap=surfaces.filter(q=>q.entity_id==='face-3436827');
+ assert.equal(cap.length,2,'Bathroom lintel cap must retain two triangles');
+ const pts=cap.flatMap(q=>q.pts),z=pts[0][2],X=Math.min(...pts.map(q=>q[0])),U=Math.max(...pts.map(q=>q[0]));
+ assert.ok(pts.every(q=>Math.abs(q[2]-z)<EPS),'Bathroom lintel cap is not horizontal');
+ const corners=x=>pts.filter(p=>Math.abs(p[0]-x)<EPS).sort((a,b)=>a[1]-b[1]);
+ const a=corners(X)[0],b=corners(U)[0],c=corners(U).at(-1),d=corners(X).at(-1);
+ assert.ok(U>X&&d[1]>a[1]&&c[1]>b[1],'Bathroom lintel cap degenerate');
+ const edges=meshSection(surfaces,z).edges;
+ for(const [p,q,ids] of [[a,d,['face-3436821']],[a,b,['face-3436946']],[d,c,['face-3436583','face-3436618']]]){
+  const edge={a:p.slice(0,2),b:q.slice(0,2)},source=edges.filter(e=>ids.includes(e.id));
+  assert.ok(Math.abs(coverage(edge,source,EPS).matched_mm-length(edge))<EPS,'Bathroom lintel cap has unsupported edge '+ids.join('/'));
+ }
+}
+verifyBathLintelCap(view);
+verifyBathLintelCap(reopenedView);
+const capYs=view.working.surfaces.filter(q=>q.entity_id==='face-3436827').flatMap(q=>q.pts.map(p=>p[1])),capMid=(Math.min(...capYs)+Math.max(...capYs))/2;
+const brokenCap={working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3436827'?{...q,pts:q.pts.map(p=>p[1]<capMid?[p[0],p[1]+.5,p[2]]:p)}:q)}};
+assert.throws(()=>verifyBathLintelCap(brokenCap),/Bathroom lintel cap has unsupported edge/);
+
 assert.deepEqual(bathUpperBoundary(reopened,reopenedView),bathroomBoundary);
 const bathroomRow=db.records.rooms.find(q=>q.id===2),bathZ=bathroomRow.geometry.ceiling.world_z_mm;
 const bathActive=view.working.surfaces.filter(q=>q.entity_id==='bathroom-derived-ceiling');
