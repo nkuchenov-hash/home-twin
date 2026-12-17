@@ -342,10 +342,20 @@ try{
  const photoCanvasStyle=await canvas.evaluate(e=>e.getAttribute('style'));
  let photoViews;
  try{
-  await canvas.evaluate(e=>{e.style.setProperty('width','432px','important');e.style.setProperty('height','768px','important');});
-  photoViews=await frame.evaluate(id=>{
+  // Select before resizing; the viewer layout may refresh on room selection.
+  await frame.evaluate(id=>window.homeTwinInspection.selectRoom(id),shower.id);
+  await canvas.evaluate(e=>{
+   for(const [key,value] of Object.entries({width:'432px',height:'768px','min-width':'432px','max-width':'432px','min-height':'768px','max-height':'768px',flex:'none'}))e.style.setProperty(key,value,'important');
+  });
+  const layout=await canvas.evaluate(e=>({css:[e.clientWidth,e.clientHeight],buffer:[e.width,e.height],viewport:window.homeTwinInspection.viewport()}));
+  record('shower-photo-portrait-layout-before-render',layout);
+  // Wait for CSS layout and actual camera viewport to agree, not a cropped PNG.
+  await frame.waitForFunction(()=>{
+   const e=document.querySelector('canvas.ht3-canvas'),v=window.homeTwinInspection.viewport();
+   return e.clientWidth===432&&e.clientHeight===768&&Math.abs(v.width/v.height-9/16)<.02;
+  },undefined,{timeout:15000,polling:'raf'});
+  photoViews=await frame.evaluate(()=>{
    const a=window.homeTwinInspection,r=window.twinGeometry.database.records,room=r.rooms.find(q=>q.id===6),g=room.geometry;
-   a.selectRoom(id);
    const audit=g.shower_contour_audit,[x,X]=audit.length.planes_mm,[y,Y]=audit.width.planes_mm,z=g.ceiling.world_z_mm-g.ceiling.height_mm;
    const o=id=>r.objects.find(q=>q.id===id),cabinet=r.photo_objects.find(q=>q.id===16001),slab=r.photo_objects.find(q=>q.id===16002);
    const [s,S]=slab.preview_bounds,[c,C]=cabinet.preview_bounds,m=o(8),bowl1=o(5),bowl2=o(83),cabin=o(3);
@@ -365,13 +375,22 @@ try{
     const points=q.landmarks.map(([id,p])=>{const d=p.map((n,k)=>n-pos[k]),dot=q=>q.reduce((n,v,k)=>n+v*d[k],0),depth=dot(F);return {id,depth,ndc:[dot(R)/(depth*t*aspect),dot(U)/(depth*t)]};});
     return {name:q.name,source:q.source,state,pose:q.pose,aspect,landmarks:points,photoMatch:'owner-rejected-current-model-candidate-view-not-calibrated',capture:a.capture({reuseRenderedFrame:true})};
    });
-  },shower.id);
- }finally{await canvas.evaluate((e,s)=>{if(s===null)e.removeAttribute('style');else e.setAttribute('style',s);},photoCanvasStyle);}
+  });
+ }finally{
+  await canvas.evaluate((e,s)=>{if(s===null)e.removeAttribute('style');else e.setAttribute('style',s);},photoCanvasStyle);
+  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ }
+ // Preserve both actual GPU images even if the composition gate fails.
+ for(const q of photoViews){
+  const capture=saveCapture(q.name+'.png',q.capture),png=fs.readFileSync(path.join(out,q.name+'.png'));
+  q.pngSize=[png.readUInt32BE(16),png.readUInt32BE(20)];
+  record(q.name,{...q,capture});
+ }
  for(const q of photoViews){
   assert.equal(q.state.glError,0,'Photo-composition camera WebGL error');
-  assert.ok(Math.abs(q.aspect-9/16)<.02,'Reference portrait aspect mismatch');
+  assert.ok(Math.abs(q.aspect-9/16)<.02,'Reference portrait viewport mismatch: '+q.aspect);
+  assert.ok(Math.abs(q.pngSize[0]/q.pngSize[1]-9/16)<.02,'Reference portrait GPU PNG mismatch: '+q.pngSize.join('x'));
   assert.ok(q.landmarks.every(p=>p.depth>0&&p.ndc.every(v=>Number.isFinite(v)&&Math.abs(v)<1)),'Photo-composition landmark outside image: '+q.name+' '+JSON.stringify(q.landmarks));
-  const capture=saveCapture(q.name+'.png',q.capture);record(q.name,{...q,capture});
  }
  report.showerPhotoAcceptance='owner-rejected-2026-12-17';
  const bath=roomList.find(x=>Number(x.id)===2);assert.ok(bath);
