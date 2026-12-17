@@ -7427,33 +7427,34 @@ function reconcileKitchenGraphiteReturn(db){
  if(!obs)return;
  const room=r.rooms.find(q=>q.id===7),floor=r.floors.find(q=>q.id===room.geometry.floor_id),face=id=>r.architecture.find(q=>q.id===id),base=face('face-'+floor.id),
  graphite=face(obs.source_face_id),ret=face('face-3440091'),cooking=face('face-3440211'),wall=r.walls.find(q=>q.id==='wall-section-2');
- const [x,y,X,Y]=bounds(floor.rings.flat()),g=graphite.triangles.flat(),rv=ret.triangles.flat(),gy=g[0][1],oldX=Math.min(...g.map(q=>q[0])),B=X-obs.actual_finished_wall_span_mm,
+ const [x,y,X,Y]=bounds(floor.rings.flat()),g=graphite.triangles.flat(),rv=ret.triangles.flat(),archiveGy=g[0][1],depthObs=r.kitchen_geometry_audit.cabinet_reconstruction.owner_request.graphite_return_depth_observation,depth=depthObs?.actual_finished_return_depth_mm??archiveGy-y,gy=y+depth,oldX=Math.min(...g.map(q=>q[0])),B=X-obs.actual_finished_wall_span_mm,
  z=base.triangles[0][0][2],Z=room.geometry.ceiling.world_z_mm;
  const eps=1e-6,near=(a,b)=>Math.abs(a-b)<eps;
- assert(obs.actual_finished_wall_span_mm>0&&B>x&&B<X&&gy>y&&gy<Y&&g.every(q=>near(q[1],gy))&&rv.every(q=>near(q[0],oldX))&&near(Math.max(...rv.map(q=>q[1])),gy)&&cooking.triangles.flat().every(q=>near(q[0],X)),'K04 return source topology');
+ assert(obs.actual_finished_wall_span_mm>0&&B>x&&B<X&&gy>y&&gy<Y&&g.every(q=>near(q[1],archiveGy))&&rv.every(q=>near(q[0],oldX))&&near(Math.max(...rv.map(q=>q[1])),archiveGy)&&cooking.triangles.flat().every(q=>near(q[0],X)),'K04 return source topology');
  const entry=room.geometry.openings.find(q=>q.id==='kitchen-entry'),jamb=entry.working_opening_bounds_mm[3];
  assert(B>jamb,'K04 measured return would cross kitchen doorway');
  const southIds=['face-3440163','face-3435013','face-3440198','face-3440192','face-3440259','kitchen-south-east-return'],hiddenIds=['face-3439640','face-3439214'];
- const affectedIds=[base.id,graphite.id,ret.id,...southIds,...hiddenIds];
- const evs=r.elevations.filter(q=>q.geometry?.faces?.some(id=>[3440051,3440091,3440163,3435013,3440198,3440192,3440259,3439640,3439214].includes(id)));
+ const affectedIds=[base.id,graphite.id,ret.id,cooking.id,...southIds,...hiddenIds];
+ const evs=r.elevations.filter(q=>q.geometry?.faces?.some(id=>[3440051,3440091,3440211,3440163,3435013,3440198,3440192,3440259,3439640,3439214].includes(id)));
  const copy=q=>JSON.parse(JSON.stringify(q)),save=(items)=>Object.fromEntries(items.map(q=>[q.id,copy(q)]));
- r.kitchen_graphite_return_source={records:{architecture:save(affectedIds.map(face)),walls:save([wall]),floors:save([floor]),elevations:save(evs),faces:save(r.faces.filter(q=>[3440051,3440091].includes(q.id))),segments:save(r.segments.filter(q=>[3440051,3440091].includes(q.id)))},room_geometry:copy({area_m2:room.geometry.area_m2,source_status:room.geometry.source_status,status:room.geometry.status})};
+ r.kitchen_graphite_return_source={records:{architecture:save(affectedIds.map(face)),walls:save([wall]),floors:save([floor]),elevations:save(evs),faces:save(r.faces.filter(q=>[3440051,3440091,3440211].includes(q.id))),segments:save(r.segments.filter(q=>[3440051,3440091,3440211].includes(q.id)))},room_geometry:copy({area_m2:room.geometry.area_m2,source_status:room.geometry.source_status,status:room.geometry.status})};
  const ring=wall.rings[0],i=ring.findIndex((q,i)=>near(q[1],y)&&q[0]<B&&ring[i+1]?.[0]>B&&near(ring[i+1][1],y));
- const j=ring.findIndex((q,k)=>k>i&&near(q[0],X)&&near(q[1],gy));
+ const j=ring.findIndex((q,k)=>k>i&&near(q[0],X)&&near(q[1],archiveGy));
  assert(i>=0&&j>i,'K04 return not on existing section chain');
- wall.rings=[[...ring.slice(0,i+1),[B,y],[B,gy],[X,gy],...ring.slice(j+1)],...wall.rings.slice(1)];
- wall.source_refs=[...new Set([...(wall.source_refs||[]),graphite.id,ret.id,obs.id])];wall.field_verified=false;
+ wall.rings=[[...ring.slice(0,i+1),[B,y],[B,gy],[X,gy],...(near(gy,archiveGy)?[]:[[X,archiveGy]]),...ring.slice(j+1)],...wall.rings.slice(1)];
+ wall.source_refs=[...new Set([...(wall.source_refs||[]),graphite.id,ret.id,obs.id,...(depthObs?[depthObs.id]:[])])];wall.field_verified=false;
  if(wall.south_east_return)wall.south_east_return={...wall.south_east_return,boundary_role:'internal_contact_after_graphite_return'};
- wall.kitchen_graphite_return={observation_id:obs.id,source_status:'measured_finished_span_existing_archive_return_depth_working_not_field_verified',hidden_construction_verified:false};
+ wall.kitchen_graphite_return={observation_id:obs.id,source_status:depthObs?'owner_measured_finished_span_and_return_depth_working_anchor_not_field_verified':'measured_finished_span_existing_archive_return_depth_working_not_field_verified',hidden_construction_verified:false};
  const clear=[[x,y],[B,y],[B,gy],[X,gy],[X,Y],[x,Y],[x,y]];
- floor.rings=[clear];floor.area=area(clear)/1e6;floor.source_status='owner_measured_graphite_span_archive_return_depth_working_clear_floor';
+ floor.rings=[clear];floor.area=area(clear)/1e6;floor.source_status=depthObs?'owner_measured_graphite_span_and_return_depth_working_clear_floor':'owner_measured_graphite_span_archive_return_depth_working_clear_floor';
  base.triangles=triangulateFace([clear.map(q=>[...q,z])],[0,0,1]);base.source_status=floor.source_status;
  room.geometry.area_m2=floor.area;room.geometry.source_status=floor.source_status;
  const quad=(A,B,C,D)=>[[A,B,C],[A,C,D]];
  const cuts=[B,...[...new Set(g.map(q=>q[0]))].filter(q=>q>B&&q<X&&q!==oldX).sort((a,b)=>a-b),X];
  graphite.triangles=cuts.slice(0,-1).flatMap((a,i)=>quad([a,gy,z],[cuts[i+1],gy,z],[cuts[i+1],gy,Z],[a,gy,Z]));
  ret.triangles=quad([B,y,z],[B,gy,z],[B,gy,Z],[B,y,Z]);
- for(const q of [graphite,ret]){q.source_status='derived_owner_span_existing_archive_return_not_field_verified';q.field_verified=false;}
+ cooking.triangles=cooking.triangles.map(t=>t.map(p=>near(p[1],archiveGy)?[p[0],gy,p[2]]:p));
+ for(const q of [graphite,ret,cooking]){q.source_status=depthObs?'derived_owner_measured_visible_chain_working_anchor_not_field_verified':'derived_owner_span_existing_archive_return_not_field_verified';q.field_verified=false;}
  // Preserve buried archive skins for source provenance; suppress internal contact.
  const clip=(tri)=>{const a=[];for(let i=0;i<tri.length;i++){const u=tri[i],v=tri[(i+1)%tri.length],U=u[0]<=B,V=v[0]<=B;if(U)a.push(u);if(U!==V){const t=(B-u[0])/(v[0]-u[0]);a.push([B,u[1]+t*(v[1]-u[1]),u[2]+t*(v[2]-u[2])]);}}return a.slice(1,-1).map((q,i)=>[a[0],q,a[i+2]]).filter(t=>Math.abs((t[1][0]-t[0][0])*(t[2][2]-t[0][2])-(t[1][2]-t[0][2])*(t[2][0]-t[0][0]))>1e-8);};
  for(const id of southIds){const q=face(id),ts=q.triangles.flatMap(clip);if(ts.length)q.triangles=ts;else q.render_suppressed_by='kitchen-graphite-return-internal-contact';}
@@ -7461,7 +7462,7 @@ function reconcileKitchenGraphiteReturn(db){
  syncKitchenWorkingCeiling(db);
  const ceilingAudit=r.kitchen_ceiling_wall_contact_audit;if(ceilingAudit){ceilingAudit.contacts=ceilingAudit.contacts.filter(c=>!face(c.id)?.render_suppressed_by);for(const q of [graphite,ret]){const original=r.kitchen_graphite_return_source.records.architecture[q.id],top=Math.max(...original.triangles.flat().map(p=>p[2]));ceilingAudit.contacts.push({id:q.id,archive_top_world_z_mm:top,working_top_world_z_mm:Z,extension_mm:Z-top});}}
  const projected=(q,axis,reverse=false)=>projectedWallOutline(q.triangles,axis,reverse);
- for(const [q,axis,reverse] of [[graphite,0,false],[ret,1,false]]){
+ for(const [q,axis,reverse] of [[graphite,0,false],[ret,1,false],[cooking,1,false]]){
   const n=Number(q.id.slice(5)),f=r.faces.find(v=>v.id===n),s=r.segments.find(v=>v.id===n),pts=q.triangles.flat();
   if(f){f.loops=projected(q,axis,reverse).rings.map(p=>p.slice(0,-1));f.source_status='derived_from_canonical_3d_face';}
   if(s){s.a=pts.reduce((a,b)=>b[axis]<a[axis]?b:a).slice(0,2);s.b=pts.reduce((a,b)=>b[axis]>a[axis]?b:a).slice(0,2);s.length=Math.hypot(s.a[0]-s.b[0],s.a[1]-s.b[1]);s.source_status='derived_from_canonical_3d_face';}
@@ -7475,7 +7476,7 @@ function reconcileKitchenGraphiteReturn(db){
   const pp=projectedWallOutline(ts,axis);e.geometry.rings=[pp.rings];e.geometry.width=pp.width;e.geometry.height=pp.height;
   e.geometry.plane_offset=Math.sign(e.geometry.plane_offset||1)*Math.abs(ts[0][0][1-axis]);e.geometry.source_status='derived_from_canonical_3d_face_projection';e.geometry.active_source_face_ids=ids;
  }
- r.kitchen_graphite_return_audit={observation_id:obs.id,source_face_ids:[graphite.id,ret.id,cooking.id],wall_id:wall.id,archive_span_mm:X-oldX,working_span_mm:X-B,return_x_mm:B,return_depth_mm:gy-y,return_depth_status:'archive_derived_not_measured',door_jamb_clearance_mm:B-jamb,removed_clear_area_mm2:(X-B)*(gy-y),floor_area_m2:floor.area,field_verified:false,hidden_construction_verified:false};
+ r.kitchen_graphite_return_audit={observation_id:obs.id,source_face_ids:[graphite.id,ret.id,cooking.id],wall_id:wall.id,archive_span_mm:X-oldX,working_span_mm:X-B,return_x_mm:B,return_depth_mm:gy-y,return_depth_status:depthObs?'owner_measured_visible_span_working_anchor_not_field_verified':'archive_derived_not_measured',return_depth_observation_id:depthObs?.id??null,archive_return_depth_mm:archiveGy-y,return_depth_residual_mm:depthObs?gy-y-depthObs.actual_finished_return_depth_mm:null,entry_wall_anchor_y_mm:y,graphite_wall_y_mm:gy,door_jamb_clearance_mm:B-jamb,removed_clear_area_mm2:(X-B)*(gy-y),floor_area_m2:floor.area,field_verified:false,hidden_construction_verified:false};
 }
 
 function openDatabase(D,db){

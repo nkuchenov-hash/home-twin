@@ -19,6 +19,15 @@ assert.ok(r.photo_objects.some(o=>Number(o.room)===4&&o.id===1010),'Office synth
 assert.ok((officeSurvey.superseded_archive_ids||[]).every(id=>db.meta.skip_asset_ids.includes(id)),'Office archival assets must remain suppressed');
 
 const report=(id,actual,expected,tol,unit)=>{assert.ok(Number.isFinite(actual)&&Number.isFinite(expected),'Non-finite constraint: '+id);const residual=Math.abs(actual-expected);if(residual>tol)issues.push({id,actual,expected,residual,unit});};
+// K04-Q08: compare the owner measurement against the actual emitted return face.
+{
+ const o=r.kitchen_geometry_audit?.cabinet_reconstruction?.owner_request?.graphite_return_depth_observation;
+ if(o){
+  const pts=measuredView.working.surfaces.filter(q=>q.entity_id===o.source_face_id).flatMap(q=>q.pts);
+  assert.ok(pts.length&&pts.every(q=>Math.abs(q[0]-pts[0][0])<.001),'K04-Q08 physical return surface');
+  report('kitchen-graphite-return-depth',Math.max(...pts.map(q=>q[1]))-Math.min(...pts.map(q=>q[1])),o.actual_finished_return_depth_mm,p.linear_tolerance_mm,'mm');
+ }
+}
 // SH-Q08: independent measured worktop dimensions, actual emitted solid and floor datum.
 {
  const room=r.rooms.find(q=>q.id===6),o=room.measurement.furniture_observations?.countertop;if(o?.object_reference===82){

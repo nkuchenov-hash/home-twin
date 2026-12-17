@@ -199,7 +199,7 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
  // K04: independent geometry/plan/ceiling coverage for the existing return.
  {
  const r=a.d.records,k=r.kitchen_graphite_return_audit,face=id=>r.architecture.find(q=>q.id===id),q=face('face-3440051').triangles.flat(),v=face('face-3440091').triangles.flat(),X=Math.max(...q.map(p=>p[0])),B=Math.min(...q.map(p=>p[0])),Y=q[0][1],y=Math.min(...v.map(p=>p[1]));
- check(X-B===2323&&v.every(p=>p[0]===B)&&Math.max(...v.map(p=>p[1]))===Y&&Y-y===515,'K04 exact shared measured corner with archived depth');
+ check(X-B===2323&&v.every(p=>p[0]===B)&&Math.max(...v.map(p=>p[1]))===Y&&Y-y===552,'K04 exact shared measured corner with owner measured depth');
  const floor=r.floors.find(q=>q.id===3440128),ring=floor.rings[0],sect=a.v.working.architectural_plan.wall_sections.find(q=>q.id===k.wall_id);
  for(const p of [[B,y],[B,Y],[X,Y]]){check(ring.some(v=>eq(v,p))&&sect.rings.flat().some(v=>eq(v,p)),'K04 floor/section shared corner '+p);}
  const z=face('face-3440128').triangles[0][0][2],area=t=>Math.abs((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[1][1]-t[0][1])*(t[2][0]-t[0][0]))/2;
@@ -210,8 +210,11 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
  check(r.wall_floor_intersection_audit.find(x=>x.room_id===7).section_overlaps.length===0,'K04 no wall intersects clear floor');
  check(r.elevations.filter(e=>['257','295'].includes(e.id)).every(e=>e.geometry.width===2323&&e.geometry.active_source_face_ids.length===1),'K04 elevation actual width');
  const m=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.sink_wall_span_observation.actual_finished_wall_span_mm+=10;});const mr=m.d.records,mk=mr.kitchen_graphite_return_audit;
- check(mk.working_span_mm===2333&&mk.return_x_mm===B-10&&Math.abs(mk.floor_area_m2-k.floor_area_m2+5150/1e6)<1e-8,'K04 wall measurement mutation propagates clear floor');
+ check(mk.working_span_mm===2333&&mk.return_x_mm===B-10&&Math.abs(mk.floor_area_m2-k.floor_area_m2 +5520/1e6)<1e-8,'K04 wall measurement mutation propagates clear floor');
  check(eq(mr.floors.filter(q=>q.id!==3440128),r.floors.filter(q=>q.id!==3440128))&&eq(m.v.working.architectural_plan.openings,a.v.working.architectural_plan.openings),'K04 adjacent floors and openings unchanged');
+ const depth=observed.graphite_return_depth_observation;check(depth.actual_finished_return_depth_mm===552&&depth.status==='owner_measured'&&k.return_depth_residual_mm===0,'K04 Q08 owner datum');
+ const mDepth=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.graphite_return_depth_observation.actual_finished_return_depth_mm+=10;});const dk=mDepth.d.records.kitchen_graphite_return_audit;check(dk.return_depth_mm===562&&dk.graphite_wall_y_mm===Y+10&&Math.abs(dk.floor_area_m2-k.floor_area_m2+23230/1e6)<1e-8,'K04 depth mutation');check(eq(mDepth.d.records.floors.filter(q=>q.id!==3440128),r.floors.filter(q=>q.id!==3440128))&&eq(mDepth.v.working.architectural_plan.openings,a.v.working.architectural_plan.openings),'K04 Q08 other rooms and doors preserved');
+ const cook=face('face-3440211').triangles.flat();check(Math.min(...cook.map(p=>p[1]))===Y&&r.elevations.find(e=>e.id==='296').geometry.width===552,'K04 cooking wall and return elevation share new corner');
  const rv={};win.HomeTwinWorking.openDatabase(rv,a.d);check(eq(rv.working.architectural_plan,a.v.working.architectural_plan)&&eq(a.d.records.kitchen_graphite_return_audit,k),'K04 reopen idempotence');
  console.log('K04 graphite return, shared floor/ceiling/section/elevations, isolated mutation and reopen PASS');
  }
