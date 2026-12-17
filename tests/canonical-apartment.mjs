@@ -1246,28 +1246,38 @@ function verifiedSmallWoodCell(face,doubledArea){
   face.pts.every(p=>p[2]===face.pts[0][2])&&
   source.triangles.some(t=>exactTriangleKey(t)===exactTriangleKey(face.pts)));
 }
-let smallWoodCells=0;
+// CORE-P82/P83: prove every exact shaft cell comes from the canonical wall.
+const shaftSource=r.architecture.find(a=>a.id==='wall-bathroom-corridor-shaft'&&a.kind==='wall');
+const shaftKeys=new Set(shaftSource.triangles.map(exactTriangleKey));
+const activeShaft=result.working.surfaces.filter(f=>f.entity_id===shaftSource.id);
+assert.equal(shaftKeys.size,shaftSource.triangles.length,'Duplicate canonical shaft cells');
+assert.deepEqual(activeShaft.map(f=>exactTriangleKey(f.pts)).sort(),[...shaftKeys].sort(),'Shaft canonical partition lost in 3D');
+function verifiedSmallShaftCell(face,doubledArea){
+ return face.entity_id===shaftSource.id&&face.kind===shaftSource.kind&&doubledArea>1e-8&&shaftKeys.has(exactTriangleKey(face.pts));
+}
+let smallWoodCells=0,smallShaftCells=0;
 for(const face of result.working.surfaces){
  assert.equal(face.pts.length,3,'Renderer surface must be triangular');
  assert.ok(face.pts.every(p=>p.length===3&&p.every(Number.isFinite)),'Non-finite 3D coordinates');
  const [p,q,t]=face.pts,ab=q.map((v,j)=>v-p[j]),ac=t.map((v,j)=>v-p[j]);
  const doubledArea=Math.hypot(ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]);
  if(doubledArea<.02){
-  assert.ok(verifiedSmallWoodCell(face,doubledArea),'Degenerate or unproven mesh sliver in 3D display: '+face.entity_id);
-  smallWoodCells++;
+  const verify=verifiedSmallShaftCell(face,doubledArea)?verifiedSmallShaftCell:verifiedSmallWoodCell;
+  assert.ok(verify(face,doubledArea),'Degenerate or unproven mesh sliver in 3D display: '+face.entity_id);
+  if(verify===verifiedSmallShaftCell)smallShaftCells++;else smallWoodCells++;
   // Negative controls: a fabricated ID, mismatched coordinates or zero area
   // cannot use the exact parquet-partition contract.
-  assert.ok(!verifiedSmallWoodCell({...face,entity_id:'unrelated-sliver'},doubledArea));
+  assert.ok(!verify({...face,entity_id:'unrelated-sliver'},doubledArea));
   const shifted=face.pts.map(p=>[p[0]+.123456,p[1],p[2]]);
-  assert.ok(!verifiedSmallWoodCell({...face,pts:shifted},area2(shifted)));
-  assert.ok(!verifiedSmallWoodCell({...face,pts:[face.pts[0],face.pts[0],face.pts[2]]},0));
+  assert.ok(!verify({...face,pts:shifted},area2(shifted)));
+  assert.ok(!verify({...face,pts:[face.pts[0],face.pts[0],face.pts[2]]},0));
  }
  const key=face.kind+'|'+(face.color||[]).join(',')+'|'+face.pts.map(p=>p.map(x=>Math.round(x*1e5)).join(':')).sort().join(';');
  assert.ok(!seenTriangles.has(key),'Duplicated 3D render triangle');
  seenTriangles.add(key);
 }
 
-console.log('PASS: verified exact canonical parquet cells below legacy display cutoff: '+smallWoodCells);
+console.log('PASS: verified exact canonical parquet cells below legacy display cutoff: '+smallWoodCells+'; shaft cells: '+smallShaftCells);
 assert.ok(db.derived_dimensions.length>500,'Incomplete dimension registry');
 function signature() {
  return JSON.stringify({walls:r.walls.length,architecture:r.architecture.length,elevations:r.elevations.length,photoObjects:r.photo_objects.length,segments:r.segments.length,measurements:r.measurements.length,inventory:r.inventory.items.length,derived:db.derived_dimensions.length,surfaces:result.working.surfaces.length});

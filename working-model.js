@@ -6056,9 +6056,13 @@ function syncCorridorWorkingCeiling(db){
  const end=jamb.triangles.flat().reduce((a,b)=>a[1]>b[1]?a:b).slice(0,2);
  const j=perimeter.findIndex((p,k)=>eq(p,high)&&perimeter[k+1]&&perimeter[k+1][0]===end[0]&&perimeter[k+1][1]<end[1]);
  assert(j>=0&&low[0]===high[0]&&low[1]<end[1]&&end[1]<high[1],'Entrance upper boundary source order');
- const before=area(perimeter);perimeter.splice(j+1,0,low,end);
+ const headerReturn=r.architecture.find(q=>q.id==='face-3438948'),ret=headerReturn?.triangles.flat().filter(p=>p[2]===hz)??[];
+ const jp=jamb.triangles.flat(),jz=Math.max(...jp.map(p=>p[2])),jt=jp.filter(p=>p[2]===jz);
+ const corner=[end[0],low[1]],span=(ps,axis,v)=>ps.length&&v>=Math.min(...ps.map(p=>p[axis]))&&v<=Math.max(...ps.map(p=>p[axis]));
+ assert(ret.length>=2&&ret.every(p=>p[1]===low[1])&&span(ret,0,low[0])&&span(ret,0,corner[0])&&jt.every(p=>p[0]===end[0])&&span(jt,1,corner[1]),'Entrance upper return intersection requires existing faces');
+ const before=area(perimeter);perimeter.splice(j+1,0,low,corner);
  const headerDelta=(area(perimeter)-before)/1e6;
- const headerJunction={source_ids:['face-3439950','face-3435854'],header_edge_xy_mm:[high,low],adjacent_edge_xy_mm:end,unresolved_join_mm:Math.hypot(end[0]-low[0],end[1]-low[1]),ceiling_area_delta_m2:headerDelta,field_verified:false};
+ const headerJunction={source_ids:['face-3439950','face-3435854','face-3438948'],header_edge_xy_mm:[high,low],adjacent_edge_xy_mm:corner,archived_adjacent_edge_xy_mm:end,connection_edge_xy_mm:[low,corner],unresolved_join_mm:0,ceiling_area_delta_m2:headerDelta,field_verified:false};
  // The bathroom-side header also has a different upper edge from the
  // diagonal floor transition. Retain the unresolved return offset, but
  // derive the long ceiling contact from the existing above-door face.
@@ -6078,7 +6082,7 @@ function syncCorridorWorkingCeiling(db){
  const rings=[perimeter,...floor.rings.slice(1)],id='ceiling-room-3',triangles=triangulateFace(rings.map(ring=>ring.map(p=>[...p,Z])),[0,0,-1]);
  const A2=triangles.reduce((n,t)=>n+area(t)/1e6,0),extra=area([A,B,mid,C,D])/1e6;
  assert(Math.abs(A2-floor.area-extra-headerDelta-bathDelta)<1e-6,'Corridor ceiling footprint adds only existing upper recess');
- const refs=[obs.id,base.id,'face-3435117','face-3435868','face-3435178','face-3435854','face-3439950','face-3436650','bedroom-entry-flush-bath-return'],status='owner_directed_uniform_working_height_existing_upper_recess_extent_not_field_verified';
+ const refs=[obs.id,base.id,'face-3435117','face-3435868','face-3435178','face-3435854','face-3439950','face-3438948','face-3436650','bedroom-entry-flush-bath-return'],status='owner_directed_uniform_working_height_existing_upper_recess_extent_not_field_verified';
  r.architecture=r.architecture.filter(q=>q.id!==id);
  r.architecture.push({id,room_id:3,kind:'ceiling',source_status:status,field_verified:false,source_refs:refs,color:[241,240,236,255],triangles});
  room.geometry.ceiling={height_mm:obs.height_mm,actual_height_mm:null,world_z_mm:Z,area_m2:A2,source_status:status,source_refs:refs,layout_verified:false,construction_type:null,wall_contacts_verified:false};

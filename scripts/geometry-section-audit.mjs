@@ -1511,7 +1511,13 @@ function verifyCorridorCeiling(db,view){
  const outer=f.rings[0],j=outer.findIndex(p=>dist(p,hi)<EPS),next=outer[j+1];
  assert.ok(j>=0&&next,'Entrance upper footprint source edge');
  const signed=ring=>ring.reduce((n,p,i)=>n+cross(p,ring[(i+1)%ring.length]),0)/2;
- const delta=signed([hi,lo,end,next])*Math.sign(signed(outer))/1e6;
+ const corner=[end[0],lo[1]],upperEdges=meshSection(view.working.surfaces,Z-.01).edges;
+ const retEdge={a:lo,b:corner},jambEdge={a:corner,b:next};
+ assert.ok(Math.abs(coverage(retEdge,upperEdges.filter(e=>e.id==='face-3438948')).matched_mm-length(retEdge))<EPS,'Entrance upper return absent');
+ assert.ok(Math.abs(coverage(jambEdge,upperEdges.filter(e=>e.id==='face-3435854')).matched_mm-length(jambEdge))<EPS,'Entrance jamb intersection absent');
+ assert.ok(mesh.some(t=>t.pts.some(v=>dist(v,corner)<EPS)),'Entrance ceiling lacks physical corner');
+ assert.ok(q.entrance_header_boundary.unresolved_join_mm<EPS&&!q.entrance_header_boundary.field_verified,'Entrance upper corner not derived');
+ const delta=signed([hi,lo,corner,next])*Math.sign(signed(outer))/1e6;
  // Independently derive the bathroom header edge from emitted upper
  // triangles, not the ceiling audit or the lower doorway polygon.
  const bh=view.working.surfaces.filter(q=>q.entity_id==='face-3436650'&&q.pts.every(p=>p[2]>z)).flatMap(q=>q.pts).filter(p=>Math.abs(p[2]-Z)<EPS);
@@ -1541,6 +1547,8 @@ report.corridor_ceiling=verifyCorridorCeiling(db,view);
 assert.deepEqual(verifyCorridorCeiling(reopened,reopenedView),report.corridor_ceiling);
 const missingCorridorCeiling={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='ceiling-room-3')}};
 assert.throws(()=>verifyCorridorCeiling(db,missingCorridorCeiling),/Corridor ceiling absent/);
+const missingEntryUpperReturn={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='face-3438948')}};
+assert.throws(()=>verifyCorridorCeiling(db,missingEntryUpperReturn),/Entrance upper return absent/);
 
 
 // CORE-P61-Q01: independently read the active triangle vertices, not audit metadata.
