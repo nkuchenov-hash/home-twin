@@ -1854,7 +1854,16 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
      near(b.side_chain_near_minus_door_wall_if_shared_far_and_casing_datum_mm,conditional);
      near(b.casing_minus_wardrobe_datum_if_side_chain_same_end_planes_mm,conditional);
      assert.equal(b.assumption_field_verified,false);
-     assert.equal(b.actual_side_chain_near_minus_door_wall_mm,null);
+     const nearCheck=D.survey.plan.near_wall_alignment_2026_12_17;
+     if(nearCheck?.source_status==='owner_confirmed_relative_alignment'){
+      const a=b.near_wall_alignment,sideNear=Math.min(...pts('office-envelope-left-pier-0').map(v=>v[1]));
+      assert.equal(a.observation_id,nearCheck.id);
+      near(a.observed_mm,nearCheck.offset_mm);near(a.actual_mesh_mm,sideNear-wall);
+      near(a.residual_mm,sideNear-wall-nearCheck.offset_mm);
+      near(b.actual_side_chain_near_minus_door_wall_mm,nearCheck.offset_mm);
+      near(b.remaining_casing_minus_wardrobe_datum_if_far_and_living_joint_shared_mm,conditional-nearCheck.offset_mm);
+      assert.ok(b.source_observation_ids.includes(nearCheck.id));
+     }else assert.equal(b.actual_side_chain_near_minus_door_wall_mm,null);
      assert.equal(b.actual_side_chain_far_minus_door_wall_mm,null);
      assert.equal(b.actual_casing_minus_wardrobe_datum_mm,null);
      assert.equal(b.geometry_translation_authorized,false);
