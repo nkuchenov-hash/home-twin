@@ -8129,6 +8129,28 @@ function reconstructShowerCabinPhoto(db){
 
 /* SH-13: reconstruct only visible wooden access-panel geometry.
  * Concealed apertures and services remain unknown. */
+
+function restoreShowerTowelsPhoto(db){
+ const r=db.records,a=r.shower_towels_photo_audit;if(!a)return;
+ const ids=new Set(a.towels.map(t=>t.id));r.photo_objects=r.photo_objects.filter(q=>!ids.has(q.id));delete r.shower_towels_photo_audit;
+}
+function reconstructShowerTowelsPhoto(db){
+ const r=db.records,s=db.survey.photo_surveys.find(q=>q.feature_id==='shower-photo-survey-2026-12-16'),p=s?.observed_features.find(q=>q.id==='shower-accessories-observed')?.working_towel_profile;if(!p)return;
+ const room=r.rooms.find(q=>q.id===6),floor=r.shower_vanity_worktop_audit.floor_z_mm,towels=[];
+ assert(!p.field_verified&&p.actual_dimensions_mm===null&&p.actual_coordinates_mm===null&&p.towels.length===2,'SH-13 towel provenance');
+ for(const t of p.towels){
+  const h=r.shower_hooks_photo_audit.hooks.find(q=>q.id===t.hook_id),hook=r.photo_objects.find(q=>q.id===t.hook_id);
+  assert(h&&hook&&!r.photo_objects.some(q=>q.id===t.id)&&!r.objects.some(q=>q.id===t.id),'SH-13 towel unique anchor and ID');
+  const [wall,cy,cz]=h.working_center_mm,dir=wall>room.geometry.bounds[2]-1?-1:1,tip=dir<0?hook.preview_bounds[0][0]:hook.preview_bounds[1][0],D=t.working_depth_mm,W=t.working_width_mm,H=t.working_drop_mm;
+  const x=dir<0?tip-D+4:tip-4,y=cy-W/2,z=cz-H,box=[[x,y,z],[x+D,y+W,z+H]];
+  assert(box[0][0]>=room.geometry.bounds[0]&&box[1][0]<=room.geometry.bounds[2]&&box[0][1]>=room.geometry.bounds[1]&&box[1][1]<=room.geometry.bounds[3]&&z>floor,'SH-13 towel inside room');
+  const name='Жёлто-белое полотенце — '+(t.hook_id===16009?'у кабины':'у входа'),q=[x,y,z,D,W,H,'#efba24',{shape:'smooth_upholstery',shower_towel:{normal_direction:dir,band_direction:t.band_direction}}];
+  r.photo_objects.push({id:t.id,room:6,name,category:'accessory',feature_id:p.id,source_refs:p.source_refs.slice(),persistent_photo_refs:p.source_refs.slice(),photos:[],status:'photo_reference_reconstruction',source_status:p.source_status,geometry_status:p.source_status,dimension_status:'visual_estimate_not_measured',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'visual_only',parts:[q],part_roles:['draped_striped_cloth'],part_shapes:['smooth_upholstery'],preview_bounds:box,material_status:'photo_observed_yellow_white_stripes_procedural_fold_not_raster_verified'});
+  towels.push({id:t.id,hook_id:t.hook_id,working_dimensions_mm:[D,W,H],bounds_mm:box});
+ }
+ r.shower_towels_photo_audit={source_id:p.id,towels,source_refs:p.source_refs,field_verified:false};
+}
+
 function restoreShowerMatPhoto(db){
  const r=db.records,a=r.shower_mat_photo_audit;if(!a)return;
  r.photo_objects=r.photo_objects.filter(q=>q.id!==a.object_id);delete r.shower_mat_photo_audit;
@@ -8466,6 +8488,7 @@ function reconcileKitchenGraphiteReturn(db){
 
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
+ restoreShowerTowelsPhoto(db);
  restoreShowerMatPhoto(db);
  restoreShowerHooksPhoto(db);
  restoreShowerAccessPhoto(db);
@@ -8611,6 +8634,7 @@ function openDatabase(D,db){
  reconstructShowerLaundryFurniture(db);
  reconstructShowerAccessPhoto(db);
  reconstructShowerHooksPhoto(db);
+ reconstructShowerTowelsPhoto(db);
  reconstructShowerMatPhoto(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
@@ -8904,7 +8928,41 @@ function sewnBackCushionVertices(q,color){
  }
  return out;
 }
+
+function showerTowelVertices(q,color){
+ const [x,y,z,D,W,H]=q,meta=q[7].shower_towel,dir=meta.normal_direction,N=24,M=40;
+ const point=(i,j,side)=>{
+  const u=i/N,t=j/M,v=2*u-1,width=.055+.885*Math.sin(Math.PI*t*.68);
+  const yy=y+W*(.5+.5*v*width+.025*Math.sin(t*5)*t);
+  const f=.07+(.60+.19*Math.sin(u*5*Math.PI+t*3)+.09*Math.sin(u*9*Math.PI-t*4))*Math.sin(Math.PI*t*.62);
+  const xx=dir>0?x+D*f:x+D*(1-f);
+  const zz=z+H*(1-t+.10*t*t*(1-Math.abs(v))+.045*t*t*(1+Math.sin(u*4*Math.PI))/2);
+  return [xx+side*1.1,yy,zz];
+ };
+ const out=[],rgb=(i,j)=>{
+  const u=(i+.5)/N,t=(j+.5)/M,stripe=meta.band_direction==='horizontal'?Math.floor(t*5.5)%2===1:Math.floor(u*3.1+t*.42)%2===1;
+  return i===0||i===N-1||j===M-1||stripe?[244,239,216,255]:[239,183,35,255];
+ };
+ const emit=(a,b,c,tint)=>{
+  const u=b.map((v,k)=>v-a[k]),v=c.map((w,k)=>w-a[k]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(...n);
+  if(l>1e-8)for(const p of [a,b,c])out.push([...p,...n.map(w=>w/l),tint]);
+ };
+ const quad=(a,b,c,d,tint,reverse=false)=>{if(reverse){emit(a,c,b,tint);emit(a,d,c,tint);}else{emit(a,b,c,tint);emit(a,c,d,tint);}};
+ for(let i=0;i<N;i++)for(let j=0;j<M;j++)for(const side of [-1,1])quad(point(i,j,side),point(i+1,j,side),point(i+1,j+1,side),point(i,j+1,side),rgb(i,j),side===1);
+ const hem=[244,239,216,255];
+ for(let i=0;i<N;i++){
+  quad(point(i,0,-1),point(i,0,1),point(i+1,0,1),point(i+1,0,-1),hem);
+  quad(point(i,M,-1),point(i+1,M,-1),point(i+1,M,1),point(i,M,1),hem);
+ }
+ for(let j=0;j<M;j++){
+  quad(point(0,j,-1),point(0,j+1,-1),point(0,j+1,1),point(0,j,1),hem);
+  quad(point(N,j,-1),point(N,j,1),point(N,j+1,1),point(N,j+1,-1),hem);
+ }
+ return out;
+}
+
 function smoothUpholsteryVertices(q,color){
+ if(q[7]?.shower_towel)return showerTowelVertices(q,color);
  if(q[7]?.sewn_back_cushion)return sewnBackCushionVertices(q,color);
  // For rectangular panels, reserve space inside the measured envelope for actual raised piping.
  const envelope=q.slice(0,6),edgeAllowance=q[7]?.raised_edge_seams_mm||0;

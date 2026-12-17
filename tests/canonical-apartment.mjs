@@ -82,6 +82,31 @@ const r = db.records;
 }
 
 
+
+ // SH-13: two observed striped towels, attached to distinct existing hooks; no mirror duplicates.
+ {
+  const a=r.shower_towels_photo_audit,ids=[16012,16013];
+  assert.deepEqual(a.towels.map(t=>[t.id,t.hook_id]),[[16012,16009],[16013,16010]]);
+  for(const t of a.towels){
+   const o=r.photo_objects.find(q=>q.id===t.id),v=engine.smoothUpholsteryVertices(o.parts[0],[239,183,35,255]);
+   assert.ok(!o.field_verified&&o.actual_dimensions_mm===null&&o.actual_coordinates_mm===null);
+   assert.ok(v.length>10000&&v.length%3===0);
+   assert.ok(v.every(p=>p.slice(0,6).every(Number.isFinite)&&p.slice(0,3).every((x,j)=>x>=o.preview_bounds[0][j]-1e-6&&x<=o.preview_bounds[1][j]+1e-6)));
+   assert.equal(new Set(v.map(p=>p[6].join(','))).size,2);
+   assert.equal(engine.drawingProjectionRole(o,'plan'),null);assert.equal(engine.drawingProjectionRole(o,'elevation'),null);
+   assert.ok(result.photo_layer.objects.some(q=>q.id===t.id));assert.equal(r.inventory.items.filter(q=>q.source==='photo'&&q.source_id===t.id).length,1);
+   const edges=new Map();
+   for(let i=0;i<v.length;i+=3)for(let j=0;j<3;j++){
+    const p=v[i+j].slice(0,3).join(','),q=v[i+(j+1)%3].slice(0,3).join(','),k=p<q?p+'|'+q:q+'|'+p,e=edges.get(k)||[0,0];
+    e[0]++;e[1]+=p<q?1:-1;edges.set(k,e);
+   }
+   assert.ok([...edges.values()].every(e=>e[0]===2&&e[1]===0),'SH-13 towel closed oriented surface');
+  }
+  const again=JSON.parse(JSON.stringify(db));engine.openDatabase({},again);
+  assert.deepEqual(again.records.shower_towels_photo_audit,a);
+  assert.deepEqual(again.records.photo_objects.filter(q=>ids.includes(q.id)),r.photo_objects.filter(q=>ids.includes(q.id)));
+ }
+
 // SH-13: movable wood mat remains visual-only and floor-supported.
 {
  const a=r.shower_mat_photo_audit,o=r.photo_objects.find(q=>q.id===a?.object_id),c=r.objects.find(q=>q.id===3),v=r.photo_objects.find(q=>q.id===16002);
