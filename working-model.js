@@ -2954,7 +2954,7 @@ function auditLivingMeasuredDepth(db){
  const north=bounds(floor.rings.flat())[3],south=w.geometry.bounds[3],value=north-south;
  const d=r.measurements.find(q=>q.id===-9609),x=w.geometry.bounds[2],z=w.working.anchor[2];
  Object.assign(d,{a:[x,south,z],b:[x,north,z],observed_mm:obs.value_mm,calculated_mm:value,length_mm:value,residual_mm:value-obs.value_mm,source_status:Math.abs(value-obs.value_mm)<.5?'measured':'calculated_unverified'});
- r.living_measured_depth_audit={observation_id:obs.id,observed_mm:obs.value_mm,calculated_mm:value,residual_mm:value-obs.value_mm,window_wall_y_mm:north,wardrobe_end_y_mm:south,required_wardrobe_end_y_mm:north-obs.value_mm,required_reference_corner_y_mm:north-obs.value_mm-w.measurement.length_mm,current_reference_corner_y_mm:w.working.anchor[1],status:Math.abs(value-obs.value_mm)<.5?'agrees':'unresolved_constraint_conflict'};
+ r.living_measured_depth_audit={observation_id:obs.id,observed_mm:obs.value_mm,calculated_mm:value,residual_mm:value-obs.value_mm,window_wall_y_mm:north,wardrobe_end_y_mm:south,required_wardrobe_end_y_mm:north-obs.value_mm,required_reference_corner_y_mm:north-obs.value_mm-(db.survey.additional_surveys.find(q=>q.id==='wardrobe').wall_segment_observation?.value_mm??w.measurement.length_mm),current_reference_corner_y_mm:w.working.anchor[1],status:Math.abs(value-obs.value_mm)<.5?'agrees':'unresolved_constraint_conflict'};
 }
 // Independent physical datum: use the installed living-side cut casing, not the solved chain.
 function auditWardrobePhotoDatum(db){
@@ -2964,16 +2964,22 @@ function auditWardrobePhotoDatum(db){
  const door=r.plan_features.find(q=>q.kind==='door_opening_symbol'&&q.entity_id==='living-entry'),wall=side.triangles.flat(),leaf=ext(door.closed_leaf,1);
  const items=door.casings.map(c=>{const pts=r.architecture.find(q=>q.id===c.entity_id).triangles.flat();return {id:c.entity_id,x:ext(pts,0),y:ext(pts,1),planX:ext(c.points,0),planY:ext(c.points,1)};}).filter(c=>c.x[0]>Math.max(...door.closed_leaf.map(p=>p[0]))&&c.y[0]>=leaf[1]-.01);
  assert(items.length===1,'Unique room-facing cut casing datum');
- const c=items[0],x=wall[0][0],y=c.y[1],gap=Math.abs(c.x[1]-x),res=d.wardrobe_end_y_mm-y-s.length_mm;
+ const c=items[0],x=wall[0][0],y=c.y[1],gap=Math.abs(c.x[1]-x),target=s.wall_segment_observation?.value_mm??s.length_mm,res=d.wardrobe_end_y_mm-y-target;
  const planMatches=c.x.every((v,i)=>Math.abs(v-c.planX[i])<.01)&&c.y.every((v,i)=>Math.abs(v-c.planY[i])<.01);
  const [lo,hi]=ext(wall,1),onWall=c.y[0]>=lo-.01&&y<=hi+.01;
- r.wardrobe_photo_datum_audit={observation_id:photo.id,casing_id:c.id,wall_id:side.id,visible_corner_xy_mm:[x,y],casing_depth_interval_mm:c.y,edge_to_wall_gap_mm:gap,plan_matches_mesh:planMatches,edge_on_wall_return:onWall,required_corner_y_mm:d.required_reference_corner_y_mm,physical_wardrobe_length_mm:d.wardrobe_end_y_mm-y,observed_wardrobe_length_mm:s.length_mm,physical_length_residual_mm:res,required_shift_mm:d.required_reference_corner_y_mm-y,closed_leaf_room_face_y_mm:leaf[1],status:Math.abs(res)<.01&&gap<.01&&planMatches&&onWall?'geometry_agrees_with_photo_datum':'unresolved_physical_datum_conflict',field_verified:false};
+ r.wardrobe_photo_datum_audit={observation_id:photo.id,casing_id:c.id,wall_id:side.id,visible_corner_xy_mm:[x,y],casing_depth_interval_mm:c.y,edge_to_wall_gap_mm:gap,plan_matches_mesh:planMatches,edge_on_wall_return:onWall,required_corner_y_mm:d.required_reference_corner_y_mm,physical_wardrobe_length_mm:d.wardrobe_end_y_mm-y,observed_wardrobe_length_mm:target,measurement_scope:s.wall_segment_observation?'wall_segment_not_room_length':'legacy_reference',observed_wall_segment_mm:target,actual_wall_segment_mm:d.wardrobe_end_y_mm-y,measured_room_length_mm:null,physical_length_residual_mm:res,required_shift_mm:d.required_reference_corner_y_mm-y,closed_leaf_room_face_y_mm:leaf[1],status:Math.abs(res)<.01&&gap<.01&&planMatches&&onWall?'geometry_agrees_with_photo_datum':'unresolved_physical_datum_conflict',field_verified:false};
 }
 // HT-Z2-B01-03: compare owner measurements to the installed casing meshes, not a nominal door plane.
 // HT-Z2-B01-11: retain the direct owner observation separately from both indirect chains.
 function auditLivingDirectWindowToCasing(db){
  const r=db.records,o=db.survey.living_main_zone_depth.direct_window_to_casing_observation;
  if(!o)return;
+ // Owner rejected the former window-to-casing interpretation, not the value.
+ if(o.reference_status==='owner_rejected_window_to_casing_reference_other_wall_segment_unbound'){
+  assert(o.source_status==='owner_measured'&&Number.isFinite(o.value_mm)&&o.value_mm>0&&o.scope==='segment_of_another_wall'&&o.reference===null&&o.wall_id===null&&o.endpoint_a===null&&o.endpoint_b===null,'Unbound owner wall segment provenance');
+  r.living_direct_window_to_casing_audit={observation_id:o.id,observed_mm:o.value_mm,status:'unbound_other_wall_segment',source_ids:[],actual_mm:null,residual_mm:null,required_casing_y_mm:null,same_scope_as_other_chains:false,geometry_translation_authorized:false,field_verified:false};
+  return;
+ }
  const datum=r.wardrobe_photo_datum_audit,a=r.living_measured_casing_audit;
  assert(o.source_status==='owner_measured'&&Number.isFinite(o.value_mm)&&o.value_mm>0&&datum&&a?.office_installation_depth,'Direct living length sources');
  const pts=id=>r.architecture.find(q=>q.id===id).triangles.flat();
@@ -3113,10 +3119,10 @@ function auditLivingMeasuredCasingPlanes(db){
        assert(joint.offset_mm===0,'Owner confirmed same wardrobe end plane');
        b.shared_wardrobe_end_plane_observation_id=joint.id;
        b.source_observation_ids.push(joint.id);
-       b.confirmed_living_plus_wardrobe_mm=db.survey.living_main_zone_depth.value_mm+s.length_mm;
+       b.confirmed_living_plus_wardrobe_mm=db.survey.living_main_zone_depth.value_mm+(s.wall_segment_observation?.value_mm??s.length_mm);
        b.office_to_living_chain_mm=ownerLength+observed+C-A;
        b.common_end_chain_difference_mm=b.confirmed_living_plus_wardrobe_mm-b.office_to_living_chain_mm;
-       b.common_end_chain_status='common_wardrobe_endpoint_confirmed_other_physical_references_not_reconciled';
+       b.common_end_chain_status=s.wall_segment_observation?'owner_confirmed_distinct_scopes_arithmetic_difference_not_geometry_residual':'common_wardrobe_endpoint_confirmed_other_physical_references_not_reconciled';
       }
      }
     }
@@ -3168,6 +3174,7 @@ function anchorWardrobeToLivingCorner(db){
   q.residual_mm=q.calculated_mm-target;
   if(id===-9200)q.offset_mm=250;
   if(id===-9201){
+   if(survey.wall_segment_observation){q.label='Длина';q.observed_mm=null;q.residual_mm=null;q.source_status='calculated_unverified';q.reference_scope='working_wardrobe_envelope_not_measured_wall_segment';}
    q.a[0]=cornerX;
    q.b[0]=cornerX;
    q.offset_mm=650;
@@ -6410,7 +6417,7 @@ function syncFinalElevationSchedules(db){
  };
  const w=r.rooms.find(q=>q.id===9),m=w.measurement,c=w.geometry.cabinet_reconstruction;
  const computed='расчёт по итоговой геометрии, не обмер';
- for(const id of ['wardrobe-left','wardrobe-right'])set(id,'Длина',m.length_mm,'обмер владельца');
+ for(const id of ['wardrobe-left','wardrobe-right'])set(id,'Длина',m.length_mm,db.survey.additional_surveys.find(q=>q.id==='wardrobe').wall_segment_observation?computed:'обмер владельца');
  for(const id of ['wardrobe-near','wardrobe-far'])set(id,'Ширина',m.width_mm,'обмер владельца');
  set('wardrobe-left','От противоположной наружной стены до прохода',m.external_wall_to_opening_mm,'обмер владельца');
  set('wardrobe-left','Ширина прохода',m.opening_width_mm,'обмер владельца');

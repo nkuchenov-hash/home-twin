@@ -260,14 +260,24 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
    report('living-window-wall-floor-contact',floorY(5),L,p.linear_tolerance_mm,'mm');
   }
   const direct=db.survey.living_main_zone_depth.direct_window_to_casing_observation;
-  if(direct){
+  if(direct?.reference_status==='owner_rejected_window_to_casing_reference_other_wall_segment_unbound'){
+   const a=r.living_direct_window_to_casing_audit;
+   assert.equal(a.observation_id,direct.id);assert.equal(a.observed_mm,direct.value_mm);
+   assert.equal(a.status,'unbound_other_wall_segment');assert.deepEqual(a.source_ids,[]);
+   assert.equal(a.actual_mm,null);assert.equal(a.residual_mm,null);assert.equal(a.required_casing_y_mm,null);
+   assert.equal(a.geometry_translation_authorized,false);
+   // This is a missing physical reference, not a numerical geometric contradiction.
+   console.log('UNBOUND_MEASUREMENT '+JSON.stringify({id:direct.id,observed_mm:direct.value_mm,scope:direct.scope}));
+  }else if(direct){
    const a=r.living_direct_window_to_casing_audit,datum=r.wardrobe_photo_datum_audit;
    const y=id=>r.architecture.find(x=>x.id===id).triangles.flat().map(p=>p[1]);
    const actual=Math.min(...y('face-3437137'))-Math.max(...y(datum.casing_id));
    assert.equal(a.observation_id,direct.id);assert.ok(Math.abs(a.actual_mm-actual)<1e-6);
    report('living-direct-window-to-casing',actual,direct.value_mm,p.linear_tolerance_mm,'mm');
   }
-  report('living-casing-wardrobe-datum',r.wardrobe_photo_datum_audit.physical_wardrobe_length_mm,r.wardrobe_photo_datum_audit.observed_wardrobe_length_mm,p.linear_tolerance_mm,'mm');
+  const wallObs=db.survey.additional_surveys.find(q=>q.id==='wardrobe').wall_segment_observation;
+  if(wallObs){assert.equal(r.wardrobe_photo_datum_audit.measurement_scope,'wall_segment_not_room_length');assert.equal(r.wardrobe_photo_datum_audit.observed_wall_segment_mm,wallObs.value_mm);}
+  report('living-casing-wardrobe-datum',r.wardrobe_photo_datum_audit.actual_wall_segment_mm??r.wardrobe_photo_datum_audit.physical_wardrobe_length_mm,wallObs?.value_mm??r.wardrobe_photo_datum_audit.observed_wardrobe_length_mm,p.linear_tolerance_mm,'mm');
  }
 }
 const a=room.measurement.upper_entrance_recess;

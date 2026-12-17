@@ -1774,7 +1774,8 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
   near(y,Math.max(...c.points.map(p=>p[1])));
   near(datum.visible_corner_xy_mm[1],y);
   near(datum.edge_to_wall_gap_mm,Math.abs(wall[0][0]-x));
-  near(datum.physical_length_residual_mm,r.rooms.find(q=>q.id===9).geometry.bounds[3]-y-obs.length_mm);
+  near(datum.physical_length_residual_mm,r.rooms.find(q=>q.id===9).geometry.bounds[3]-y-(obs.wall_segment_observation?.value_mm??obs.length_mm));
+  if(obs.wall_segment_observation){assert.equal(datum.measurement_scope,'wall_segment_not_room_length');assert.equal(datum.observed_wall_segment_mm,obs.wall_segment_observation.value_mm);assert.equal(datum.measured_room_length_mm,null);assert.equal(r.measurements.find(q=>q.id===-9201).observed_mm,null);}
   assert.equal(datum.status,Math.abs(datum.physical_length_residual_mm)<.01&&datum.edge_to_wall_gap_mm<.01&&datum.plan_matches_mesh&&datum.edge_on_wall_return?'geometry_agrees_with_photo_datum':'unresolved_physical_datum_conflict');
   assert.equal(datum.field_verified,false);
  }
@@ -1782,7 +1783,25 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
 console.log('Photo-identified wardrobe reference checked against installed casing triangles');
 {
  const o=db.survey.living_main_zone_depth.direct_window_to_casing_observation;
- if(o){
+ if(o?.reference_status==='owner_rejected_window_to_casing_reference_other_wall_segment_unbound'){
+  const check=(R,source)=>{
+   const a=R.living_direct_window_to_casing_audit;
+   assert.equal(a.observation_id,source.id);assert.equal(a.observed_mm,source.value_mm);
+   assert.equal(a.status,'unbound_other_wall_segment');assert.deepEqual(a.source_ids,[]);
+   assert.equal(a.actual_mm,null);assert.equal(a.residual_mm,null);assert.equal(a.required_casing_y_mm,null);
+   assert.equal(a.same_scope_as_other_chains,false);assert.equal(a.geometry_translation_authorized,false);
+   return a;
+  };
+  check(r,o);
+  const fixture=JSON.parse(read('apartment-db.json')),v={};
+  const source=fixture.survey.living_main_zone_depth.direct_window_to_casing_observation;source.value_mm+=10;
+  win.HomeTwinWorking.openDatabase(v,fixture);const changed=check(fixture.records,source);
+  assert.deepEqual(v.working.architectural_plan,view.working.architectural_plan,'Unbound wall length cannot move plan geometry');
+  assert.deepEqual(v.working.surfaces,view.working.surfaces,'Unbound wall length cannot move 3D surfaces');
+  const snap=JSON.stringify(changed);win.HomeTwinWorking.openDatabase(v,fixture);
+  assert.equal(JSON.stringify(check(fixture.records,source)),snap);
+  console.log('HT-Z2-B01-11 corrected scope, unbound source mutation and reopen PASS');
+ }else if(o){
   const check=(R,V,source)=>{
    const a=R.living_direct_window_to_casing_audit,pts=id=>V.working.surfaces.filter(x=>x.entity_id===id).flatMap(x=>x.pts);
    const actual=Math.min(...pts(a.source_ids[0]).map(p=>p[1]))-Math.max(...pts(a.source_ids[1]).map(p=>p[1]));
@@ -1885,7 +1904,7 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
       near(b.remaining_casing_minus_wardrobe_datum_if_far_and_living_joint_shared_mm,conditional-nearCheck.offset_mm);
       assert.ok(b.source_observation_ids.includes(nearCheck.id));
       const joint=D.survey.living_main_zone_depth.shared_wardrobe_end_plane_observation;
-      if(joint){assert.equal(b.shared_wardrobe_end_plane_observation_id,joint.id);near(b.confirmed_living_plus_wardrobe_mm,D.survey.living_main_zone_depth.value_mm+wardrobe);near(b.office_to_living_chain_mm,owner+s.office_installation_depth_mm+span-s.casing_outer_to_outer_depth_mm);near(b.common_end_chain_difference_mm,b.confirmed_living_plus_wardrobe_mm-b.office_to_living_chain_mm);}
+      if(joint){assert.equal(b.shared_wardrobe_end_plane_observation_id,joint.id);near(b.confirmed_living_plus_wardrobe_mm,D.survey.living_main_zone_depth.value_mm+(D.survey.additional_surveys.find(q=>q.id==='wardrobe').wall_segment_observation?.value_mm??wardrobe));near(b.office_to_living_chain_mm,owner+s.office_installation_depth_mm+span-s.casing_outer_to_outer_depth_mm);near(b.common_end_chain_difference_mm,b.confirmed_living_plus_wardrobe_mm-b.office_to_living_chain_mm);}
      }else assert.equal(b.actual_side_chain_near_minus_door_wall_mm,null);
      assert.equal(b.actual_side_chain_far_minus_door_wall_mm,null);
      assert.equal(b.actual_casing_minus_wardrobe_datum_mm,null);
