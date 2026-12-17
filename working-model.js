@@ -7818,15 +7818,58 @@ function reconstructShowerCabinPhoto(db){
   });
  }
 
+
+ // SH-10 photo 01/07: the real handheld shower, its wall holder and
+ // hanging hose are visible; the retained archive mixer outlet is not
+ // separately surveyed. Build a provisional assembly in the cabin's
+ // local datum, without moving or substituting the archive mixer.
+ const hand=p.hand_shower_photo_profile,hardwareParts=[];
+ if(hand){
+  assert(hand.actual_dimensions_mm===null&&!hand.field_verified,'SH-10 hand shower estimate status');
+  const center=[X-hand.working_head_from_far_wall_mm,y+hand.working_head_from_back_wall_mm,floor+hand.working_head_height_mm],rad=hand.working_head_radius_mm,depth=hand.working_head_depth_mm;
+  const stemTop=[center[0],center[1]-depth/2,center[2]-rad+3],stemEnd=center.map((v,k)=>v+hand.working_handle_end_offset_mm[k]);
+  const mixer=[X-hand.working_mixer_outlet_from_far_wall_mm,y+hand.working_mixer_outlet_from_back_wall_mm,floor+hand.working_mixer_outlet_height_mm];
+  const lowZ=floor+hand.working_hose_low_height_mm;
+  assert(lowZ>trayZ+hand.working_hose_radius_mm&&lowZ<Math.min(stemEnd[2],mixer[2]),'SH-10 hanging hose clearance');
+  const subtract=(a,b)=>a.map((v,k)=>v-b[k]),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>{const n=Math.hypot(...a);assert(n>1e-8,'SH-10 nonzero tube direction');return a.map(v=>v/n);};
+  const tube=(path,radius,N=20)=>{
+   assert(path.length>=2&&radius>0,'SH-10 positive tube section');
+   const rings=path.map((q,i)=>{
+    const t=unit(subtract(path[Math.min(i+1,path.length-1)],path[Math.max(0,i-1)])),ref=Math.abs(t[1])<.9?[0,1,0]:[1,0,0],u=unit(cross(t,ref)),v=cross(t,u);
+    return Array.from({length:N},(_,j)=>q.map((a,k)=>a+radius*(u[k]*Math.cos(j*2*Math.PI/N)+v[k]*Math.sin(j*2*Math.PI/N))));
+   });
+   const ts=[];for(let i=0;i<rings.length-1;i++)ts.push(...sides(rings[i],rings[i+1]));
+   for(let j=0;j<N;j++){const k=(j+1)%N;ts.push([path[0],rings[0][k],rings[0][j]],[path.at(-1),rings.at(-1)[j],rings.at(-1)[k]]);}return ts;
+  };
+  const emit=(name,color,triangles,role)=>{
+   const pts=triangles.flat(),min=[0,1,2].map(k=>Math.min(...pts.map(q=>q[k]))),max=[0,1,2].map(k=>Math.max(...pts.map(q=>q[k])));
+   assert(min[0]>=x-1e-6&&max[0]<=X+1e-6&&min[1]>=y-1e-6&&max[1]<=Y+1e-6&&min[2]>=trayZ-1e-6&&max[2]<=low+1e-6,'SH-10 hardware inside working cabin');
+   put(name,color,triangles,role);hardwareParts.push({surface_id:prefix+name,bounds_mm:[min,max]});
+  };
+  const silver=[187,193,196,255],ringY=(yy,rr)=>Array.from({length:48},(_,i)=>[center[0]+rr*Math.cos(i*2*Math.PI/48),yy,center[2]+rr*Math.sin(i*2*Math.PI/48)]);
+  const back=ringY(center[1]-depth,rad*.92),rimBack=ringY(center[1]-depth*.65,rad),rimFront=ringY(center[1],rad),inner=ringY(center[1],rad*.83),recess=ringY(center[1]-1.5,rad*.83);
+  // Recessed spray plate: the metallic annulus and dark plate do not
+  // occupy a coincident surface.
+  emit('hand-shower-head-rim',silver,[...sides(back,rimBack),...sides(rimBack,rimFront),...sides(rimFront,inner),...sides(inner,recess),...triangulateFace([back],[0,-1,0])],'metal');
+  emit('hand-shower-spray-plate',[85,89,90,255],triangulateFace([recess],[0,1,0]),'spray-plate');
+  emit('hand-shower-handle',silver,tube([stemTop,stemEnd],hand.working_handle_radius_mm),'metal');
+  const holder=stemTop.map((v,k)=>mix(v,stemEnd[k],.52)),plate=[holder[0],y+3,holder[2]];
+  emit('hand-shower-holder',silver,[...tube([[plate[0],y,plate[2]],plate],hand.working_holder_radius_mm),...tube([plate,holder],hand.working_handle_radius_mm)],'metal');
+  const middle=[(stemEnd[0]+mixer[0])/2,y+hand.working_head_from_back_wall_mm,lowZ];
+  const cubic=(a,b,c,d,n=36)=>Array.from({length:n+1},(_,i)=>{const t=i/n,s=1-t;return a.map((v,k)=>s*s*s*v+3*s*s*t*b[k]+3*s*t*t*c[k]+t*t*t*d[k]);});
+  const first=cubic(stemEnd,[stemEnd[0]+35,stemEnd[1],stemEnd[2]-240],[middle[0]+85,middle[1],lowZ],middle);
+  const second=cubic(middle,[middle[0]-85,middle[1],lowZ],[mixer[0]-35,mixer[1],mixer[2]-190],mixer);
+  emit('hand-shower-hose',[164,169,170,255],tube([...first,...second.slice(1)],hand.working_hose_radius_mm,14),'flexible-metal-hose');
+ }
  const bounds=[[x,y,floor],[X,Y,top]];
  assert(top<r.rooms.find(q=>q.id===6).geometry.ceiling.world_z_mm,'SH-10 rail below ceiling');
- c.working_cabin_geometry={source_status:p.source_status,source_refs:p.source_refs,actual_dimensions_mm:null,assembly_bounds_mm:bounds,archive_geometry_bounds_mm:[c.min.slice(),c.max.slice()],footprint_mm:ring,plinth_footprint_mm:plinth,plinth_height_mm:z-floor,tray_floor_z_mm:trayZ,tray_opening_area_mm2:area(drainOuter),drain_center_mm:[...drain,trayZ],upper_guide_bounds_z_mm:[low,top],frame_parts:frameParts,surface_ids:ids,field_verified:false};
+ c.working_cabin_geometry={source_status:p.source_status,source_refs:p.source_refs,actual_dimensions_mm:null,assembly_bounds_mm:bounds,archive_geometry_bounds_mm:[c.min.slice(),c.max.slice()],footprint_mm:ring,plinth_footprint_mm:plinth,plinth_height_mm:z-floor,tray_floor_z_mm:trayZ,tray_opening_area_mm2:area(drainOuter),drain_center_mm:[...drain,trayZ],upper_guide_bounds_z_mm:[low,top],frame_parts:frameParts,hardware_parts:hardwareParts,surface_ids:ids,field_verified:false};
  r.shower_cabin_photo_audit={...c.working_cabin_geometry,source_id:3};
  // Derive elevation extents from the same assembly and component Z levels.
  for(const e of r.elevations.filter(q=>q.geometry?.room_id===6&&['vanity','shower_toilet'].includes(q.geometry.side))){
   const g=e.geometry,pr=g.projection,u=v=>pr.direction===1?v-pr.span_mm[0]:pr.span_mm[1]-v,rect=(l,h,z0,z1)=>[[l,z0],[h,z0],[h,z1],[l,z1],[l,z0]],ux=[u(bounds[0][pr.world_axis]),u(bounds[1][pr.world_axis])].sort((a,b)=>a-b);
   const local=(lo,hi)=>rect(ux[0],ux[1],lo-floor,hi-floor);
-  const detail={id:3,name:'Душевая кабина',kind:'fixture',feature_id:'SH-10-cabin',rings:[local(floor,z),local(z,trayZ),local(low,top),...frameParts.map(q=>{const a=q.footprint_mm.map(v=>u(v[pr.world_axis]));return rect(Math.min(...a),Math.max(...a),q.bounds_z_mm[0]-floor,q.bounds_z_mm[1]-floor);})],status:p.source_status,source_refs:p.source_refs,field_verified:false};
+  const detail={id:3,name:'Душевая кабина',kind:'fixture',feature_id:'SH-10-cabin',rings:[local(floor,z),local(z,trayZ),local(low,top),...frameParts.map(q=>{const a=q.footprint_mm.map(v=>u(v[pr.world_axis]));return rect(Math.min(...a),Math.max(...a),q.bounds_z_mm[0]-floor,q.bounds_z_mm[1]-floor);}),...hardwareParts.map(q=>{const a=q.bounds_mm.map(v=>u(v[pr.world_axis]));return rect(Math.min(...a),Math.max(...a),q.bounds_mm[0][2]-floor,q.bounds_mm[1][2]-floor);})],status:p.source_status,source_refs:p.source_refs,field_verified:false};
   e.geometry.object_details=[...(g.object_details||[]).filter(q=>q.feature_id!=='SH-10-cabin'),detail];
  }
 }

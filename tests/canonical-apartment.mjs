@@ -77,7 +77,22 @@ const r = db.records;
   assert.ok(result.working.surfaces.some(v=>v.entity_id===q.surface_id));
   assert.ok(s.triangles.flat().every(v=>v[0]>=a.assembly_bounds_mm[0][0]-1e-6&&v[0]<=a.assembly_bounds_mm[1][0]+1e-6&&v[1]>=a.assembly_bounds_mm[0][1]-1e-6&&v[1]<=a.assembly_bounds_mm[1][1]+1e-6));
  }
- for(const e of r.elevations.filter(q=>q.geometry?.room_id===6&&['vanity','shower_toilet'].includes(q.geometry.side)))assert.equal(e.geometry.object_details.find(q=>q.feature_id==='SH-10-cabin').rings.length,9);
+ for(const e of r.elevations.filter(q=>q.geometry?.room_id===6&&['vanity','shower_toilet'].includes(q.geometry.side)))assert.equal(e.geometry.object_details.find(q=>q.feature_id==='SH-10-cabin').rings.length,3+a.frame_parts.length+a.hardware_parts.length);
+}
+// SH-10: photo-observed hand shower, holder and flexible hose.
+{
+ const a=r.shower_cabin_photo_audit,p=r.objects.find(q=>q.id===3).cabin_photo_profile.hand_shower_photo_profile;
+ assert.equal(p.field_verified,false);assert.equal(p.actual_dimensions_mm,null);
+ assert.equal(a.hardware_parts.length,5);
+ for(const q of a.hardware_parts){
+  assert.ok(a.surface_ids.includes(q.surface_id));
+  const s=r.architecture.find(v=>v.id===q.surface_id);
+  assert.equal(s.source_object_id,3);assert.ok(s.triangles.length>0);
+  assert.ok(result.working.surfaces.some(v=>v.entity_id===q.surface_id));
+  assert.ok(q.bounds_mm[0][2]>=a.tray_floor_z_mm&&q.bounds_mm[1][2]<=a.upper_guide_bounds_z_mm[0]);
+ }
+ const hose=a.hardware_parts.find(q=>q.surface_id.endsWith('-hose'));
+ assert.ok(Math.abs(hose.bounds_mm[0][2]-(a.assembly_bounds_mm[0][2]+p.working_hose_low_height_mm-p.working_hose_radius_mm))<.2);
 }
 // SH-10: neutralize only the transparent cyan archive color of shower cabin 3.
 {const o=r.objects.find(q=>q.id===3),rule=o.archive_material_color_overrides?.[0];if(rule){assert.equal(rule.room_id,6);assert.deepEqual(rule.source_refs,['shower-photo-01','shower-photo-07']);assert.equal(rule.field_verified,false);const cyan=[...rule.archive_rgb,100];assert.deepEqual(geometry.archiveTriangleColor(3,cyan),[...rule.working_rgb,100]);assert.deepEqual(geometry.archiveTriangleColor(3,[...rule.archive_rgb,255]),[...rule.archive_rgb,255]);assert.deepEqual(geometry.archiveTriangleColor(3,[207,198,237,100]),[207,198,237,100]);for(const id of [4,5,77,78,79,82,83])assert.deepEqual(geometry.archiveTriangleColor(id,cyan),cyan,'Unrelated source palette altered');}}
