@@ -29,7 +29,7 @@ if(q.owner_request.actual_cooking_narrow_front_width_mm!=null){
  const first=(q.owner_request.actual_cooking_narrow_front_width_mm+q.working_profile.reveal_mm)/sum,originalFirst=effectiveBreaks[1];
  for(let i=1;i<effectiveBreaks.length;i++)effectiveBreaks[i]=first+(1-first)*(chain.normalized_breakpoints[i]-originalFirst)/(1-originalFirst);
 }
-{const k=a.d.records.kitchen_geometry_audit.major_appliances_reconstruction.oven,i=chain.left_to_right_archive_ids.indexOf(k.archive_module_id),offset=q.owner_request.actual_appliance_outer_offsets_mm.cooking.from_free_end_mm+q.owner_request.actual_appliance_outer_dimensions_mm.cooking_hob[0]/2;effectiveBreaks[i]=(offset-k.working_module_width_mm/2)/sum;effectiveBreaks[i+1]=(offset+k.working_module_width_mm/2)/sum;}
+{const k=a.d.records.kitchen_geometry_audit.major_appliances_reconstruction.oven,i=chain.left_to_right_archive_ids.indexOf(k.archive_module_id),offset=q.owner_request.actual_appliance_outer_offsets_mm.cooking.from_free_end_mm+q.owner_request.actual_appliance_outer_dimensions_mm.cooking_hob[0]/2;const width=a.d.records.kitchen_geometry_audit.major_appliances_reconstruction.owner_request.oven_visible_width_mm+q.working_profile.reveal_mm;effectiveBreaks[i]=(offset-width/2)/sum;effectiveBreaks[i+1]=(offset+width/2)/sum;}
 for(let i=0;i<ordered.length;i++){check(Math.abs(ordered[i].width_mm/sum-(effectiveBreaks[i+1]-effectiveBreaks[i]))<1e-8,'photo width ratio '+ordered[i].id);if(i)check(Math.abs(ordered[i-1].visible_span_mm[0]-ordered[i].visible_span_mm[1])<1e-8,'cooking chain contact');}
 check(eq(by(17090).facade_panels.map(v=>v.kind),['knob','knob']),'both oven-adjacent knobs from photo');
 check(!by(17091).part_roles.some(x=>x.startsWith('oven_'))&&by(17091).part_roles.includes('pull_0')&&by(17120).part_roles.includes('oven_glass'),'separate oven and lower drawer');
@@ -255,8 +255,26 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
  const path=duct.duct_path,upper=by(17110);
  check(near(path.centers.at(-1)[1],w.front_planes_mm.sink-600)&&duct.preview_bounds[0][2]>upper.preview_bounds[1][2],'K08 duct wall contact and cabinet clearance');
  check(near(path.centers[0][1],center-p.hood.chimney_width_mm/2),'K08 pipe connects hood');
- for(const obj of [oven,micro,hood,duct]){check(obj.field_verified===false&&obj.actual_dimensions_mm===null,'K08 estimates not measurements');check(eq(obj,repeat.d.records.photo_objects.find(x=>x.id===obj.id)),'K08 deterministic '+obj.id);check(a.d.records.elevations.some(e=>e.geometry?.object_details?.some(d=>d.id===obj.id)),'K08 shared elevation '+obj.id);}
+ for(const obj of [oven,micro,hood,duct]){check(obj.field_verified===false&&obj.actual_dimensions_mm!==null,'K08 measured partial dimensions, not full field verification');check(eq(obj,repeat.d.records.photo_objects.find(x=>x.id===obj.id)),'K08 deterministic '+obj.id);check(a.d.records.elevations.some(e=>e.geometry?.object_details?.some(d=>d.id===obj.id)),'K08 shared elevation '+obj.id);}
  for(const obj of [hood,duct]){const v=appMesh(obj.parts[0],obj,0,rgb);check(v.length===obj.kitchen_appliance_faces.length*3&&v.every(q=>q.slice(0,6).every(Number.isFinite)),'K08 real renderer mesh '+obj.id);}
  const moved=pm.d.records.photo_objects.find(x=>x.id===17122);check(near(moved.preview_bounds[0][1],hood.preview_bounds[0][1]-10),'K08 measured hob offset drives hood');
  console.log('K08 aligned separate oven, microwave, tapered hood, continuous duct, clearance, elevations and mutation PASS');
+}
+
+{
+ const p=a.d.records.kitchen_geometry_audit.major_appliances_reconstruction,req=p.owner_request,near=(a,b)=>Math.abs(a-b)<1e-6;
+ check(eq(req.raw_mm,{A:596,B:445,C:600,D:864,E:110})&&req.status==='owner_confirmed','K08 exact owner observation');
+ check(near(by(17120).preview_bounds[1][1]-by(17120).preview_bounds[0][1],596)&&near(by(17121).preview_bounds[1][1]-by(17121).preview_bounds[0][1],445)&&near(by(17122).preview_bounds[1][1]-by(17122).preview_bounds[0][1],600)&&near(by(17122).preview_bounds[0][2]-w.top_world_z_mm,864)&&by(17123).duct_path.diameter_mm===110,'K08 five measured values physically implemented');
+ const m=open(d=>{d.records.kitchen_geometry_audit.major_appliances_reconstruction.owner_request.hood_bottom_above_worktop_mm+=10;});check(near(m.d.records.photo_objects.find(x=>x.id===17122).preview_bounds[0][2]-by(17122).preview_bounds[0][2],10),'K08 measured hood height mutation');console.log('K08-Q01 exact five owner dimensions and mutation PASS');
+}
+{
+ const p=a.d.records.kitchen_geometry_audit.entry_accessories_reconstruction,ids=p.runtime_audit.ids,fridge=by(17130),old=a.d.records.objects.find(x=>x.id===87),near=(a,b)=>Math.abs(a-b)<1e-6;
+ check(ids.length===9&&new Set(ids).size===9&&old.current_model===false&&old.render_suppressed_by===17130&&a.d.meta.skip_asset_ids.includes(87),'K10 single fridge identity and nine objects');
+ check(near(fridge.preview_bounds[0][2],o.floor_z_mm)&&fridge.preview_bounds[1][0]<7581.143858&&fridge.part_roles.includes('upper_door')&&fridge.part_roles.includes('freezer_door'),'K10 two doors on floor clear of entry');
+ const ret=a.d.records.architecture.find(x=>x.id==='face-3440091').triangles.flat(),X=ret[0][0],lo=Math.min(...ret.map(v=>v[1])),hi=Math.max(...ret.map(v=>v[1]));
+ for(const id of [17131,17132,17133]){const k=by(id);check(k.preview_bounds[0][1]>lo&&k.preview_bounds[1][1]<hi&&near(k.preview_bounds[1][0],X)&&k.part_roles.filter(x=>x==='front_slat').length===2,'K10 baskets fit measured return '+id);check(a.d.records.elevations.some(e=>e.geometry?.object_details?.some(x=>x.id===id)),'K10 basket shared elevation '+id);}
+ const pairOverlap=(x,y)=>[0,1,2].every(j=>Math.min(x.preview_bounds[1][j],y.preview_bounds[1][j])-Math.max(x.preview_bounds[0][j],y.preview_bounds[0][j])>1e-6);
+ for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++)check(!pairOverlap(by(ids[i]),by(ids[j])),'K10 independent accessories no overlap '+ids[i]+'/'+ids[j]);
+ for(const id of ids){const k=by(id);check(k.field_verified===false&&k.actual_dimensions_mm===null&&eq(k,repeat.d.records.photo_objects.find(x=>x.id===id)),'K10 provenance/determinism '+id);}
+ const m=open(d=>{d.records.kitchen_geometry_audit.entry_accessories_reconstruction.basket_profile.width_mm+=10;});check(near(m.d.records.photo_objects.find(x=>x.id===17131).preview_bounds[1][1]-by(17131).preview_bounds[1][1],10)&&eq(m.d.records.photo_objects.find(x=>x.id===17130),fridge),'K10 independent basket mutation');console.log('K10 refrigerator identity, three baskets, two rails, magnetic strip, socket plates, collisions and mutation PASS');
 }

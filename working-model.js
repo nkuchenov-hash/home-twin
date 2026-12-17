@@ -7251,7 +7251,46 @@ function reconstructKitchenMajorAppliances(db){
  if(upper){const [lo,hi]=upper.preview_bounds,[hlo,hhi]=hood.preview_bounds;assert(hlo[1]>=hi[1]||hhi[1]<=lo[1],'K08 hood vs upper cabinet');assert(dz-R>hi[2],'K08 duct above upper cabinet');}
  assert(ids.size===made.length&&r.photo_objects.every(o=>!ids.has(o.id)||o.feature_id===p.id),'K08 identities');
  r.photo_objects=[...r.photo_objects.filter(o=>!ids.has(o.id)),...made];
- p.runtime_audit={ids:made.map(o=>o.id),oven_hob_center_residual_mm:0,hood_hob_center_residual_mm:0,duct_centerline:duct.duct_path,owner_dimensions_preserved:true,field_verified:false};
+ if(req.status==='owner_confirmed'){
+  const measured=[[p.oven.id,{visible_width_mm:req.oven_visible_width_mm}],[p.microwave.id,{width_mm:req.microwave_width_mm}],[p.hood.id,{width_mm:req.hood_width_mm,bottom_above_worktop_mm:req.hood_bottom_above_worktop_mm}],[p.duct.id,{outer_diameter_mm:req.duct_outer_diameter_mm}]];
+  for(const [id,dims] of measured){const obj=made.find(q=>q.id===id);obj.actual_dimensions_mm=dims;obj.dimension_status='owner_confirmed_partial_dimensions';obj.source_refs.push(req.id);}
+  assert(Math.abs(ovenParts.find((_,i)=>ovenRoles[i]==='oven_metal_bottom')[4]-req.oven_visible_width_mm)<1e-6&&Math.abs(mw-req.microwave_width_mm)<1e-6&&Math.abs(hw-req.hood_width_mm)<1e-6&&Math.abs(hz-top-req.hood_bottom_above_worktop_mm)<1e-6&&Math.abs(2*R-req.duct_outer_diameter_mm)<1e-6,'K08 measured dimensions drive physical geometry');
+ }
+ p.runtime_audit={ids:made.map(o=>o.id),oven_hob_center_residual_mm:0,hood_hob_center_residual_mm:0,duct_centerline:duct.duct_path,owner_dimensions_preserved:true,owner_partial_dimensions:req.status==='owner_confirmed'?req.raw_mm:null,field_verified:false};
+}
+
+
+function reconstructKitchenEntryAccessories(db){
+ const r=db.records,a=r.kitchen_geometry_audit,p=a?.entry_accessories_reconstruction,s=a?.cabinet_reconstruction;if(!p)return;
+ const face=id=>r.architecture.find(q=>q.id===id),fp=face('face-3440128').triangles.flat(),g=face(s.wall_face_ids.sink).triangles.flat(),c=face(s.wall_face_ids.cooking).triangles.flat(),ret=face('face-3440091').triangles.flat(),floor=fp[0][2],top=floor+s.owner_request.actual_worktop_height_mm,X=c[0][0],Y=g[0][1],RX=ret[0][0],RY=Math.min(...ret.map(v=>v[1])),west=Math.min(...fp.map(v=>v[0])),south=Math.max(...fp.map(v=>v[1])),req=p.owner_request??{};
+ const made=[],ids=new Set();
+ function parts(){let ps=[],rs=[];return {ps,rs,box(x,y,z,dx,dy,dz,color,role,meta){assert([x,y,z,dx,dy,dz].every(Number.isFinite)&&dx>0&&dy>0&&dz>0,'K10 positive part '+role);ps.push([x,y,z,dx,dy,dz,color,...(meta?[meta]:[])]);rs.push(role);}};}
+ function add(k,name,b,wall,axis,plan_role='overhead',extra={}){
+  const min=[0,1,2].map(i=>Math.min(...b.ps.map(q=>q[i]))),max=[0,1,2].map(i=>Math.max(...b.ps.map(q=>q[i]+q[i+3]))),ring=[[min[0],min[1]],[max[0],min[1]],[max[0],max[1]],[min[0],max[1]],[min[0],min[1]]];
+  assert(!ids.has(k.id)&&r.photo_objects.every(o=>o.id!==k.id||o.feature_id===p.id),'K10 stable ID');ids.add(k.id);
+  const obj={id:k.id,room:7,name,category:'furniture',feature_id:p.id,source_refs:[...p.source_refs,wall],photos:[0,1,2,3,4],status:'photo_reference_reconstruction',geometry_status:p.status,dimension_status:'calculated_unverified',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role,plan_rings:[ring],preview_bounds:[min,max],parts:b.ps,part_roles:b.rs,...extra};made.push(obj);
+  for(const e of r.elevations){if(!e.geometry?.faces?.includes(Number(wall.slice(5))))continue;const pts=(e.geometry.faces||[]).flatMap(id=>face('face-'+id)?.triangles.flat()||[]);if(!pts.length)continue;const origin=Math.min(...pts.map(v=>v[axis])),rect=(lo,hi,z,Z)=>[[lo-origin,z],[hi-origin,z],[hi-origin,Z],[lo-origin,Z],[lo-origin,z]];e.geometry.object_details=[...(e.geometry.object_details||[]).filter(q=>q.id!==k.id&&!(extra.supersedes_archive_ids||[]).includes(q.id)),{id:k.id,name,kind:'furniture',rings:[rect(min[axis],max[axis],min[2],max[2])],facade_parts:b.ps.map((q,i)=>({role:b.rs[i],ring:rect(q[axis],q[axis]+q[axis+3],q[2],q[2]+q[5])})),status:p.status}];}return obj;
+ }
+ {const k=p.fridge,b=parts(),width=req.fridge_width_mm??k.width_mm,depth=req.fridge_depth_mm??k.depth_mm,H=req.fridge_height_mm??k.height_mm,x=west+k.side_gap_mm,y=RY+k.back_gap_mm,f=y+depth,z=floor,door=k.door_depth_mm,split=z+k.freezer_height_mm,clear=3,steel='#a7a9a8',side='#777b7c',jamb=Math.min(...face('face-3439614').triangles.flat().map(v=>v[0]));
+  assert(x+width<jamb&&depth>door&&H>k.freezer_height_mm+80,'K10 refrigerator clears entry jamb');
+  b.box(x,y,z+22,width,depth-door,H-22,side,'body');b.box(x+2,f-door,z+22,width-4,door,split-z-22-clear,steel,'freezer_door');b.box(x+2,f-door,split+clear,width-4,door,z+H-split-clear,steel,'upper_door');b.box(x+15,f,split+40,15,28,420,'#717676','upper_handle');b.box(x+15,f,split-350,15,28,300,'#717676','lower_handle');b.box(x+18,y+18,z,width-36,depth-door-36,22,'#363838','plinth');
+  const obj=add(k,'Серебристый двухкамерный холодильник',b,'face-3440163',0,'furniture',{supersedes_archive_ids:[k.archive_id],source_refs:['K-photo-03','K-photo-05',k.archive_id,'face-3440128']});const old=r.objects.find(q=>q.id===k.archive_id);assert(old,'K10 archive fridge');old.current_model=false;old.source_status='superseded_photo_representation';old.render_suppressed_by=obj.id;db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,old.id])];
+ }
+ const bp=p.basket_profile;
+ for(const [i,k] of p.baskets.entries()){
+  const b=parts(),width=req.basket_width_mm??bp.width_mm,depth=req.basket_depth_mm??bp.depth_mm,H=req.basket_height_mm??bp.height_mm,lo=RY+bp.from_door_end_mm,hi=lo+width,z=floor+k.bottom_mm,t=bp.side_thickness_mm,front=RX-depth;
+  assert(hi<Y&&lo>RY&&depth>3*t&&width>3*t&&H>2*bp.rail_height_mm+bp.rail_gap_mm,'K10 basket fits 552 mm return');
+  b.box(front,lo,z,depth,t,H,bp.wood_css,'side_left');b.box(front,hi-t,z,depth,t,H,bp.wood_css,'side_right');b.box(front,lo+t,z,depth-t,width-2*t,t,bp.wood_css,'bottom');b.box(RX-t,lo+t,z,t,width-2*t,H,'#302e2c','wall_back');for(const z0 of [z+t,z+t+bp.rail_height_mm+bp.rail_gap_mm])b.box(front,lo+t,z0,t,width-2*t,bp.rail_height_mm,bp.rail_css,'front_slat');b.box(RX-2*t,lo+t,z+H-28,t,width-2*t,26,'#252526','mounting_rail');add(k,'Деревянная настенная корзина '+(i+1),b,'face-3440091',1);
+ }
+ for(const arm of ['sink','cooking']){
+  const k=p.rails[arm],b=parts(),z=top+k.above_worktop_mm,L=k.length_mm,G=k.wall_gap_mm,metal='#bab9b4',rad=7;
+  if(arm==='sink'){const x=X-k.from_corner_mm-L;b.box(x,Y+G-rad,z-rad,L,2*rad,2*rad,metal,'rail',{shape:'cylinder',axis:'x'});for(const xx of [x+30,x+L/2,x+L-30]){b.box(xx-12,Y,z-12,24,5,24,metal,'mount_plate');b.box(xx-5,Y+5,z-5,10,G-5,10,metal,'mount');}}
+  else{const y=Y+k.from_corner_mm;b.box(X-G-rad,y,z-rad,2*rad,L,2*rad,metal,'rail',{shape:'cylinder',axis:'y'});for(const yy of [y+30,y+L-30]){b.box(X-5,yy-12,z-12,5,24,24,metal,'mount_plate');b.box(X-G,yy-5,z-5,G-5,10,10,metal,'mount');}}add(k,'Металлический рейлинг '+(arm==='sink'?'мойки':'плиты'),b,s.wall_face_ids[arm],arm==='sink'?0:1);
+ }
+ {const k=p.rails.magnetic,b=parts(),y=Y+k.from_corner_mm,z=top+k.above_worktop_mm;b.box(X-12,y,z,12,k.length_mm,42,'#424442','magnetic_strip');for(const off of [8,k.length_mm-18])b.box(X-14,y+off,z+16,2,10,10,'#b1b1aa','mount');add(k,'Магнитная планка на плиточной стене',b,s.wall_face_ids.cooking,1);}
+ {const k=p.electrical.sink,b=parts(),x=X-k.from_corner_mm,z=top+k.above_worktop_mm;b.box(x-40,Y,z-40,80,10,80,'#deddd6','socket_plate');b.box(x-19,Y+10,z-19,38,3,38,'#303130','socket_recess');add(k,'Розетка на графитовой стене',b,s.wall_face_ids.sink,0);}
+ {const k=p.electrical.side,b=parts(),x=X-k.from_cooking_wall_mm,z=top+k.above_worktop_mm; const candidates=r.architecture.filter(q=>q.id.startsWith('face-')&&q.triangles?.length&&q.triangles.flat().every(v=>Math.abs(v[1]-south)<.01)&&Math.min(...q.triangles.flat().map(v=>v[0]))<=x&&Math.max(...q.triangles.flat().map(v=>v[0]))>=x&&Math.max(...q.triangles.flat().map(v=>v[2]))>=z);const wall=candidates[0]?.id??'face-3440234';b.box(x-75,south-10,z-40,150,10,80,'#e5e3d9','double_socket_plate');for(const xx of [x-38,x+38])b.box(xx-17,south-13,z-17,34,3,34,'#454642','socket_recess');add(k,'Двойная розетка на боковой стене',b,wall,0);}
+ assert(ids.size===9,'K10 nine physical IDs');r.photo_objects=[...r.photo_objects.filter(q=>!ids.has(q.id)),...made];p.runtime_audit={ids:[...ids],return_span_mm:Y-RY,archive_fridge_id:p.fridge.archive_id,field_verified:false,photo_match_verified:false};
 }
 
 function reconstructKitchenUpperStorage(db){
@@ -8070,6 +8109,7 @@ function openDatabase(D,db){
  reconstructKitchenWorktop(db);
  reconstructKitchenUpperStorage(db);
  reconstructKitchenMajorAppliances(db);
+ reconstructKitchenEntryAccessories(db);
  reconstructShowerVanityCabinet(db);
  reconstructShowerVanityWorktop(db);
  reconstructShowerCabinPhoto(db);
