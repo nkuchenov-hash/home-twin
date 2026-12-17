@@ -1712,12 +1712,18 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
   return rows.map(e=>({id:e.id,geometry:e.geometry,measurements:e.measurements}));
  };
  const before=checkShower(db,view);
+ const originalSnapshot=JSON.stringify(before);
+ const vanity=before.find(q=>q.id==='shower-elevation-vanity'),top=vanity.geometry.object_details.find(q=>q.id===16002),ring=top.rings[0],obs=db.records.rooms.find(q=>q.id===6).measurement.furniture_observations.countertop;
+ assert.ok(Math.abs(Math.max(...ring.map(q=>q[1]))-obs.top_height_mm)<1e-8,'SH-Q08 elevation uses local finished floor');
+ assert.ok(Math.abs(Math.min(...ring.map(q=>q[1]))-(obs.top_height_mm-obs.thickness_mm))<1e-8,'SH-Q08 underside elevation');
+ assert.ok(Math.abs(Math.max(...ring.map(q=>q[0]))-vanity.geometry.width)<1e-8&&Math.abs(Math.max(...ring.map(q=>q[0]))-Math.min(...ring.map(q=>q[0]))-obs.width_mm)<1e-8,'SH-Q08 correct reversed elevation direction');
  const fixture=JSON.parse(read('apartment-db.json')),changed={};
  fixture.records.rooms.find(q=>q.id===6).measurement.finished_ceiling_mm+=10;
  win.HomeTwinWorking.openDatabase(changed,fixture);
  checkShower(fixture,changed);
  assert.ok(fixture.records.elevations.filter(e=>e.geometry?.room_id===6).every(e=>e.geometry.height===2490));
  const repeat={};win.HomeTwinWorking.openDatabase(repeat,db);
+ assert.equal(JSON.stringify(before),originalSnapshot,'SH-Q08 previous elevation snapshot must not be mutated on reopen');
  assert.deepEqual(checkShower(db,repeat),before,'Shower derived elevations must be idempotent');
  // Change only the unmeasured working aperture diameter in an isolated source
  // fixture. Gross coverage must stay fixed; the net mesh and schedule must move.

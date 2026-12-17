@@ -7326,7 +7326,7 @@ function restoreShowerVanityWorktop(db){
  const saved=new Map(a.objects.map(q=>[q.id,q]));r.objects=r.objects.map(q=>saved.has(q.id)?copy(saved.get(q.id)):q);
  if(!a.old_skip)db.meta.skip_asset_ids=db.meta.skip_asset_ids.filter(id=>id!==a.archive_id);
  r.photo_objects=r.photo_objects.filter(q=>q.id!==a.replacement_id);
- for(const e of r.elevations)if(e.geometry?.object_details)e.geometry.object_details=e.geometry.object_details.filter(q=>q.feature_id!=='SH-Q08-worktop');
+ r.elevations=r.elevations.map(e=>e.geometry?.object_details?.some(q=>q.feature_id==='SH-Q08-worktop')?{...e,geometry:{...e.geometry,object_details:e.geometry.object_details.filter(q=>q.feature_id!=='SH-Q08-worktop')}}:e);
  delete r.shower_vanity_worktop_source;delete r.shower_vanity_worktop_audit;
 }
 function reconstructShowerVanityWorktop(db){
@@ -7387,7 +7387,8 @@ function reconstructShowerVanityWorktop(db){
   if(!e.geometry?.faces?.includes(Number(c.back_wall_face_id.slice(5))))continue;
   const pts=e.geometry.faces.flatMap(i=>face('face-'+i)?.triangles.flat()||[]);if(!pts.length)continue;
   const origin=Math.min(...pts.map(v=>v[0]));
-  const projection=(q,role)=>[[q[0]-origin,q[2]],[q[0]+q[3]-origin,q[2]],[q[0]+q[3]-origin,q[2]+q[5]],[q[0]-origin,q[2]+q[5]],[q[0]-origin,q[2]]];
+  const datum=e.geometry.projection,localX=v=>datum?(datum.direction===1?v-datum.span_mm[0]:datum.span_mm[1]-v):v-origin,localZ=v=>datum?v-datum.floor_z_mm:v;
+  const projection=q=>{const a=localX(q[0]),b=localX(q[0]+q[3]),l=Math.min(a,b),h=Math.max(a,b),v=localZ(q[2]),V=localZ(q[2]+q[5]);return [[l,v],[h,v],[h,V],[l,V],[l,v]];};
   const details=[item,cabinet].map(q=>({id:q.id,name:q.name,kind:'furniture',feature_id:'SH-Q08-worktop',rings:q.parts.map((a,i)=>projection(a,q.part_roles[i])),facade_parts:q.parts.map((a,i)=>({role:q.part_roles[i],ring:projection(a,q.part_roles[i])})),status:q.geometry_status}));
   e.geometry.object_details=[...(e.geometry.object_details||[]).filter(q=>q.feature_id!=='SH-Q08-worktop'),...details];
  }
