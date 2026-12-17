@@ -7586,8 +7586,10 @@ function reconstructShowerVanityWorktop(db){
   const a=lo+l,A=hi-rr,b=L+l,B=U-rr;
   const map=v=>v<=a?L+v-lo:v>=A?U+v-hi:b+(v-a)*(B-b)/(A-a);
   cabinet.parts=cabinet.parts.map(p=>{const start=map(p[0]),end=map(p[0]+p[3]);return [start,p[1],p[2],end-start,...p.slice(4)];});
+  // Use the actual compiled solid bounds, not a second arithmetic path.
+  const x0=Math.min(...cabinet.parts.map(p=>p[0])),x1=Math.max(...cabinet.parts.map(p=>p[0]+p[3]));
   const y0=Math.min(...cabinet.parts.map(p=>p[1])),y1=Math.max(...cabinet.parts.map(p=>p[1]+p[4]));
-  cabinet.plan_rings=[[[L,y0],[U,y0],[U,y1],[L,y1],[L,y0]]];
+  cabinet.plan_rings=[[[x0,y0],[x1,y0],[x1,y1],[x0,y1],[x0,y0]]];
   cabinet.front_profile.working_seam_mm=cabinet.parts[5][0]-cabinet.parts[4][0]-cabinet.parts[4][3];
   cabinet.geometry_status='photo_relative_worktop_span_working_estimate_not_measured';
   cabinet.plan_shape_status='derived_from_same_photo_relative_preview_parts_not_measured';
