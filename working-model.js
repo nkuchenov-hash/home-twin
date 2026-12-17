@@ -1468,7 +1468,8 @@ function inventoryApartment(db){
  const items=[];
  for(const o of r.objects){const b=o.id===3&&o.working_cabin_geometry?o.working_cabin_geometry.assembly_bounds_mm:[o.min,o.max];items.push(record(o,b,'archive',classify(b),[]));}
  for(const o of r.photo_objects){const ps=(o.parts||[]).filter(p=>Array.isArray(p)&&p.slice(0,6).length===6&&p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0));
-  const b=ps.length?[Array.from({length:3},(_,j)=>Math.min(...ps.map(p=>p[j]))),Array.from({length:3},(_,j)=>Math.max(...ps.map(p=>p[j]+p[j+3])))]:o.preview_bounds;
+  const rotated=o.part_transform?.kind==='rotation_z'&&ps.length?ps.flatMap(q=>showerMatCorners(q,o.part_transform)):null;
+  const b=rotated?[0,1].map(k=>[0,1,2].map(j=>ext(rotated,j)[k])):ps.length?[Array.from({length:3},(_,j)=>Math.min(...ps.map(p=>p[j]))),Array.from({length:3},(_,j)=>Math.max(...ps.map(p=>p[j]+p[j+3])))]:o.preview_bounds;
   if(hasBounds(b))o.preview_bounds=b;
   const photos=[...new Set(o.photos||[])];items.push(record(o,b,'photo',Number(o.room)||null,photos));
  }
@@ -8020,6 +8021,30 @@ function reconstructShowerCabinPhoto(db){
  * Both are working photo-based geometry; do not assign SH-Q08 E/F/G to a
  * particular board without identifying its endpoints. No hidden cistern model.
  */
+function showerMatRotate(p,t){const [x,y]=t.center_mm,a=t.angle_deg*Math.PI/180,c=Math.cos(a),s=Math.sin(a),dx=p[0]-x,dy=p[1]-y;return [x+c*dx-s*dy,y+s*dx+c*dy,p[2]];}
+function showerMatCorners(q,t){return [0,1].flatMap(i=>[0,1].flatMap(j=>[0,1].map(k=>showerMatRotate([q[0]+i*q[3],q[1]+j*q[4],q[2]+k*q[5]],t))));}
+function reconstructShowerMat(db){
+ const r=db.records,p=db.survey.photo_surveys.find(q=>q.feature_id==='shower-photo-survey-2026-12-16')?.observed_features.find(q=>q.id==='shower-accessories-observed')?.working_mat_profile,a=r.shower_vanity_worktop_audit;
+ if(!p||!a)return;
+ assert(p.actual_dimensions_mm===null&&p.actual_coordinates_mm===null&&!p.field_verified,'SH-13 mat provenance');
+ const cabin=r.objects.find(q=>q.id===3),[L,W,H]=p.working_dimensions_mm,[cols,rows]=p.module_grid,[dx,dy]=p.working_offset_from_cabin_mm,[cx,cy]=[cabin.min[0]+dx,cabin.max[1]+dy],z=a.floor_z_mm,T={kind:'rotation_z',center_mm:[cx,cy],angle_deg:p.working_angle_deg};
+ const x=cx-L/2,y=cy-W/2,g=p.working_module_gap_mm,h=p.working_slat_gap_mm,b=p.working_base_mm,parts=[],roles=[];
+ const add=(q,role)=>{parts.push(q);roles.push(role);};
+ for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
+  const X=x+i*L/cols+g/2,Y=y+j*W/rows+g/2,U=L/cols-g,V=W/rows-g,along=(i+j)%2===0,N=p.slats_per_module,S=((along?V:U)-(N-1)*h)/N;
+  add([X,Y,z,U,V,b,p.working_base_color],'module_base_'+i+'_'+j);
+  for(let k=0;k<N;k++)add([X+(along?0:k*(S+h)),Y+(along?k*(S+h):0),z+b,along?U:S,along?S:V,H-b,p.working_colors[(i+j+k)%p.working_colors.length]],'slat_'+i+'_'+j+'_'+k);
+ }
+ const corners=parts.flatMap(q=>showerMatCorners(q,T)),bounds=[0,1,2].map(j=>ext(corners,j)),min=bounds.map(q=>q[0]),max=bounds.map(q=>q[1]),ring=[[x,y],[x+L,y],[x+L,y+W],[x,y+W],[x,y]].map(q=>showerMatRotate([...q,z],T).slice(0,2));
+ const room=r.rooms.find(q=>q.id===6),floor=r.floors.find(q=>q.id===room.geometry.floor_id)?.rings?.[0];
+ const inside=(p,ring)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
+ assert(floor&&ring.every(q=>inside(q,floor)),'SH-13 mat inside floor');
+ const separated=(A,B)=>[A,B].some(P=>P.some((q,i)=>{const v=P[(i+1)%P.length],axis=[v[1]-q[1],q[0]-v[0]];if(Math.hypot(...axis)<1e-8)return false;const proj=R=>R.map(p=>p[0]*axis[0]+p[1]*axis[1]),u=proj(A),w=proj(B);return Math.max(...u)<Math.min(...w)+1e-6||Math.max(...w)<Math.min(...u)+1e-6;}));
+ for(const q of r.objects.filter(q=>[3,4,77].includes(q.id))){const B=q.id===3&&q.working_cabin_geometry?.footprint_mm?.length?q.working_cabin_geometry.footprint_mm:[[q.min[0],q.min[1]],[q.max[0],q.min[1]],[q.max[0],q.max[1]],[q.min[0],q.max[1]]];assert(separated(ring,B),'SH-13 mat/fixture overlap '+q.id);}
+ for(const q of r.photo_objects.filter(q=>q.room===6&&q.id!==p.replacement_id))if(q.preview_bounds){const [u,v]=q.preview_bounds;assert(separated(ring,[[u[0],u[1]],[v[0],u[1]],[v[0],v[1]],[u[0],v[1]]]),'SH-13 mat/furniture overlap '+q.id);}
+ r.photo_objects.push({id:p.replacement_id,room:6,name:'Деревянный решётчатый коврик',category:'accessory',feature_id:p.id,source_refs:p.source_refs.slice(),persistent_photo_refs:p.source_refs.slice(),photos:[],status:'photo_reference_reconstruction',source_status:p.source_status,geometry_status:p.source_status,dimension_status:'calculated_working_geometry_not_owner_measured',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'furniture',parts,part_roles:roles,part_shapes:parts.map(()=> 'box'),part_transform:T,plan_rings:[ring],preview_bounds:[min,max],material_status:'photo_observed_color_fallback_raster_not_verified'});
+}
+
 function restoreShowerLaundryFurniture(db){
  const r=db.records,a=r.shower_laundry_furniture_source;
  if(!a)return;
@@ -8260,6 +8285,7 @@ function reconcileKitchenGraphiteReturn(db){
 
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
+ db.records.photo_objects=db.records.photo_objects.filter(q=>q.feature_id!=='SH-13-mat');
  restoreShowerLaundryFurniture(db);
  restoreShowerFixturesPhoto(db);
  restoreShowerVanityWorktop(db);
@@ -8399,6 +8425,7 @@ function openDatabase(D,db){
  reconstructShowerCabinPhoto(db);
  reconstructShowerFixturesPhoto(db);
  reconstructShowerLaundryFurniture(db);
+ reconstructShowerMat(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);

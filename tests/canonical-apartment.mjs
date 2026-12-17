@@ -16,6 +16,15 @@ assert.equal(new Set(db.records.architecture.map(a=>a.id)).size,db.records.archi
 const result = {};
 const geometry=engine.openDatabase(result, db);
 const r = db.records;
+// SH-13: 4-by-2 modular wooden mat; three slats per square.
+{
+ const q=r.photo_objects.find(o=>o.id===16005);
+ assert.ok(q&&q.room===6&&q.actual_dimensions_mm===null&&!q.field_verified);
+ assert.equal(q.parts.length,32);assert.equal(q.part_roles.filter(s=>s.startsWith('slat_')).length,24);
+ assert.equal(q.part_transform.angle_deg,56);assert.equal(q.plan_rings[0].length,5);
+ for(let i=0;i<4;i++)for(let j=0;j<2;j++){const v=q.parts[q.part_roles.indexOf('slat_'+i+'_'+j+'_0')];assert.equal(v[3]>v[4],(i+j)%2===0);}
+ const same={};engine.openDatabase(same,JSON.parse(JSON.stringify(db)));assert.deepEqual(same.photo_layer.objects.find(o=>o.id===16005),q);
+}
 // SH-Q08: preserve the owner's corrected height and separate the laundry cabinet from the white vanity.
 {
  const o=r.rooms.find(q=>q.id===6).measurement.furniture_observations;
@@ -1742,6 +1751,13 @@ assert.ok(fixturePatched.includes('function meshFixture(q,o,i)'),'Fixture mesh g
 assert.ok(fixturePatched.includes("for(const o of ph.objects){if(o.render_suppressed_by)continue;const verts=window.htImportedMeshVertices?.(o)||o.parts.flatMap((q,i)=>meshFixture(q,o,i))"),'Photo shapes are ignored or suppressed parts are restored');
 assert.throws(()=>materialWindow.HomeOffice.patchFixtureMeshes('incompatible renderer'),/fixture geometry source/);
 const fixtureBody=fixturePatched.slice(0,fixturePatched.indexOf('for(const o of ph.objects)'));
+{
+ const q=r.photo_objects.find(o=>o.id===16005);
+ const corners=p=>[0,1].flatMap(i=>[0,1].flatMap(j=>[0,1].map(k=>[p[0]+i*p[3],p[1]+j*p[4],p[2]+k*p[5],1,0,0,[1,1,1,255]])));
+ const mesh=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(()=>[1,1,1,255],corners);
+ const pts=q.parts.flatMap((p,i)=>mesh(p,q,i));
+ for(let j=0;j<3;j++){assert.ok(Math.abs(Math.min(...pts.map(v=>v[j]))-q.preview_bounds[0][j])<1e-6);assert.ok(Math.abs(Math.max(...pts.map(v=>v[j]))-q.preview_bounds[1][j])<1e-6);}
+}
 const fixtureMesh=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(()=>[255,255,255,255],()=>[]);
 const bathRug=r.photo_objects.find(q=>q.id===1037),rugVertices=fixtureMesh(bathRug.parts[0],bathRug,0);assert.ok(rugVertices.length>10000&&new Set(rugVertices.map(v=>v[6].join(','))).size>30,'Bathroom rug photographic pattern lost');assert.ok(rugVertices.every(v=>v.slice(0,3).every((a,j)=>a>=bathRug.preview_bounds[0][j]-.001&&a<=bathRug.preview_bounds[1][j]+.001)),'Rug photo surface outside recorded bounds');
 const woodRGB=s=>[parseInt(s.slice(1,3),16),parseInt(s.slice(3,5),16),parseInt(s.slice(5,7),16),255];const woodFixture=new Function('rgb','partVertices',fixtureBody+';return meshFixture;')(woodRGB,()=>[]);const sill=r.photo_objects.find(q=>q.id===1022),woodVerts=woodFixture(sill.parts[0],sill,0);assert.ok(woodVerts.length>1000&&new Set(woodVerts.map(v=>v[6].join(','))).size>10,'Photo-derived sill surface must not be a flat color');assert.ok(woodVerts.every(v=>v.slice(0,3).every((a,j)=>a>=sill.preview_bounds[0][j]-.001&&a<=sill.preview_bounds[1][j]+.001)),'Wood finish extends beyond sill geometry');
