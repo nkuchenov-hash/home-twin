@@ -334,6 +334,46 @@ try{
  assert.equal(mirrorResult.selected?.id,8);assert.equal(mirrorResult.selected.side,1);assert.equal(mirrorResult.overview?.id,8);assert.equal(mirrorResult.reverse,null);assert.equal(mirrorResult.bath?.id,1016);assert.equal(mirrorResult.bath.side,-1);
  assert.equal(mirrorResult.first.glError,0);assert.equal(mirrorResult.second.glError,0);assert.equal(mirrorResult.pass?.id,8);assert.equal(mirrorResult.pass.view,'walk');assert.equal(mirrorResult.next.id,8);assert.equal(mirrorResult.next.plane,mirrorResult.selected.plane);assert.ok(mirrorResult.next.serial>mirrorResult.pass.serial,'A second actual reflected camera pass must execute');assert.ok(mirrorResult.mesh.some(q=>q.visible&&q.vertices>0));
  const mirrorCapture=saveCapture('shower-mirror-reflection.png',mirrorResult.capture),mirrorCapture2=saveCapture('shower-mirror-reflection-shift.png',mirrorResult.capture2);record('shower-mirror-reflection',{...mirrorResult,capture:mirrorCapture,capture2:mirrorCapture2});
+ // SH-V01: full photo-composition views, distinct from technical mirror crops.
+ // Original photos 03/07 show two entire assemblies, not just wall texture.
+ // Preserve the portrait aspect ratio and derive camera candidates from active
+ // room/fixture geometry. These are uncalibrated candidates, not photo acceptance.
+ stage='shower owner-rejected appearance: full assembly views';
+ const photoCanvasStyle=await canvas.evaluate(e=>e.getAttribute('style'));
+ let photoViews;
+ try{
+  await canvas.evaluate(e=>{e.style.setProperty('width','432px','important');e.style.setProperty('height','768px','important');});
+  photoViews=await frame.evaluate(id=>{
+   const a=window.homeTwinInspection,r=window.twinGeometry.database.records,room=r.rooms.find(q=>q.id===6),g=room.geometry;
+   a.selectRoom(id);
+   const audit=g.shower_contour_audit,[x,X]=audit.length.planes_mm,[y,Y]=audit.width.planes_mm,z=g.ceiling.world_z_mm-g.ceiling.height_mm;
+   const o=id=>r.objects.find(q=>q.id===id),cabinet=r.photo_objects.find(q=>q.id===16001),slab=r.photo_objects.find(q=>q.id===16002);
+   const [s,S]=slab.preview_bounds,[c,C]=cabinet.preview_bounds,m=o(8),bowl1=o(5),bowl2=o(83),cabin=o(3);
+   const center=q=>q.min.map((v,k)=>(v+q.max[k])/2);
+   const pose=(pos,target,fov)=>{const [dx,dy,dz]=target.map((v,k)=>v-pos[k]);return {pos,yaw:Math.atan2(dy,dx),pitch:Math.atan2(dz,Math.hypot(dx,dy)),fov};};
+   const configs=[
+    {name:'shower-photo-03-composition',source:'shower-photo-03',
+     pose:pose([x+(X-x)*.57,Y-160,z+1550],[(s[0]+S[0])/2,y+180,z+1250],100),
+     landmarks:[['sink-5',center(bowl1)],['sink-83',center(bowl2)],['mirror-upper-edge',[(m.min[0]+m.max[0])/2,m.max[1],m.max[2]]],['cabinet-lower-front',[(c[0]+C[0])/2,C[1],c[2]]],['worktop-cabin-end',[S[0],S[1],S[2]]],['worktop-entry-end',[s[0],S[1],S[2]]]]},
+    {name:'shower-photo-07-composition',source:'shower-photo-07',
+     pose:pose([x+400,y+(Y-y)*.62,z+1500],[(cabin.min[0]+cabin.max[0])/2,(cabin.min[1]+cabin.max[1])/2,z+1050],100),
+     landmarks:[['cabin-upper-center',[(cabin.min[0]+cabin.max[0])/2,(cabin.min[1]+cabin.max[1])/2,cabin.max[2]]],['cabin-lower-center',[(cabin.min[0]+cabin.max[0])/2,(cabin.min[1]+cabin.max[1])/2,cabin.min[2]]],['cabin-side-tray',[(cabin.min[0]+cabin.max[0])/2,cabin.max[1],cabin.min[2]]]]}
+   ];
+   return configs.map(q=>{
+    const state=a.camera(q.pose),v=a.viewport(),aspect=v.width/v.height;
+    const {pos,yaw,pitch,fov}=q.pose,F=[Math.cos(yaw)*Math.cos(pitch),Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch)],R=[Math.sin(yaw),-Math.cos(yaw),0],U=[-Math.cos(yaw)*Math.sin(pitch),-Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch)],t=Math.tan(fov*Math.PI/360);
+    const points=q.landmarks.map(([id,p])=>{const d=p.map((n,k)=>n-pos[k]),dot=q=>q.reduce((n,v,k)=>n+v*d[k],0),depth=dot(F);return {id,depth,ndc:[dot(R)/(depth*t*aspect),dot(U)/(depth*t)]};});
+    return {name:q.name,source:q.source,state,pose:q.pose,aspect,landmarks:points,photoMatch:'owner-rejected-current-model-candidate-view-not-calibrated',capture:a.capture({reuseRenderedFrame:true})};
+   });
+  },shower.id);
+ }finally{await canvas.evaluate((e,s)=>{if(s===null)e.removeAttribute('style');else e.setAttribute('style',s);},photoCanvasStyle);}
+ for(const q of photoViews){
+  assert.equal(q.state.glError,0,'Photo-composition camera WebGL error');
+  assert.ok(Math.abs(q.aspect-9/16)<.02,'Reference portrait aspect mismatch');
+  assert.ok(q.landmarks.every(p=>p.depth>0&&p.ndc.every(v=>Number.isFinite(v)&&Math.abs(v)<1)),'Photo-composition landmark outside image: '+q.name+' '+JSON.stringify(q.landmarks));
+  const capture=saveCapture(q.name+'.png',q.capture);record(q.name,{...q,capture});
+ }
+ report.showerPhotoAcceptance='owner-rejected-2026-12-17';
  const bath=roomList.find(x=>Number(x.id)===2);assert.ok(bath);
  const atlas=await frame.evaluate(id=>{const a=window.homeTwinInspection;a.overview(id);return a.materials();},bath.id);
  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
