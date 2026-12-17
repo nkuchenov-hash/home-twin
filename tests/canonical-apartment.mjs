@@ -1655,7 +1655,7 @@ assert.ok(loader.includes("Петли слева из кабинета (спра
 assert.ok(loader.includes("drawingProjectionRole(o,'plan')")&&loader.includes("drawingProjectionRole(o,'elevation')"),'Drawing must use canonical role policy in both views');
 assert.ok(loader.includes("...($('photoobjects').checked?(wg?.object_details||[])"),'Elevation object projection must not depend on custom wall details');
 assert.ok(loader.includes('overhead-projection')&&loader.includes('stroke-dasharray:5 3'),'Overhead projection must not be a filled floor footprint');
-assert.ok(loader.includes("(wg.object_details||[]).filter(d=>P.objects.some"),'Wall elevations do not filter decorative objects');
+assert.ok(loader.includes("(wg?.object_details||[]).filter(d=>P.objects.some")&&loader.includes("drawingProjectionRole(o,'elevation')"),'Wall elevations must filter decorative objects through the canonical drawing role policy');
 assert.ok(loader.includes("o.status==='planned_not_delivered'"),'Planned sofa lacks explicit source status on shared 2D plan');
 assert.ok(loader.includes("d.width+' × '+d.depth"),'Sofa nominal dimensions missing from common object properties');
 const fixtureSource="for(const o of ph.objects){if(o.render_suppressed_by)continue;const verts=o.parts.flatMap(q=>partVertices(q,o))";
