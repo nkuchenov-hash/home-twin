@@ -2126,6 +2126,25 @@ report.apartment_upper_contacts=inspectApartmentUpperContacts(db,view);
 assert.deepEqual(inspectApartmentUpperContacts(reopened,reopenedView),report.apartment_upper_contacts);
 assert.deepEqual(report.apartment_upper_contacts.map(q=>q.room_id).sort((a,b)=>a-b),db.records.rooms.map(q=>q.id).sort((a,b)=>a-b),'Incomplete ceiling contact scope');
 const upperRow=(rows,id)=>rows.find(q=>q.room_id===id);
+
+// CORE-P82: preserve the entire nondegenerate canonical shaft partition.
+// Check actual GPU-input triangles by exact coordinates, not only total area.
+function verifyShaftActivePartition(db,view){
+ const id='wall-bathroom-corridor-shaft',source=db.records.architecture.find(q=>q.id===id);
+ const actual=view.working.surfaces.filter(q=>q.entity_id===id).map(q=>q.pts);
+ const key=t=>JSON.stringify(t.map(p=>JSON.stringify(p)).sort());
+ const expectedKeys=source.triangles.map(key).sort(),actualKeys=actual.map(key).sort();
+ assert.deepEqual(actualKeys,expectedKeys,'Canonical shaft partition lost from active surfaces');
+ assert.equal(new Set(actualKeys).size,actual.length,'Duplicate active shaft triangle');
+}
+verifyShaftActivePartition(db,view);
+verifyShaftActivePartition(reopened,reopenedView);
+assert.ok(upperRow(report.apartment_upper_contacts,2).unexplained_mm<EPS,'Bathroom upper wall junction must remain complete');
+const shaftArea=t=>{const u=t[1].map((x,i)=>x-t[0][i]),v=t[2].map((x,i)=>x-t[0][i]);return Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]);};
+const missingShaftCells={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='wall-bathroom-corridor-shaft'||shaftArea(q.pts)>=.02)}};
+assert.throws(()=>verifyShaftActivePartition(db,missingShaftCells),/Canonical shaft partition lost/);
+assert.ok(upperRow(inspectApartmentUpperContacts(db,missingShaftCells),2).unexplained_mm>EPS,'Upper contact audit must detect removed shaft cells');
+
 for(const id of [5,9]){
  const a=upperRow(report.apartment_upper_contacts,id);
  assert.ok(Math.abs(a.opening_expected_mm-a.intentional_opening_mm)<EPS&&a.opening_obstructed_mm<EPS,'Full-height passage must be open on both room boundaries');

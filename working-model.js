@@ -2504,7 +2504,11 @@ function uniqueRenderTriangles(surfaces){
    const u=pts[1].map((v,j)=>v-pts[0][j]),v=pts[2].map((n,j)=>n-pts[0][j]);
    const twiceArea=Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]);
    const exactFloorPartition=f.kind==='finish'&&f.entity_id?.startsWith('shared-wood-floor-');
-   if(twiceArea<(exactFloorPartition?1e-8:0.02))continue;
+   // The shaft wall is a canonical difference of the wall boundary and
+   // archived coplanar faces. Its valid small cells close the same physical
+   // section; a display-area heuristic must not remove them.
+   const exactStructuralPartition=f.kind==='wall'&&f.entity_id==='wall-bathroom-corridor-shaft';
+   if(twiceArea<(exactFloorPartition||exactStructuralPartition?1e-8:0.02))continue;
    const token=f.kind+'|'+(f.color||[]).join(',')+'|'+pts.map(p=>p.map(x=>Math.round(x*scale)).join(':')).sort().join(';');
    if(seen.has(token))continue;
    seen.add(token);out.push({...f,pts});
