@@ -5,7 +5,7 @@ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const db=JSON.parse(read('apartment-db.json')),win={};
 new Function('window',read('working-model.js'))(win);
 const measuredView={};win.HomeTwinWorking.openDatabase(measuredView,db);
-const r=db.records,p=db.meta.consistency_policy,issues=[];
+const r=db.records,p=db.meta.consistency_policy,issues=[],progressChecks=[];
 // Owner-directed removals are scoped to office; bathroom ID 1022 is unrelated.
 const officeRemovedSource=new Set([1011,1013,1021,1022]),officeRemovedActive=new Set([1011,1013,14021,14022]);
 const officeSurvey=db.survey.photo_surveys.find(q=>q.room_id===4);
@@ -18,7 +18,7 @@ assert.ok(r.photo_objects.every(o=>Number(o.room)!==4||!officeRemovedActive.has(
 assert.ok(r.photo_objects.some(o=>Number(o.room)===4&&o.id===1010),'Office synthesizer must remain');
 assert.ok((officeSurvey.superseded_archive_ids||[]).every(id=>db.meta.skip_asset_ids.includes(id)),'Office archival assets must remain suppressed');
 
-const report=(id,actual,expected,tol,unit)=>{assert.ok(Number.isFinite(actual)&&Number.isFinite(expected),'Non-finite constraint: '+id);const residual=Math.abs(actual-expected);if(residual>tol)issues.push({id,actual,expected,residual,unit});};
+const report=(id,actual,expected,tol,unit)=>{assert.ok(Number.isFinite(actual)&&Number.isFinite(expected),'Non-finite constraint: '+id);const residual=Math.abs(actual-expected);progressChecks.push({id,actual,expected,tolerance:tol,residual,unit,pass:residual<=tol});if(residual>tol)issues.push({id,actual,expected,residual,unit});};
 // K04-Q08: compare the owner measurement against the actual emitted return face.
 {
  const o=r.kitchen_geometry_audit?.cabinet_reconstruction?.owner_request?.graphite_return_depth_observation;
@@ -26,6 +26,17 @@ const report=(id,actual,expected,tol,unit)=>{assert.ok(Number.isFinite(actual)&&
   const pts=measuredView.working.surfaces.filter(q=>q.entity_id===o.source_face_id).flatMap(q=>q.pts);
   assert.ok(pts.length&&pts.every(q=>Math.abs(q[0]-pts[0][0])<.001),'K04-Q08 physical return surface');
   report('kitchen-graphite-return-depth',Math.max(...pts.map(q=>q[1]))-Math.min(...pts.map(q=>q[1])),o.actual_finished_return_depth_mm,p.linear_tolerance_mm,'mm');
+ }
+}
+// K10-Q01: six owner-observed envelope dimensions from active box parts.
+// One basket was measured; count the shared profile once, not as nine independent measurements.
+{
+ const o=r.kitchen_geometry_audit?.entry_accessories_reconstruction?.owner_request;
+ if(o){
+  const measure=(id,axis)=>{const x=r.photo_objects.find(q=>q.id===id);assert.ok(x?.parts?.length,'K10 active physical parts '+id);return Math.max(...x.parts.map(q=>q[axis]+q[axis+3]))-Math.min(...x.parts.map(q=>q[axis]));};
+  for(const [kind,id,axes] of [['fridge',17130,[0,1,2]],['basket',17131,[1,0,2]]])for(const [i,name] of ['width','depth','height'].entries()){
+   const target=o[kind+'_'+name+'_mm'];if(target!=null)report('kitchen-k10-'+kind+'-'+name,measure(id,axes[i]),target,p.linear_tolerance_mm,'mm');
+  }
  }
 }
 // SH-Q08: independent measured worktop dimensions, actual emitted solid and floor datum.
@@ -670,4 +681,8 @@ assert.ok(!(diagnosticOnly&&process.argv.includes('--strict')),'Conflicting audi
 for(const q of issues)console.log('OPEN',JSON.stringify(q));
 const failures=consistencyFailures(issues,p.known_conflicts,diagnosticOnly);
 console.log('Consistency audit: '+r.rooms.length+' rooms, '+r.measurements.filter(q=>q.observed_mm!=null).length+' coordinate measurements, '+issues.length+' explicitly open contradiction(s).');
+assert.equal(new Set(progressChecks.map(q=>q.id)).size,progressChecks.length,'Duplicate quantitative progress check ID');
+const progress={schema:1,complete:true,total:progressChecks.length,passed:progressChecks.filter(q=>q.pass).length,failed:issues.length,strictPassed:failures.length===0&&!diagnosticOnly,checks:progressChecks};
+console.log('Geometry progress: '+progress.passed+'/'+progress.total+' quantitative checks passed; '+progress.failed+' open');
+if(process.argv.includes('--progress-json'))console.log('GEOMETRY_PROGRESS '+JSON.stringify(progress));
 assert.equal(failures.length,0,failures.join('\n'));
