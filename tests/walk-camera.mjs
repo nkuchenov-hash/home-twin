@@ -90,3 +90,21 @@ assert.deepEqual(movementDelta(new Set(['ShiftLeft']),0,.04),[0,0]);
 const sprintPose=preset.pos.slice();for(let i=0;i<60;i++)nav.move(sprintPose,...movementDelta(new Set(['KeyW','ShiftLeft']),preset.yaw,.05));
 assert.ok(nav.valid(...sprintPose.slice(0,2))&&sprintPose[1]>anchor.world_y_back+100,'Sprint must not tunnel through entrance wall');
 console.log('Hold Shift sprint: both modifiers, release, normalized diagonal and wall collision');
+
+// Tape snaps to true geometric features, not the triangles used to tessellate a plane.
+const {measurementIndex,measurementCamera,measurementPick}=require('../walk-camera.js');
+const rect=(x0,y0,x1,y1,z)=>[x0,y0,z,x1,y0,z,x1,y1,z,x0,y0,z,x1,y1,z,x0,y1,z];
+const mesh=(positions,id=1,transform=p=>p)=>({index:measurementIndex(Float32Array.from(positions)),transform,id});
+const cam=measurementCamera({pos:[0,0,1000],yaw:0,pitch:-Math.PI/2,fov:90,orthoHeight:1000},1000,1000);
+const plane=mesh(rect(-100,-100,100,100,0));
+function aim(p,offset=[0,0],meshes=[plane],camera=cam){const [x,y]=camera.project(p);return measurementPick(meshes,camera,x+offset[0],y+offset[1]);}
+assert.equal(aim([0,0,0]).kind,'face','Coplanar mesh diagonal must not snap');
+const edge=aim([0,-100,0],[4,2]);assert.equal(edge.kind,'edge');assert.ok(Math.abs(edge.pointMm[1]+100)<1e-7);
+const corner=aim([-100,-100,0],[6,-4]);assert.equal(corner.kind,'vertex');assert.deepEqual(corner.pointMm,[-100,-100,0]);
+const other=aim([100,-100,0],[-4,3]);assert.equal(other.kind,'vertex');assert.equal(Math.hypot(...other.pointMm.map((v,i)=>v-corner.pointMm[i])),200);
+const front=mesh(rect(-200,-200,200,200,100),2);assert.equal(aim([-100,-100,0],[0,0],[plane,front]).mesh.id,2,'Occluded corners may not attract the pointer');
+const moved=mesh(rect(-100,-100,100,100,0),3,p=>[p[0]+300,p[1],p[2]]);assert.deepEqual(aim([200,-100,0],[2,2],[moved]).pointMm,[200,-100,0]);
+const perspective=measurementCamera({pos:[0,0,1000],yaw:0,pitch:-Math.PI/2,fov:90},1000,1000);
+const slope=mesh([-200,-100,0,200,-100,500,200,100,500,-200,-100,0,200,100,500,-200,100,0]);
+const expected=[0,-100,250],perspectiveHit=aim(expected,[1,0],[slope],perspective);assert.equal(perspectiveHit.kind,'edge');assert.ok(Math.abs(perspectiveHit.pointMm[1]+100)<1e-6&&Math.abs(perspectiveHit.pointMm[2]-250)<4);
+console.log('Tape: corner priority, real edges, no triangle diagonal, occlusion, moving geometry, perspective/orthographic mm');

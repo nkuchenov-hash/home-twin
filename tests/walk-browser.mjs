@@ -99,6 +99,26 @@ try {
   }finally{window.requestAnimationFrame=oldRAF;window.cancelAnimationFrame=oldCancel;}
  });
  for(const [key,expected] of Object.entries({walk:50,run:120,right:120,released:50,blurred:0}))assert.ok(Math.abs(movement[key]-expected)<.01,key+' movement: '+JSON.stringify(movement));
+ // The actual ruler button and canvas pointer events, not just the diagnostic API.
+ await page.evaluate(()=>window.walkTest.controller.inspect({pos:[2000,2000,1600],yaw:-Math.PI/2,pitch:0,fov:70,orthoHeight:2400}));
+ await page.getByRole('button',{name:'Рулетка',exact:true}).click();
+ const box=await page.locator('#scene').boundingBox();
+ await page.mouse.move(box.x+500-5,box.y+420-4);
+ await page.waitForFunction(()=>document.querySelector('output').textContent.includes('Угол'));
+ await page.mouse.click(box.x+500-5,box.y+420-4);
+ await page.mouse.move(box.x+316+4,box.y+420-4);
+ await page.waitForFunction(()=>document.querySelector('output').textContent.includes('920 мм'));
+ assert.equal(await page.locator('[data-home-twin-tape] line').evaluate(el=>el.style.display!=='none'),true);
+ await page.mouse.click(box.x+316+4,box.y+420-4);
+ await page.mouse.move(box.x+400,box.y+300);
+ await page.waitForFunction(()=>document.querySelector('output').textContent.includes('920 мм'));
+ assert.equal(await page.locator('[data-home-twin-tape] line').evaluate(el=>el.style.display!=='none'),true);
+ await page.keyboard.press('Escape');
+ assert.equal(await page.locator('[data-home-twin-tape]').isVisible(),false);
+ await page.getByRole('button',{name:'Рулетка',exact:true}).click();
+ assert.equal(await page.getByRole('button',{name:'Рулетка',exact:true}).getAttribute('aria-pressed'),'false');
+ assert.deepEqual(errors,[]);
+ console.log('PASS tape button, vertex snapping, live preview, exact 920 mm, completed line, Escape');
  await page.getByRole('button',{name:'Обзор',exact:true}).click();
  assert.equal(await page.evaluate(()=>window.walkTest.controller.active),false);
  console.log('PASS actual WebGL pixels, packed and float attributes, overview switch',JSON.stringify(result));
