@@ -8130,6 +8130,50 @@ function reconstructShowerCabinPhoto(db){
 /* SH-13: reconstruct only visible wooden access-panel geometry.
  * Concealed apertures and services remain unknown. */
 
+
+function restoreShowerToiletriesPhoto(db){
+ const r=db.records,a=r.shower_toiletries_photo_audit;if(!a)return;
+ const ids=new Set(a.items.map(t=>t.id));r.photo_objects=r.photo_objects.filter(q=>!ids.has(q.id));delete r.shower_toiletries_photo_audit;
+}
+function reconstructShowerToiletriesPhoto(db){
+ const r=db.records,s=db.survey.photo_surveys.find(q=>q.feature_id==='shower-photo-survey-2026-12-16'),p=s?.observed_features.find(q=>q.id==='shower-accessories-observed')?.working_toiletries_profile;if(!p)return;
+ const room=r.rooms.find(q=>q.id===6),floor=r.shower_vanity_worktop_audit.floor_z_mm,vanity=r.photo_objects.find(q=>q.id===16002),laundry=r.photo_objects.find(q=>q.id===16003),toilet=r.objects.find(q=>q.id===4),box=r.photo_objects.find(q=>q.id===16004),out=[];
+ const supports={vanity:vanity.preview_bounds,laundry:[laundry.parts[0].slice(0,3),laundry.parts[0].slice(0,3).map((v,j)=>v+laundry.parts[0][j+3])]};
+ for(const i of [0,1])supports['shelf'+i]=r.shower_cabin_photo_audit.hardware_parts.find(q=>q.surface_id==='shower-cabin-photo-shelf-board-'+i).bounds_mm;
+ assert(!p.field_verified&&p.actual_dimensions_mm===null&&p.actual_coordinates_mm===null,'SH-13 toiletries provenance');
+ for(const t of p.items){
+  assert(!r.photo_objects.some(q=>q.id===t.id)&&!r.objects.some(q=>q.id===t.id),'SH-13 toiletries duplicate ID');
+  const W=t.working_width_mm,D=t.working_depth_mm,H=t.working_height_mm,base=supports[t.support];
+  const cx=base?base[0][0]+t.u_mm:box.preview_bounds[0][0]-W/2-25,cy=base?base[0][1]+t.v_mm:(toilet.max[1]+room.geometry.bounds[3])/2,z=base?base[1][2]:floor;
+  const x=cx-W/2,y=cy-D/2,parts=[],roles=[];
+  const put=(q,role)=>{parts.push(q);roles.push(role);};
+  const cyl=(w,d,b,h,c,role)=>put([cx-w/2,cy-d/2,z+b,w,d,h,c,{shape:'cylinder',axis:'z'}],role);
+  const soft=(w,d,b,h,c,role,rad)=>put([cx-w/2,cy-d/2,z+b,w,d,h,c,{shape:'smooth_upholstery',radius_mm:rad}],role);
+  if(t.form==='brush'){
+   cyl(W,D,0,125,t.color,'holder');cyl(W*.88,D*.88,125,13,'#242424','holder_rim');cyl(14,14,138,H-148,t.accent,'handle');cyl(20,20,H-10,10,t.accent,'handle_tip');
+  }else if(t.form==='pump'){
+   soft(W,D,0,H-30,t.color,'bottle_body',Math.min(W,D)*.17);cyl(W*.40,D*.40,H-30,17,t.accent,'neck');
+   put([cx-W*.17,cy-D*.20,z+H-13,W*.50,D*.40,13,t.accent,{shape:'smooth_upholstery',radius_mm:3}],'pump_spout');
+  }else if(t.form==='bottle'){
+   soft(W,D,0,H-21,t.color,'bottle_body',Math.min(W,D)*.18);cyl(W*.57,D*.57,H-21,21,t.accent,'cap');
+  }else if(t.form==='bulb'){
+   soft(W,D,0,H*.68,t.color,'rubber_bulb',Math.min(W,D)*.46);cyl(W*.22,D*.22,H*.68,H*.32,t.accent,'nozzle');
+  }else if(t.form==='toothbrush'){
+   cyl(W,D,0,H-55,t.color,'handle');cyl(W*.45,D*.45,H-55,39,t.accent,'neck');soft(W*.55,D*.55,H-16,16,t.accent,'brush_head',4);
+  }else if(t.form==='cup'){
+   cyl(W,D,0,78,t.color,'cup');cyl(W*.88,D*.88,78,3,'#454746','dark_opening');
+   for(let j=0;j<3;j++)put([cx-W*.26+j*W*.18,cy-D*.16,z+81,W*.10,D*.11,H-81-j*8,j===1?t.accent:'#d5d5cd',{shape:'cylinder',axis:'z'}],'grooming_handle_'+j);
+  }else if(t.form==='sponge')soft(W,D,0,H,t.color,'soft_sponge',Math.min(W,D,H)*.32);
+  else throw Error('unknown accessory form '+t.form);
+  const min=[0,1,2].map(j=>Math.min(...parts.map(q=>q[j]))),max=[0,1,2].map(j=>Math.max(...parts.map(q=>q[j]+q[j+3]))),bounds=[min,max];
+  assert(min[2]===z&&min[0]>=room.geometry.bounds[0]&&max[0]<=room.geometry.bounds[2]&&min[1]>=room.geometry.bounds[1]&&max[1]<=room.geometry.bounds[3]&&max[2]<room.geometry.ceiling.world_z_mm,'SH-13 accessory in room '+t.id);
+  if(base)assert(min[0]>=base[0][0]-1e-6&&max[0]<=base[1][0]+1e-6&&min[1]>=base[0][1]-1e-6&&max[1]<=base[1][1]+1e-6,'SH-13 accessory supported '+t.id);
+  r.photo_objects.push({id:t.id,room:6,name:t.name,category:'accessory',feature_id:p.id,source_refs:p.source_refs.slice(),persistent_photo_refs:p.source_refs.slice(),photos:[],status:'photo_reference_reconstruction',source_status:p.source_status,geometry_status:p.source_status,dimension_status:'visual_estimate_not_measured',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'visual_only',parts,part_roles:roles,part_shapes:parts.map(q=>q[7]?.shape||'box'),preview_bounds:bounds,material_status:'photo_observed_color_fallback_not_raster_verified'});
+  out.push({id:t.id,support:t.support,form:t.form,bounds_mm:bounds,support_z_mm:z});
+ }
+ r.shower_toiletries_photo_audit={source_id:p.id,items:out,source_refs:p.source_refs,field_verified:false};
+}
+
 function restoreShowerTowelsPhoto(db){
  const r=db.records,a=r.shower_towels_photo_audit;if(!a)return;
  const ids=new Set(a.towels.map(t=>t.id));r.photo_objects=r.photo_objects.filter(q=>!ids.has(q.id));delete r.shower_towels_photo_audit;
@@ -8488,6 +8532,7 @@ function reconcileKitchenGraphiteReturn(db){
 
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
+ restoreShowerToiletriesPhoto(db);
  restoreShowerTowelsPhoto(db);
  restoreShowerMatPhoto(db);
  restoreShowerHooksPhoto(db);
@@ -8635,6 +8680,7 @@ function openDatabase(D,db){
  reconstructShowerAccessPhoto(db);
  reconstructShowerHooksPhoto(db);
  reconstructShowerTowelsPhoto(db);
+ reconstructShowerToiletriesPhoto(db);
  reconstructShowerMatPhoto(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);

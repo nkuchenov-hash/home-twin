@@ -107,6 +107,25 @@ const r = db.records;
   assert.deepEqual(again.records.photo_objects.filter(q=>ids.includes(q.id)),r.photo_objects.filter(q=>ids.includes(q.id)));
  }
 
+
+ // SH-13: movable photo-observed toiletries are support-derived, not architectural dimensions.
+ {
+  const a=r.shower_toiletries_photo_audit,ids=Array.from({length:20},(_,i)=>16014+i);
+  assert.deepEqual(a.items.map(t=>t.id),ids);
+  const overlap=(a,b)=>[0,1,2].every(j=>Math.min(a[1][j],b[1][j])-Math.max(a[0][j],b[0][j])>1e-6);
+  for(const t of a.items){
+   const o=r.photo_objects.find(q=>q.id===t.id);
+   assert.ok(!o.field_verified&&o.actual_dimensions_mm===null&&o.actual_coordinates_mm===null);
+   assert.equal(o.preview_bounds[0][2],t.support_z_mm);
+   assert.equal(engine.drawingProjectionRole(o,'plan'),null);assert.equal(engine.drawingProjectionRole(o,'elevation'),null);
+   assert.ok(result.photo_layer.objects.some(q=>q.id===t.id));assert.equal(r.inventory.items.filter(q=>q.source==='photo'&&q.source_id===t.id).length,1);
+   assert.ok(a.items.every(q=>q.id===t.id||!overlap(q.bounds_mm,t.bounds_mm)));
+   assert.ok(r.photo_objects.filter(q=>q.room===6&&!ids.includes(q.id)).every(q=>!overlap(q.preview_bounds,t.bounds_mm)));
+   assert.ok(r.objects.filter(q=>[4,5,6,77,83,84].includes(q.id)).every(q=>!overlap([q.min,q.max],t.bounds_mm)));
+  }
+  const again=JSON.parse(JSON.stringify(db));engine.openDatabase({},again);assert.deepEqual(again.records.shower_toiletries_photo_audit,a);
+ }
+
 // SH-13: movable wood mat remains visual-only and floor-supported.
 {
  const a=r.shower_mat_photo_audit,o=r.photo_objects.find(q=>q.id===a?.object_id),c=r.objects.find(q=>q.id===3),v=r.photo_objects.find(q=>q.id===16002);
