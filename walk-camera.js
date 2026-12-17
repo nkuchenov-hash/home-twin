@@ -87,6 +87,7 @@
  }
  function surfaceGroup(face){
   const id=face.entity_id||'';
+  if(id.startsWith('shower-cabin-photo-'))return 'shower-cabin';
   if(face.material_id==='kitchen-cooking-wall-tile')return 'kitchen-wall-cooking-'+face.finish_role;
   if(/^kitchen-(sink-wall-graphite|dining-wall-gray|window-wall-light|entry-wall-gray)$/.test(face.material_id||''))return 'kitchen-wall-'+face.material_id.slice(8);
   if(face.material_id==='kitchen-checkerboard-floor'&&/^kitchen-checkerboard-(?:entry-|balcony-sill-)?(?:black|white|joints)$/.test(id))return 'kitchen-tile-'+id.split('-').pop();

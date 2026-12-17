@@ -56,7 +56,7 @@ const r = db.records;
  assert.equal(a.plinth_height_mm,p.working_plinth_height_mm);
  assert.equal(a.assembly_bounds_mm[0][2],r.shower_vanity_worktop_audit.floor_z_mm);
  assert.ok(a.upper_guide_bounds_z_mm[1]<r.rooms.find(q=>q.id===6).geometry.ceiling.world_z_mm);
- assert.equal(geometry.skipObjects.has(3),false,'Keep original glass and hardware');
+ assert.equal(geometry.skipObjects.has(3),!!p.enclosure_photo_profile,'Supersede only the archive render after complete photo reconstruction');
  assert.ok(a.surface_ids.every(id=>r.architecture.some(q=>q.id===id&&q.source_object_id===3)&&result.working.surfaces.some(q=>q.entity_id===id)));
  assert.ok(r.inventory.items.some(q=>q.id==='archive-3'&&JSON.stringify(q.geometry_bounds_mm)===JSON.stringify(a.assembly_bounds_mm)));
  assert.ok(r.elevations.filter(e=>e.geometry?.room_id===6&&['vanity','shower_toilet'].includes(e.geometry.side)).every(e=>e.geometry.object_details.some(q=>q.feature_id==='SH-10-cabin')));
@@ -65,11 +65,11 @@ const r = db.records;
 {
  const a=r.shower_cabin_photo_audit,p=r.objects.find(q=>q.id===3).cabin_photo_profile.frame_photo_profile;
  assert.equal(p.field_verified,false);assert.equal(p.actual_dimensions_mm,null);
- assert.equal(a.frame_parts.length,6);
+ assert.equal(a.frame_parts.length,a.enclosure_state?8:6);
  const [guide,...posts]=a.frame_parts;
  assert.ok(Math.abs(guide.bounds_z_mm[1]-guide.bounds_z_mm[0]-p.working_bottom_guide_height_mm)<1e-6);
  assert.ok(posts.every(q=>q.bounds_z_mm[0]===guide.bounds_z_mm[1]&&q.bounds_z_mm[1]===a.upper_guide_bounds_z_mm[0]));
- assert.equal(new Set(a.frame_parts.map(q=>q.surface_id)).size,6);
+ assert.equal(new Set(a.frame_parts.map(q=>q.surface_id)).size,a.frame_parts.length);
  for(const q of a.frame_parts){
   assert.ok(a.surface_ids.includes(q.surface_id));
   const s=r.architecture.find(v=>v.id===q.surface_id);
@@ -77,13 +77,13 @@ const r = db.records;
   assert.ok(result.working.surfaces.some(v=>v.entity_id===q.surface_id));
   assert.ok(s.triangles.flat().every(v=>v[0]>=a.assembly_bounds_mm[0][0]-1e-6&&v[0]<=a.assembly_bounds_mm[1][0]+1e-6&&v[1]>=a.assembly_bounds_mm[0][1]-1e-6&&v[1]<=a.assembly_bounds_mm[1][1]+1e-6));
  }
- for(const e of r.elevations.filter(q=>q.geometry?.room_id===6&&['vanity','shower_toilet'].includes(q.geometry.side)))assert.equal(e.geometry.object_details.find(q=>q.feature_id==='SH-10-cabin').rings.length,3+a.frame_parts.length+a.hardware_parts.length);
+ for(const e of r.elevations.filter(q=>q.geometry?.room_id===6&&['vanity','shower_toilet'].includes(q.geometry.side)))assert.equal(e.geometry.object_details.find(q=>q.feature_id==='SH-10-cabin').rings.length,3+a.frame_parts.length+a.hardware_parts.length+(a.panel_parts?.length||0));
 }
 // SH-10: photo-observed hand shower, holder and flexible hose.
 {
  const a=r.shower_cabin_photo_audit,p=r.objects.find(q=>q.id===3).cabin_photo_profile.hand_shower_photo_profile;
  assert.equal(p.field_verified,false);assert.equal(p.actual_dimensions_mm,null);
- assert.equal(a.hardware_parts.length,5);
+ assert.equal(a.hardware_parts.length,a.enclosure_state?19:5);
  for(const q of a.hardware_parts){
   assert.ok(a.surface_ids.includes(q.surface_id));
   const s=r.architecture.find(v=>v.id===q.surface_id);
@@ -93,6 +93,23 @@ const r = db.records;
  }
  const hose=a.hardware_parts.find(q=>q.surface_id.endsWith('-hose'));
  assert.ok(Math.abs(hose.bounds_mm[0][2]-(a.assembly_bounds_mm[0][2]+p.working_hose_low_height_mm-p.working_hose_radius_mm))<.2);
+}
+// SH-10: single cabin identity, real components, separate glass tracks, candidate opening.
+{
+ const a=r.shower_cabin_photo_audit,p=r.objects.find(q=>q.id===3).cabin_photo_profile.enclosure_photo_profile;
+ assert.equal(a.archive_render_replaced,true);assert.equal(p.actual_opening_mechanism,null);assert.equal(a.enclosure_state.working_clear_arc_mm,0);
+ assert.equal(a.panel_parts.length,3);assert.equal(a.panel_parts[2].track_scale,p.working_moving_track_scale);
+ assert.ok(a.panel_parts.slice(0,2).every(q=>q.track_scale===p.working_fixed_track_scale));
+ for(const q of a.panel_parts){const s=r.architecture.find(v=>v.id===q.surface_id);assert.deepEqual(s.color,p.working_glass_rgba);assert.ok(result.working.surfaces.some(v=>v.entity_id===q.surface_id));}
+ for(const suffix of ['tray-apron','tray-inner-rim','rain-riser-and-arm','rain-head-rim','rain-head-spray-plate','rain-head-jets','mixer-bar','curved-sliding-handle','shelf-board-0','shelf-board-1'])assert.ok(a.surface_ids.includes('shower-cabin-photo-'+suffix),suffix);
+ const mut=JSON.parse(read('apartment-db.json'));mut.records.objects.find(q=>q.id===3).cabin_photo_profile.enclosure_photo_profile.working_open_fraction=1;
+ const v={};engine.openDatabase(v,mut);const b=mut.records.shower_cabin_photo_audit;
+ assert.ok(b.enclosure_state.working_clear_arc_mm>0);
+ assert.deepEqual(b.panel_parts.slice(0,2),a.panel_parts.slice(0,2),'Fixed glazing moves');
+ assert.notDeepEqual(b.panel_parts[2].footprint_mm,a.panel_parts[2].footprint_mm);
+ assert.deepEqual(b.footprint_mm,a.footprint_mm);
+ assert.notDeepEqual(b.hardware_parts.find(q=>q.surface_id.endsWith('curved-sliding-handle')),a.hardware_parts.find(q=>q.surface_id.endsWith('curved-sliding-handle')));
+ assert.equal(new Set(b.surface_ids).size,b.surface_ids.length);
 }
 // SH-10: neutralize only the transparent cyan archive color of shower cabin 3.
 {const o=r.objects.find(q=>q.id===3),rule=o.archive_material_color_overrides?.[0];if(rule){assert.equal(rule.room_id,6);assert.deepEqual(rule.source_refs,['shower-photo-01','shower-photo-07']);assert.equal(rule.field_verified,false);const cyan=[...rule.archive_rgb,100];assert.deepEqual(geometry.archiveTriangleColor(3,cyan),[...rule.working_rgb,100]);assert.deepEqual(geometry.archiveTriangleColor(3,[...rule.archive_rgb,255]),[...rule.archive_rgb,255]);assert.deepEqual(geometry.archiveTriangleColor(3,[207,198,237,100]),[207,198,237,100]);for(const id of [4,5,77,78,79,82,83])assert.deepEqual(geometry.archiveTriangleColor(id,cyan),cyan,'Unrelated source palette altered');}}

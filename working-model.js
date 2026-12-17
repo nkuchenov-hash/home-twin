@@ -1486,6 +1486,7 @@ function inventoryApartment(db){
     item.room_id=showerSurvey.room_id;item.room_status='photo_observed_archive_candidate';
     item.source_photo_refs=refs;item.source_feature_id=feature.id;
     item.photo_match_status='archive_candidate_not_geometry_verified';
+    if(id===3&&r.shower_cabin_photo_audit?.archive_render_replaced){item.photo_match_status='photo_reconstructed_working_geometry_not_verified';item.surface_ids=r.shower_cabin_photo_audit.surface_ids.slice();}
     return {inventory_id:item.id,archive_id:id,footprint_room_id:footprintRoom,physical_status:item.physical_status,field_verified:false};
    });
    // Existing loose archive faces can constitute one physical furniture candidate.
@@ -7833,7 +7834,7 @@ function reconstructShowerCabinPhoto(db){
  // SH-10 photo 07: an opaque silver lower guide and five vertical
  // uprights, on the same curved glazing footprint as the upper guide.
  // Arc positions and section sizes are a visual estimate, never an obmer.
- const frame=p.frame_photo_profile,frameParts=[];
+ const frame=p.frame_photo_profile,frameParts=[],enclosure=p.enclosure_photo_profile,panelParts=[];let enclosureState=null;
  if(frame){
   assert(frame.actual_dimensions_mm===null&&!frame.field_verified,'SH-10 provisional frame profile');
   const fractions=frame.working_post_arc_fractions,w=frame.working_post_width_mm,base=z+frame.working_bottom_guide_above_archive_base_mm,cap=base+frame.working_bottom_guide_height_mm;
@@ -7841,20 +7842,47 @@ function reconstructShowerCabinPhoto(db){
   const lengths=[0];for(let i=1;i<front.length;i++)lengths.push(lengths.at(-1)+Math.hypot(front[i][0]-front[i-1][0],front[i][1]-front[i-1][1]));
   const total=lengths.at(-1);assert(total>0&&w<total/10,'SH-10 arc length');
   const point=s=>{let i=1;while(i<lengths.length-1&&lengths[i]<s)i++;const t=(s-lengths[i-1])/(lengths[i]-lengths[i-1]);return front[i-1].map((v,k)=>mix(v,front[i][k],t));};
-  const strip=(name,path,lo,hi,withCaps)=>{
-   const inset=path.map(q=>shrink(q,p.working_rail_inset_fraction)),A=loop(path,lo),B=loop(path,hi),C=loop(inset,lo),D=loop(inset,hi);
+  const strip=(name,path,lo,hi,withCaps,outerScale=1,innerScale=p.working_rail_inset_fraction)=>{
+   const outer=path.map(q=>shrink(q,outerScale)),inset=path.map(q=>shrink(q,innerScale)),A=loop(outer,lo),B=loop(outer,hi),C=loop(inset,lo),D=loop(inset,hi);
    const ts=[...sides(A,B,false),...sides(D,C,false)];
-   if(withCaps)ts.push(...sides(B,D,false),...sides(C,A,false));
+   if(withCaps){ts.push(...sides(B,D,false));if(!enclosure)ts.push(...sides(C,A,false));}
    quad(ts,A[0],C[0],D[0],B[0]);quad(ts,C.at(-1),A.at(-1),B.at(-1),D.at(-1));
    put(name,[183,189,193,255],ts,'silver-guide');
-   frameParts.push({surface_id:prefix+name,footprint_mm:[...path,...inset.slice().reverse()],bounds_z_mm:[lo,hi]});
+   frameParts.push({surface_id:prefix+name,footprint_mm:[...outer,...inset.slice().reverse()],bounds_z_mm:[lo,hi]});
   };
   strip('lower-guide',front,base,cap,true);
-  fractions.forEach((f,i)=>{
-   const s=f*total,a=Math.max(0,Math.min(total-w,s-w/2)),b=a+w;
-   const path=[point(a),...front.filter((q,j)=>lengths[j]>a+1e-7&&lengths[j]<b-1e-7),point(b)];
-   strip('upright-'+i,path,cap,low,false);
-  });
+
+  const segment=(a,b)=>[point(a),...front.filter((q,j)=>lengths[j]>a+1e-7&&lengths[j]<b-1e-7),point(b)];
+  const post=(name,f,outer=1,inner=p.working_rail_inset_fraction)=>{
+   const s=f*total,a=Math.max(0,Math.min(total-w,s-w/2));
+   strip(name,segment(a,a+w),cap,low,false,outer,inner);
+  };
+  if(!enclosure)fractions.forEach((f,i)=>post('upright-'+i,f));
+  else{
+   assert(enclosure.actual_dimensions_mm===null&&enclosure.actual_opening_mechanism===null&&!enclosure.field_verified,'SH-10 candidate enclosure provenance');
+   const [f,F]=enclosure.working_leaf_interval,u=enclosure.working_open_fraction,travel=enclosure.working_max_travel_fraction,fs=enclosure.working_fixed_track_scale,ms=enclosure.working_moving_track_scale;
+   assert(u>=0&&u<=1&&f>0&&F<1&&F>f&&travel>0&&travel<f&&travel<F-f&&fs<ms&&fs>p.working_rail_inset_fraction&&ms<1,'SH-10 two separated tracks and candidate travel');
+   const shift=u*travel,sliding=[f-shift,F-shift],fixedOuter=(fs+ms)/2-.002,movingInner=(fs+ms)/2+.002;
+   // Fixed tracks and movable profiles have distinct radial sections.
+   fractions.forEach((q,i)=>post('upright-'+i,q,fixedOuter,p.working_rail_inset_fraction));
+   post('sliding-edge-leading',sliding[1],1,movingInner);
+   post('sliding-edge-trailing',sliding[0],1,movingInner);
+   const glass=(name,range,scale,role)=>{
+    const path=segment(range[0]*total,range[1]*total).map(q=>shrink(q,scale)),id=prefix+name;
+    put(name,enclosure.working_glass_rgba,sides(loop(path,cap),loop(path,low),false),role);
+    panelParts.push({surface_id:id,arc_interval:range,track_scale:scale,footprint_mm:path,bounds_z_mm:[cap,low]});
+   };
+   glass('glass-fixed-vanity',[0,f],fs,'clear-glazing');
+   glass('glass-fixed-toilet',[F,1],fs,'clear-glazing');
+   glass('glass-sliding',sliding,ms,'clear-glazing');
+   const hp=point(sliding[1]*total),handlePoint=shrink(hp,ms),normal=hp.map((v,k)=>v-corner[k]),norm=Math.hypot(...normal);
+   enclosureState={source_status:enclosure.source_status,actual_opening_mechanism:null,working_open_fraction:u,working_arc_length_mm:total,working_slide_distance_mm:shift*total,working_clear_arc_mm:shift*total,working_leaf_arc_interval:sliding,track_scale_fixed:fs,track_scale_moving:ms,handle_point_mm:handlePoint,handle_outward_xy:normal.map(v=>v/norm),working_max_travel_mm:travel*total,field_verified:false};
+   // White apron and inner rim replace the old archive body. The existing
+   // tray floor is its lower inside surface, not a second overlapping floor.
+   const lipInner=inside.map(q=>shrink(q,1.015,center));
+   put('tray-apron',[238,235,229,255],sides(loop(front,z),loop(front,base),false),'white-tray');
+   put('tray-inner-rim',[245,243,235,255],[...sides(loop(inside,trayZ),loop(lipInner,base)),...triangulateFace([loop(ring,base),loop(lipInner,base)],[0,0,1])],'white-tray');
+  }
  }
 
 
@@ -7893,22 +7921,62 @@ function reconstructShowerCabinPhoto(db){
   emit('hand-shower-spray-plate',[85,89,90,255],triangulateFace([recess],[0,1,0]),'spray-plate');
   emit('hand-shower-handle',silver,tube([stemTop,stemEnd],hand.working_handle_radius_mm),'metal');
   const holder=stemTop.map((v,k)=>mix(v,stemEnd[k],.52)),plate=[holder[0],y+3,holder[2]];
-  emit('hand-shower-holder',silver,[...tube([[plate[0],y,plate[2]],plate],hand.working_holder_radius_mm),...tube([plate,holder],hand.working_handle_radius_mm)],'metal');
+  if(enclosure){
+   const riser=[X-enclosure.working_riser_from_far_wall_mm,y+enclosure.working_riser_from_back_wall_mm,holder[2]];
+   emit('hand-shower-holder',silver,tube([riser,holder],hand.working_handle_radius_mm),'metal');
+  }else emit('hand-shower-holder',silver,[...tube([[plate[0],y,plate[2]],plate],hand.working_holder_radius_mm),...tube([plate,holder],hand.working_handle_radius_mm)],'metal');
   const middle=[(stemEnd[0]+mixer[0])/2,y+hand.working_head_from_back_wall_mm,lowZ];
   const cubic=(a,b,c,d,n=36)=>Array.from({length:n+1},(_,i)=>{const t=i/n,s=1-t;return a.map((v,k)=>s*s*s*v+3*s*s*t*b[k]+3*s*t*t*c[k]+t*t*t*d[k]);});
   const first=cubic(stemEnd,[stemEnd[0]+35,stemEnd[1],stemEnd[2]-240],[middle[0]+85,middle[1],lowZ],middle);
   const second=cubic(middle,[middle[0]-85,middle[1],lowZ],[mixer[0]-35,mixer[1],mixer[2]-190],mixer);
   emit('hand-shower-hose',[164,169,170,255],tube([...first,...second.slice(1)],hand.working_hose_radius_mm,14),'flexible-metal-hose');
+  if(enclosure){
+   const p2=enclosure,rz=floor+p2.working_riser_top_height_mm,rx=X-p2.working_riser_from_far_wall_mm,ry=y+p2.working_riser_from_back_wall_mm;
+   const hx=X-p2.working_rain_head_from_far_wall_mm,hy=y+p2.working_rain_head_from_back_wall_mm,hz=floor+p2.working_rain_head_height_mm,rr=p2.working_rain_head_radius_mm,th=p2.working_rain_head_thickness_mm;
+   const bend=cubic([rx,ry,rz-55],[rx,ry,rz],[rx,ry+45,rz],[rx,ry+75,rz],12);
+   const arm=cubic([rx,ry+75,rz],[rx,hy-45,rz],[hx,hy,rz],[hx,hy,rz-60],24);
+   const riserPath=[[rx,ry,mixer[2]],...bend,...arm.slice(1),[hx,hy,hz+th]];
+   emit('rain-riser-and-arm',silver,tube(riserPath,10,20),'metal');
+   const disc=(r,zz)=>Array.from({length:64},(_,i)=>[hx+r*Math.cos(i*2*Math.PI/64),hy+r*Math.sin(i*2*Math.PI/64),zz]);
+   const outerBottom=disc(rr,hz),outerTop=disc(rr,hz+th),innerBottom=disc(rr-7,hz),recessed=disc(rr-7,hz+1);
+   emit('rain-head-rim',silver,[...sides(outerBottom,outerTop),...sides(innerBottom,outerBottom),...sides(recessed,innerBottom),...triangulateFace([outerTop],[0,0,1])],'metal');
+   emit('rain-head-spray-plate',[44,45,43,255],triangulateFace([recessed],[0,0,-1]),'spray-plate');
+   const jets=[];
+   for(let i=0;i<5;i++){const radius=(i+1)*(rr-16)/5,N=8+i*6;for(let j=0;j<N;j++){const a=j*2*Math.PI/N,cx=hx+radius*Math.cos(a),cy=hy+radius*Math.sin(a),Z=hz-.8;
+    for(let k=0;k<8;k++){const a=k*Math.PI/4,b=(k+1)*Math.PI/4;jets.push([[cx,cy,Z],[cx+1.6*Math.cos(b),cy+1.6*Math.sin(b),Z],[cx+1.6*Math.cos(a),cy+1.6*Math.sin(a),Z]]);}
+   }}
+   emit('rain-head-jets',[93,95,91,255],jets,'spray-nozzles');
+   const mw=p2.working_mixer_half_width_mm,mr=p2.working_mixer_radius_mm,my=mixer[1],mz=mixer[2],mx=mixer[0];
+   emit('mixer-bar',silver,tube([[mx-mw,my,mz],[mx+mw,my,mz]],mr,24),'metal');
+   for(const sign of [-1,1]){
+    const xx=mx+sign*mw;
+    emit('mixer-control-'+(sign<0?'left':'right'),silver,tube([[xx,my,mz],[xx+sign*24,my,mz]],mr+4,32),'metal');
+    const anchor=mx+sign*(mw-35);
+    emit('mixer-wall-union-'+(sign<0?'left':'right'),silver,[...tube([[anchor,y,mz],[anchor,y+5,mz]],28,32),...tube([[anchor,y+5,mz],[anchor,my,mz]],12,20)],'metal');
+   }
+   const hp=enclosureState.handle_point_mm,normal=enclosureState.handle_outward_xy,hr=p2.working_handle_half_height_mm,hc=floor+p2.working_handle_center_height_mm;
+   const path=Array.from({length:25},(_,i)=>{const t=i/24,off=6+p2.working_handle_projection_mm*Math.sin(Math.PI*t);return [hp[0]+off*normal[0],hp[1]+off*normal[1],hc-hr+2*hr*t];});
+   const anchors=[0,path.length-1].map(i=>[hp[0],hp[1],path[i][2]]);
+   emit('curved-sliding-handle',silver,[...tube(path,p2.working_handle_radius_mm,20),...tube([anchors[0],path[0]],p2.working_handle_radius_mm,20),...tube([anchors[1],path.at(-1)],p2.working_handle_radius_mm,20)],'metal');
+   const sw=p2.working_shelf_width_mm,sd=p2.working_shelf_depth_mm,sx=X-p2.working_shelf_from_far_wall_mm;
+   for(const [i,height] of p2.working_shelf_levels_mm.entries()){
+    const zz=floor+height,lo=sx-sw/2,hi=sx+sw/2,edge=[[lo,y+3],[hi,y+3],[hi,y+sd],[lo,y+sd]];
+    const slab=[...sides(loop(edge,zz-8),loop(edge,zz)),...triangulateFace([loop(edge,zz)],[0,0,1]),...triangulateFace([loop(edge,zz-8)],[0,0,-1])];
+    emit('shelf-board-'+i,[128,103,63,255],slab,'shelf');
+    emit('shelf-rail-'+i,[171,147,98,255],tube([[lo,y+5,zz+24],[lo,y+sd,zz+24],[hi,y+sd,zz+24],[hi,y+5,zz+24]],4,12),'shelf-metal');
+   }
+  }
+
  }
  const bounds=[[x,y,floor],[X,Y,top]];
  assert(top<r.rooms.find(q=>q.id===6).geometry.ceiling.world_z_mm,'SH-10 rail below ceiling');
- c.working_cabin_geometry={source_status:p.source_status,source_refs:p.source_refs,actual_dimensions_mm:null,assembly_bounds_mm:bounds,archive_geometry_bounds_mm:[c.min.slice(),c.max.slice()],footprint_mm:ring,plinth_footprint_mm:plinth,plinth_height_mm:z-floor,tray_floor_z_mm:trayZ,tray_opening_area_mm2:area(drainOuter),drain_center_mm:[...drain,trayZ],upper_guide_bounds_z_mm:[low,top],frame_parts:frameParts,hardware_parts:hardwareParts,surface_ids:ids,field_verified:false};
+ c.working_cabin_geometry={source_status:p.source_status,source_refs:p.source_refs,actual_dimensions_mm:null,assembly_bounds_mm:bounds,archive_geometry_bounds_mm:[c.min.slice(),c.max.slice()],footprint_mm:ring,plinth_footprint_mm:plinth,plinth_height_mm:z-floor,tray_floor_z_mm:trayZ,tray_opening_area_mm2:area(drainOuter),drain_center_mm:[...drain,trayZ],upper_guide_bounds_z_mm:[low,top],frame_parts:frameParts,panel_parts:panelParts,hardware_parts:hardwareParts,enclosure_state:enclosureState,archive_render_replaced:!!enclosure,surface_ids:ids,field_verified:false};
  r.shower_cabin_photo_audit={...c.working_cabin_geometry,source_id:3};
  // Derive elevation extents from the same assembly and component Z levels.
  for(const e of r.elevations.filter(q=>q.geometry?.room_id===6&&['vanity','shower_toilet'].includes(q.geometry.side))){
   const g=e.geometry,pr=g.projection,u=v=>pr.direction===1?v-pr.span_mm[0]:pr.span_mm[1]-v,rect=(l,h,z0,z1)=>[[l,z0],[h,z0],[h,z1],[l,z1],[l,z0]],ux=[u(bounds[0][pr.world_axis]),u(bounds[1][pr.world_axis])].sort((a,b)=>a-b);
   const local=(lo,hi)=>rect(ux[0],ux[1],lo-floor,hi-floor);
-  const detail={id:3,name:'Душевая кабина',kind:'fixture',feature_id:'SH-10-cabin',rings:[local(floor,z),local(z,trayZ),local(low,top),...frameParts.map(q=>{const a=q.footprint_mm.map(v=>u(v[pr.world_axis]));return rect(Math.min(...a),Math.max(...a),q.bounds_z_mm[0]-floor,q.bounds_z_mm[1]-floor);}),...hardwareParts.map(q=>{const a=q.bounds_mm.map(v=>u(v[pr.world_axis]));return rect(Math.min(...a),Math.max(...a),q.bounds_mm[0][2]-floor,q.bounds_mm[1][2]-floor);})],status:p.source_status,source_refs:p.source_refs,field_verified:false};
+  const detail={id:3,name:'Душевая кабина',kind:'fixture',feature_id:'SH-10-cabin',rings:[local(floor,z),local(z,trayZ),local(low,top),...frameParts.map(q=>{const a=q.footprint_mm.map(v=>u(v[pr.world_axis]));return rect(Math.min(...a),Math.max(...a),q.bounds_z_mm[0]-floor,q.bounds_z_mm[1]-floor);}),...panelParts.map(q=>{const a=q.footprint_mm.map(v=>u(v[pr.world_axis]));return rect(Math.min(...a),Math.max(...a),q.bounds_z_mm[0]-floor,q.bounds_z_mm[1]-floor);}),...hardwareParts.map(q=>{const a=q.bounds_mm.map(v=>u(v[pr.world_axis]));return rect(Math.min(...a),Math.max(...a),q.bounds_mm[0][2]-floor,q.bounds_mm[1][2]-floor);})],status:p.source_status,source_refs:p.source_refs,field_verified:false};
   e.geometry.object_details=[...(g.object_details||[]).filter(q=>q.feature_id!=='SH-10-cabin'),detail];
  }
 }
@@ -8181,7 +8249,7 @@ function openDatabase(D,db){
  D.source_records=m.source_records;D.canonical=db;D.root_faces_2018=[];
  const translations=new Map(r.objects.map(o=>[o.id,o.asset_translation_mm||[0,0,0]]));
  const archiveTransforms=new Map(r.objects.filter(o=>o.archive_working_transform).map(o=>[o.id,o.archive_working_transform]));
- const skipObjects=new Set([0,...m.skip_asset_ids]);const point=(p,id)=>{const a=archiveTransforms.get(id);if(a)return p.map((v,j)=>a.target_min_mm[j]+(v-a.source_min_mm[j])*a.scale[j]);const t=translations.get(id)||[0,0,0];return p.map((v,j)=>v+(t[j]||0));};
+ const skipObjects=new Set([0,...m.skip_asset_ids,...(r.shower_cabin_photo_audit?.archive_render_replaced?[3]:[])]);const point=(p,id)=>{const a=archiveTransforms.get(id);if(a)return p.map((v,j)=>a.target_min_mm[j]+(v-a.source_min_mm[j])*a.scale[j]);const t=translations.get(id)||[0,0,0];return p.map((v,j)=>v+(t[j]||0));};
  const dropTriangle=(points,id)=> (m.archive_triangle_exclusions||[]).some(q=>Number(id)===q.asset_id&&points.some(p=>point(p,id)[q.axis]>=q.min_world_mm));
  const archiveColorRules=new Map(r.objects.filter(o=>o.archive_material_color_overrides?.length).map(o=>[o.id,o.archive_material_color_overrides]));
  const archiveTriangleColor=(id,rgba)=>{const rule=archiveColorRules.get(Number(id))?.find(q=>q.archive_rgb.every((v,k)=>rgba[k]===v)&&(q.alpha_max==null||rgba[3]<=q.alpha_max));return rule?[...rule.working_rgb,rgba[3]]:rgba;};
