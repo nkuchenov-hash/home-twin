@@ -1512,7 +1512,22 @@ function verifyCorridorCeiling(db,view){
  assert.ok(j>=0&&next,'Entrance upper footprint source edge');
  const signed=ring=>ring.reduce((n,p,i)=>n+cross(p,ring[(i+1)%ring.length]),0)/2;
  const delta=signed([hi,lo,end,next])*Math.sign(signed(outer))/1e6;
- assert.ok(Math.abs(actual-floor-extra-delta)<1e-8,'Corridor ceiling does not follow existing upper recess and lintel');
+ // Independently derive the bathroom header edge from emitted upper
+ // triangles, not the ceiling audit or the lower doorway polygon.
+ const bh=view.working.surfaces.filter(q=>q.entity_id==='face-3436650'&&q.pts.every(p=>p[2]>z)).flatMap(q=>q.pts).filter(p=>Math.abs(p[2]-Z)<EPS);
+ assert.ok(bh.length,'Corridor bathroom header top missing');
+ const bLo=bh.reduce((a,b)=>a[1]<b[1]?a:b).slice(0,2),bHi=bh.reduce((a,b)=>a[1]>b[1]?a:b).slice(0,2);
+ const bIndex=outer.findIndex((p,i)=>p[1]===bLo[1]&&outer[i+1]&&dist(outer[i+1],bHi)<EPS);
+ assert.ok(bIndex>=0&&bLo[0]===bHi[0],'Corridor bathroom header source edge');
+ const bathDelta=signed([outer[bIndex],bLo,bHi])*Math.sign(signed(outer))/1e6;
+ assert.ok(Math.abs(actual-floor-extra-delta-bathDelta)<1e-8,'Corridor ceiling does not follow both physical lintels and upper recess');
+ const bj=q.bathroom_header_boundary;
+ assert.ok(bj&&Math.abs(bj.ceiling_area_delta_m2-bathDelta)<1e-8,'Corridor bathroom header area audit discrepancy');
+ assert.ok(Math.abs(bj.unresolved_join_mm-dist(outer[bIndex],bLo))<EPS&&!bj.field_verified,'Corridor bathroom header unresolved return');
+ assert.ok([bLo,bHi].every(p=>mesh.some(t=>t.pts.some(v=>dist(v,p)<EPS))),'Corridor ceiling lacks physical bathroom header nodes');
+ const upper=meshSection(view.working.surfaces,Z-.01).edges.filter(e=>e.id==='face-3436650'),edge={a:bLo,b:bHi};
+ assert.ok(Math.abs(coverage(edge,upper).matched_mm-length(edge))<EPS,'Corridor bathroom header not in upper contact');
+
  assert.ok(Math.abs(q.entrance_header_boundary.ceiling_area_delta_m2-delta)<1e-8,'Entrance upper area audit discrepancy');
  assert.equal(q.legacy_anchor_minus_current_floor_mm,m.entrance_zone.working_world_anchor_mm[2]-z);
  assert.equal(q.prior_entry_height_chain_mm,m.upper_entrance_recess.temporary_board.top_z_mm+m.upper_entrance_recess.temporary_board.top_to_ceiling_mm);
