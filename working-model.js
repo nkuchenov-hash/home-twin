@@ -3135,7 +3135,10 @@ function anchorWardrobeToLivingCorner(db){
  w.contour=[[x,origin],[x+survey.width_mm,origin],[x+survey.width_mm,far],[x,far]];
  w.clear_floor_contour=r.floors.find(q=>q.id===wardrobe.geometry.floor_id).rings[0].slice(0,-1);
  w.assumptions.anchor_reference=depth?'solved_owner_depth_chain_provisional_corner_on_cupboard_side':'living_room_left_interior_corner_at_cupboard_side_return';
- w.anchor_reconciliation={previous_y_mm:oldOrigin,corrected_y_mm:origin,shift_y_mm:origin-oldOrigin,source_ref:side.id,status:depth?'solved_from_two_owner_lengths_absolute_corner_unverified':'owner_confirmed_reference_working_world_coordinate'};
+ // Preserve the actual pre-solve source datum on reopening a derived DB.
+ const prior=w.anchor_reconciliation,anchorStatus=depth?'solved_from_two_owner_lengths_absolute_corner_unverified':'owner_confirmed_reference_working_world_coordinate';
+ const sourceOrigin=prior?.source_ref===side.id&&prior.status===anchorStatus&&Math.abs(prior.corrected_y_mm-oldOrigin)<1e-6?prior.previous_y_mm:oldOrigin;
+ w.anchor_reconciliation={previous_y_mm:sourceOrigin,corrected_y_mm:origin,shift_y_mm:origin-sourceOrigin,source_ref:side.id,status:anchorStatus};
  const left=r.elevations.find(q=>q.id==='wardrobe-left'),right=r.elevations.find(q=>q.id==='wardrobe-right');
  const elevation=(a,b)=>[[[a,0],[b,0],[b,survey.height_mm],[a,survey.height_mm]]];
  // The dimension datum is not the start of the actual new partition.
@@ -6180,6 +6183,28 @@ function syncWardrobeCabinetDepth(db){
 }
 
 // Final elevation schedules must not retain stale archival measurements.
+// The continuous sill is finalized by the common exterior-window solver.
+ // Project that final solid onto the same finished-floor dimension datum as
+ // the window elevation; do not retain the pre-solver archive part projection.
+function syncFinalBathroomSillElevation(db){
+ const r=db.records,o=r.photo_objects.find(q=>q.id===1022&&q.room===2);
+ if(!o?.window_sill?.continuous_wooden_solid)return;
+ const e=r.elevations.find(q=>q.id==='bathroom-elevation-window'),m=r.measurements.find(q=>q.room_id===2&&q.label==='Стена с окном');
+ assert(e?.geometry&&m?.a&&m?.b,'Bathroom sill final elevation source');
+ const g=e.geometry,[a,b]=[m.a,m.b],len=Math.hypot(b[0]-a[0],b[1]-a[1]),u=[(b[0]-a[0])/len,(b[1]-a[1])/len];
+ assert(Math.abs(len-g.width)<1e-6&&Math.abs(a[2]-b[2])<1e-6,'Bathroom window elevation physical datum');
+ const parts=o.parts.map(([x,y,z,dx,dy,dz])=>{
+  const span=[[x,y],[x+dx,y],[x+dx,y+dy],[x,y+dy]].map(p=>(p[0]-a[0])*u[0]+(p[1]-a[1])*u[1]);
+  return [Math.max(0,Math.min(...span)),Math.min(len,Math.max(...span)),z-a[2],z+dz-a[2]];
+ }).sort((a,b)=>a[0]-b[0]);
+ assert(parts.length&&parts.every(p=>p.every(Number.isFinite)&&p[1]>p[0]&&p[3]>p[2]),'Bathroom sill projected parts');
+ const [lo,,bottom,top]=parts[0];let hi=parts[0][1];
+ for(const p of parts){assert(p[0]<=hi+1e-6&&Math.abs(p[2]-bottom)<1e-6&&Math.abs(p[3]-top)<1e-6,'Bathroom sill contiguous projected solid');hi=Math.max(hi,p[1]);}
+ assert(Math.abs(top-g.opening.bottom_mm)<1e-6,'Bathroom sill top and window bottom must coincide');
+ const detail={rings:[[[lo,bottom],[hi,bottom],[hi,top],[lo,top]]],kind:'furniture',id:o.id,name:o.name,status:o.geometry_status||'calculated_unverified',projection_source:'final_continuous_window_sill_solid',field_verified:false};
+ g.object_details=g.object_details.flatMap((q,i,all)=>q.id!==o.id?[q]:all.findIndex(v=>v.id===o.id)===i?[detail]:[]);
+ assert(g.object_details.filter(q=>q.id===o.id).length===1,'Bathroom sill elevation single owner');
+}
 function syncFinalElevationSchedules(db){
  const r=db.records;
  const set=(id,label,value,status)=>{
@@ -7674,6 +7699,7 @@ function openDatabase(D,db){
  auditLargeCupboardFoamBlockTopology(db);
  syncLargeCupboardRearLining(db);
  auditLargeCupboardAssembly(db);
+ syncFinalBathroomSillElevation(db);
  syncFinalElevationSchedules(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));

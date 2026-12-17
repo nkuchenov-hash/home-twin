@@ -2099,6 +2099,29 @@ const addedHeader={working:{...view.working,surfaces:[...view.working.surfaces,
  {kind:'wall',entity_id:'synthetic-blocked-passage',pts:[[px,y0,Z-10],[px,y1,Z+10],[px,y0,Z+10]]}]}};
 const blockedPassageContacts=inspectApartmentUpperContacts(db,addedHeader);
 for(const id of [5,9])assert.ok(Math.abs(upperRow(blockedPassageContacts,id).opening_obstructed_mm-pm.opening_width_mm)<EPS,'Upper contact diagnostic missed blocked full-height passage');
+// CORE-P71: compare the final canonical window sill solid with the
+// actual elevation, independently of the projection's implementation.
+function verifyFinalBathroomSillElevation(db){
+ const r=db.records,o=r.photo_objects.find(q=>q.id===1022&&q.room===2),e=r.elevations.find(q=>q.id==='bathroom-elevation-window').geometry;
+ const m=r.measurements.find(q=>q.room_id===2&&q.label==='Стена с окном'),a=m.a,b=m.b;
+ const span=Math.hypot(b[0]-a[0],b[1]-a[1]),direction=[(b[0]-a[0])/span,(b[1]-a[1])/span];
+ const projected=o.parts.flatMap(p=>[0,1].flatMap(i=>[0,1].flatMap(j=>[0,1].map(k=>[(p[0]+i*p[3]-a[0])*direction[0]+(p[1]+j*p[4]-a[1])*direction[1],p[2]+k*p[5]-a[2]]))));
+ const expected=[Math.max(0,Math.min(...projected.map(p=>p[0]))),Math.min(span,Math.max(...projected.map(p=>p[0]))),Math.min(...projected.map(p=>p[1])),Math.max(...projected.map(p=>p[1]))];
+ const rows=e.object_details.filter(q=>q.id===o.id);
+ assert.equal(rows.length,1,'Final bathroom sill must have a single projected outline');
+ const pts=rows[0].rings.flat(),actual=[Math.min(...pts.map(p=>p[0])),Math.max(...pts.map(p=>p[0])),Math.min(...pts.map(p=>p[1])),Math.max(...pts.map(p=>p[1]))];
+ assert.ok(actual.every((x,i)=>Math.abs(x-expected[i])<EPS),'Bathroom sill elevation diverges from final canonical solid');
+ assert.ok(Math.abs(actual[3]-e.opening.bottom_mm)<EPS,'Bathroom sill elevation top differs from window bottom');
+ return {entity_id:o.id,bounds_mm:actual,field_verified:false};
+}
+report.final_bathroom_sill_elevation=verifyFinalBathroomSillElevation(db);
+assert.deepEqual(verifyFinalBathroomSillElevation(reopened),report.final_bathroom_sill_elevation);
+const brokenSill=JSON.parse(JSON.stringify(db.records.elevations.find(q=>q.id==='bathroom-elevation-window')));
+brokenSill.geometry.object_details.find(q=>q.id===1022).rings[0][0][1]-=5;
+assert.throws(()=>verifyFinalBathroomSillElevation({...db,records:{...db.records,elevations:db.records.elevations.map(q=>q.id===brokenSill.id?brokenSill:q)}}),/diverges from final canonical solid/);
+const anchor=state=>state.records.rooms.find(q=>q.id===9).working.anchor_reconciliation;
+assert.deepEqual(anchor(reopened),anchor(db),'Wardrobe source anchor history must survive reopening');
+report.wardrobe_anchor_reopen=anchor(db);
 console.error('APARTMENT_UPPER_CONTACTS '+JSON.stringify(report.apartment_upper_contacts.map(({gaps,...q})=>q)));
 
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
