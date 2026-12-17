@@ -7550,6 +7550,55 @@ function reconstructKitchenDining(db){
  assert(old,'K11 archive group');old.current_model=false;old.source_status='superseded_photo_representation';old.render_suppressed_by=T.id;db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,old.id])];r.photo_objects=[...r.photo_objects.filter(q=>q.feature_id!==p.id),...made];p.runtime_audit={ids:[...ids],floor_z_mm:z,archive_id:old.id,wall_clearance_mm:x-west,field_verified:false,photo_match_verified:false};
 }
 
+// K12: visible wood board and heating fixtures, derived from existing
+// aperture and photo; never substitute these estimates for owner dimensions.
+function reconstructKitchenWindowZone(db){
+ const r=db.records,p=r.kitchen_geometry_audit?.window_zone_reconstruction;if(!p)return;
+ const s=p.sill,old=r.objects.find(q=>q.id===s.archive_id),frame=r.objects.find(q=>q.id===s.frame_archive_id);
+ const support=r.architecture.find(q=>q.id===s.support_face_id),wall=r.architecture.find(q=>q.id==='face-3440219');
+ const room=r.rooms.find(q=>q.id===7),floor=r.architecture.find(q=>q.id==='face-'+room.geometry.floor_id);
+ assert(old&&frame&&support&&wall&&floor,'K12 canonical window sources');
+ const pts=support.triangles.flat(),[lo,hi]=ext(pts,0),[wallY,supportEnd]=ext(pts,1),base=pts[0][2],floorZ=floor.triangles[0][0][2];
+ const west=room.geometry.bounds[0],ceiling=room.geometry.ceiling.world_z_mm;
+ assert(pts.every(q=>q[2]===base)&&wall.triangles.flat().every(q=>q[1]===wallY),'K12 shared sill and wall planes');
+ const ids=new Set([s.id,p.radiator.id,p.pipes.id]),made=[];
+ function add(id,name,parts,roles,extra={}){
+  assert(parts.every(q=>q.slice(0,6).every(Number.isFinite)&&q.slice(3,6).every(v=>v>0)),'K12 positive geometry '+id);
+  assert(r.photo_objects.every(q=>q.id!==id||q.feature_id===p.id),'K12 stable id '+id);
+  const min=[0,1,2].map(i=>Math.min(...parts.map(q=>q[i]))),max=[0,1,2].map(i=>Math.max(...parts.map(q=>q[i]+q[i+3]))),ring=[[min[0],min[1]],[max[0],min[1]],[max[0],max[1]],[min[0],max[1]]];
+  const obj={id,room:7,name,category:'fixture',feature_id:p.id,source_refs:p.source_refs.slice(),status:'photo_reference_reconstruction',source_status:p.status,geometry_status:p.status,dimension_status:'calculated_unverified',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'fixture',plan_role:'fixture',plan_rings:[ring],preview_bounds:[min,max],parts,part_roles:roles,...extra};
+  made.push(obj);
+  for(const e of r.elevations.filter(q=>q.geometry?.faces?.includes(3440219))){
+   const origin=ext(wall.triangles.flat(),0)[0],rect=(a,b,c,d)=>[[a-origin,c],[b-origin,c],[b-origin,d],[a-origin,d],[a-origin,c]];
+   e.geometry={...e.geometry,object_details:[...(e.geometry.object_details||[]).filter(q=>q.id!==id&&q.id!==s.archive_id),{id,name,kind:'fixture',rings:[rect(min[0],max[0],min[2],max[2])],facade_parts:parts.map((q,i)=>({role:roles[i],ring:rect(q[0],q[0]+q[3],q[2],q[2]+q[5])})),status:p.status}]};
+  }
+  return obj;
+ }
+ const front=old.min[1],rear=frame.min[1],th=old.max[2]-old.min[2],top=base+th;
+ assert(front<wallY&&rear>wallY&&rear<=supportEnd&&th>0,'K12 board meets original frame and reveal');
+ const ring=[[lo,front],[hi,front],[hi,rear],[lo,rear]];
+ add(s.id,'Деревянный подоконник кухни',[[lo,front,base,hi-lo,rear-front,th,s.material.fallback_css]],['wood_sill_board'],{supersedes_archive_ids:[s.archive_id],window_sill_shell:{rects:[[lo,front,hi,rear,'long_x']],boundary:ring,hole_boundaries:[],z0:base,z1:top,material:s.material},window_sill:{parent_window_id:3439242,working_projection_mm:wallY-front,working_reveal_depth_mm:rear-wallY,actual_dimensions_mm:null}});
+ old.current_model=false;old.source_status='superseded_photo_representation';old.render_suppressed_by=s.id;db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,s.archive_id])];
+ const R=p.radiator,x=lo+R.from_window_left_mm,z=floorZ+R.above_floor_mm,W=R.width_mm,H=R.height_mm,D=R.depth_mm,back=wallY-R.wall_gap_mm,y=back-D;
+ assert(x>lo&&x+W<hi&&z+H<base&&R.ribs>0,'K12 radiator fits below existing aperture');
+ const parts=[],roles=[],put=(a,b,c,w,d,h,col,role,meta)=>{parts.push([a,b,c,w,d,h,col,...(meta?[meta]:[])]);roles.push(role);};
+ put(x,y+12,z,W,D-12,H-18,'#d7d4ca','panel');
+ for(let i=0;i<R.ribs;i++){const pitch=W/R.ribs;put(x+i*pitch+pitch*.13,y,z+22,pitch*.68,12,H-44,'#e5e1d8','pressed_vertical_rib');}
+ put(x,y+4,z+H-18,W,D-8,18,'#d2d0c7','top_grille');
+ for(let i=0;i<2;i++)put(x+65+i*(W-130),back,z+140,24,R.wall_gap_mm,32,'#c7c4bc','wall_mount');
+ add(R.id,'Белый панельный радиатор кухни',parts,roles,{source_refs:['K-photo-06','face-3440219'],radiator_actual_profile:null});
+ const P=p.pipes,dp=P.diameter_mm,pipeParts=[],pipeRoles=[],pipeY=wallY-P.wall_offset_mm-dp/2;
+ for(let i=0;i<P.west_offsets_mm.length;i++){
+  const px=west+P.west_offsets_mm[i],low=floorZ+P.lower_visible_above_floor_mm[i];
+  pipeParts.push([px-dp/2,pipeY,low,dp,dp,ceiling-low,'#dedbd0',{shape:'cylinder',axis:'z'}]);pipeRoles.push('visible_vertical_pipe');
+ }
+ add(P.id,'Две видимые отопительные трубы кухни',pipeParts,pipeRoles,{source_refs:['K-photo-06','face-3440219'],hidden_routing:null,plan_rings:pipeParts.map(q=>[[q[0],q[1]],[q[0]+q[3],q[1]],[q[0]+q[3],q[1]+q[4]],[q[0],q[1]+q[4]]])});
+ const intersects=(a,b)=>[0,1,2].every(i=>Math.min(a[i]+a[i+3],b[i]+b[i+3])-Math.max(a[i],b[i])>1e-6);
+ for(const a of made)for(const b of r.photo_objects.filter(q=>q.room===7&&!ids.has(q.id)))for(const A of a.parts)for(const B of b.parts)assert(!intersects(A,B),'K12 fixture intersects existing object '+a.id+'/'+b.id);
+ r.photo_objects=[...r.photo_objects.filter(q=>q.feature_id!==p.id),...made];
+ p.runtime_audit={ids:[...ids],sill_width_mm:hi-lo,sill_depth_mm:rear-front,sill_thickness_mm:th,sill_front_projection_mm:wallY-front,frame_contact_residual_mm:rear-frame.min[1],floor_to_sill_mm:base-floorZ,field_verified:false,photo_match_verified:false};
+}
+
 function reconstructKitchenUpperStorage(db){
  const r=db.records,a=r.kitchen_geometry_audit,p=a?.upper_storage_reconstruction,s=a?.cabinet_reconstruction;if(!p)return;
  const face=id=>r.architecture.find(q=>q.id===id),g=face(s.wall_face_ids.sink).triangles.flat(),c=face(s.wall_face_ids.cooking).triangles.flat();
@@ -8804,6 +8853,7 @@ function openDatabase(D,db){
  reconstructKitchenMajorAppliances(db);
  reconstructKitchenEntryAccessories(db);
  reconstructKitchenDining(db);
+ reconstructKitchenWindowZone(db);
  reconstructShowerVanityCabinet(db);
  reconstructShowerVanityWorktop(db);
  reconstructShowerCabinPhoto(db);

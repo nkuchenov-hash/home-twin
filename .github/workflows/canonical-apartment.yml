@@ -76,3 +76,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate K06 cabinet identities, geometry and source isolation
         run: node tests/kitchen-cabinetry.mjs
+
+      - name: Validate K12 derived window-zone fixtures and source material
+        run: node tests/kitchen-window-zone.mjs

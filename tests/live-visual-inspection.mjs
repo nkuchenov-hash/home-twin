@@ -183,6 +183,21 @@ try{
    for(const v of k.views){assert.equal(v.state.glError,0);fs.writeFileSync(path.join(out,'kitchen-cabinets-'+v.name+'.png'),png(v.capture));}
    record('kitchen-cabinetry-focused',{units:k.units,keep:k.keep,worktop:k.worktop,appliances:k.appliances,extra:k.extra,views:k.views.map(v=>({name:v.name,state:v.state}))});
   }
+  if(db.records.kitchen_geometry_audit?.window_zone_reconstruction){
+   stage='K12 actual window-zone buffers and photo-directed view';
+   const k=await frame.evaluate(()=>{
+    const a=window.homeTwinInspection,r=window.twinGeometry.database.records,p=r.kitchen_geometry_audit.window_zone_reconstruction;
+    a.selectRoom(7);
+    const [x,y,X,Y]=r.rooms.find(q=>q.id===7).geometry.bounds,z=r.architecture.find(q=>q.id==='face-3440128').triangles[0][0][2];
+    const objects=p.runtime_audit.ids.map(id=>({id,meshes:a.meshes(id),bounds:r.photo_objects.find(q=>q.id===id).preview_bounds}));
+    const state=a.camera({pos:[x+1110,y+1150,z+1450],yaw:Math.PI/2,pitch:-.02,fov:78});
+    return {objects,archive:a.meshes(p.sill.archive_id),state,capture:a.capture({reuseRenderedFrame:true})};
+   });
+   assert.equal(k.state.glError,0);assert.ok(!k.archive.some(m=>m.visible&&m.vertices>0),'K12 duplicate old sill');
+   for(const o of k.objects){const meshes=o.meshes.filter(m=>m.visible&&m.vertices>0);assert.equal(meshes.length,1,'K12 unique visible mesh '+o.id);const m=meshes[0];for(let i=0;i<3;i++){assert.ok(Math.abs(m.min[i]-o.bounds[0][i])<.1,'K12 GPU min '+o.id+'/'+i);assert.ok(Math.abs(m.max[i]-o.bounds[1][i])<.1,'K12 GPU max '+o.id+'/'+i);}}
+   assert.ok(k.objects[0].meshes.some(m=>m.visible&&m.vertices>500&&new Set(m.sampleVertexColors).size>3),'K12 wood colors emitted');
+   fs.writeFileSync(path.join(out,'kitchen-window-zone.png'),png(k.capture));record('kitchen-window-zone',{objects:k.objects,archive:k.archive,state:k.state});
+  }
   report.liveChecked=true;report.geometryGate='not-evaluated-kitchen-material-only';report.photoMatch='not-verified';
  }else{
  stage='verify owner-removed office archive geometry';
