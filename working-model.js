@@ -8521,5 +8521,13 @@ function isHideableFurniture(o){
  if(o.visibility_role!=null)return o.visibility_role==='furniture';
  return o.category==='furniture'||o.plan_role==='furniture';
 }
-window.HomeTwinWorking={continuousLeafJambClearance,entryTileModule,completeEntryBaseboards,entryConstraints,syncEntryProjections,isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,triangulateWallComponentUnion,verticalPrismSection,verticalPrismTriangles,balconyApertureSlice,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
+// Drawing roles classify the same canonical geometry, not separate objects.
+function drawingProjectionRole(o,view){
+ const role=o?.plan_role;
+ if(!['furniture','fixed_equipment','visual_only','overhead','inset'].includes(role))return null;
+ if(view==='elevation')return role==='visual_only'?null:'outline';
+ if(view==='plan')return role==='overhead'?'overhead':role==='furniture'||role==='fixed_equipment'?'outline':null;
+ return null;
+}
+window.HomeTwinWorking={drawingProjectionRole,continuousLeafJambClearance,entryTileModule,completeEntryBaseboards,entryConstraints,syncEntryProjections,isHideableFurniture,smoothUpholsteryVertices,correctWardrobeOpening,compile,makeDatabase,openDatabase,triangulateFace,calculateDatabase,rightWallSurfaces,triangulateWallComponentUnion,verticalPrismSection,verticalPrismTriangles,balconyApertureSlice,windowFaces,cylinderFaces,windowVertical,compileExteriorSections,completeOfficeDetails,rectangleOutline,officeMeasurementAudit};
 })();

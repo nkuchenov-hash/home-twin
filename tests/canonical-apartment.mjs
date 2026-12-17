@@ -753,8 +753,22 @@ assert.deepEqual(restoredShelf.owner_measurements_mm,{width:720,depth:293,overal
 assert.deepEqual(restoredShelf.actual_dimensions_mm,[293,720,1730]);
 assert.ok(restoredShelf.preview_bounds[1].every((v,i)=>Math.abs(v-restoredShelf.preview_bounds[0][i]-[293,720,1730][i])<.001),'Restored shelf geometry differs from measurements');
 // Architectural plans are not interior decoration inventories. Retain the objects in 3D.
-const planRoles=new Set(['furniture','fixed_equipment','visual_only']);
+const planRoles=new Set(['furniture','fixed_equipment','visual_only','overhead','inset']);
 assert.ok(r.photo_objects.every(o=>planRoles.has(o.plan_role)),'Photo object lacks canonical drawing visibility');
+for(const o of r.photo_objects){
+ const role=engine.drawingProjectionRole(o,'plan'),elevation=engine.drawingProjectionRole(o,'elevation');
+ if(o.plan_role==='overhead'){
+  assert.equal(role,'overhead');assert.ok(o.plan_rings?.length&&o.parts?.length,'Overhead projection must have canonical geometry');
+ }else if(o.plan_role==='inset'){
+  assert.equal(role,null);assert.ok(r.photo_objects.some(p=>p.id===o.parent_cabinet_id&&p.room===o.room&&p.plan_role==='furniture'),'Inset must have a visible host footprint');
+ }else if(o.plan_role==='visual_only'){assert.equal(role,null);assert.equal(elevation,null);}
+ else assert.equal(role,'outline');
+ if(o.plan_role!=='visual_only')assert.equal(elevation,'outline');
+ if(['overhead','inset'].includes(o.plan_role))assert.ok(r.elevations.some(e=>e.geometry?.object_details?.some(d=>d.id===o.id&&d.rings?.length)),'Missing canonical elevation projection '+o.id);
+}
+assert.equal(engine.drawingProjectionRole({plan_role:'unknown'},'plan'),null);
+assert.equal(engine.drawingProjectionRole({plan_role:'unknown'},'elevation'),null);
+
 const visualOnlyNames=['Синий ковёр','Две картины за спинкой дивана','Подвесной светильник'];
 for(const name of visualOnlyNames){
  const o=photoOffice.find(x=>x.name===name);
@@ -1621,7 +1635,9 @@ for(const symbol of r.plan_features.filter(f=>f.kind==='door_opening_symbol'&&f.
 }
 assert.ok(loader.includes("Петли слева из кабинета (справа из коридора), внутрь к стене"),'Door properties do not reflect confirmed answer');
 
-assert.ok(loader.includes("!['furniture','fixed_equipment'].includes(o.plan_role)"),'Shared 2D plan does not filter decorative objects');
+assert.ok(loader.includes("drawingProjectionRole(o,'plan')")&&loader.includes("drawingProjectionRole(o,'elevation')"),'Drawing must use canonical role policy in both views');
+assert.ok(loader.includes("...($('photoobjects').checked?(wg?.object_details||[])"),'Elevation object projection must not depend on custom wall details');
+assert.ok(loader.includes('overhead-projection')&&loader.includes('stroke-dasharray:5 3'),'Overhead projection must not be a filled floor footprint');
 assert.ok(loader.includes("(wg.object_details||[]).filter(d=>P.objects.some"),'Wall elevations do not filter decorative objects');
 assert.ok(loader.includes("o.status==='planned_not_delivered'"),'Planned sofa lacks explicit source status on shared 2D plan');
 assert.ok(loader.includes("d.width+' × '+d.depth"),'Sofa nominal dimensions missing from common object properties');
