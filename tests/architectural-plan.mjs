@@ -1840,6 +1840,21 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
     near(c.working_length_residual_mm,O-wall-c.required_length_from_confirmed_relative_alignment_mm);
     near(c.approximate_chain_residual_mm,owner-c.required_length_from_confirmed_relative_alignment_mm);
     assert.equal(q.absolute_world_coordinates_measured,false);
+    if(D.survey.side_window.frame_width_observation?.source_status==='owner_confirmed_exact'){
+     const side=D.survey.side_window,b=c.datum_resolution;
+     const sideLength=side.end_corner_to_window_mm+side.frame_width_mm+side.window_to_entrance_wall_mm;
+     const conditional=D.survey.living_main_zone_depth.value_mm+wardrobe+s.casing_outer_to_outer_depth_mm-span-s.office_installation_depth_mm+alignment.offset_mm-sideLength;
+     near(b.conditional_length_difference_mm,conditional);
+     near(b.side_chain_near_minus_door_wall_if_shared_far_and_casing_datum_mm,conditional);
+     near(b.casing_minus_wardrobe_datum_if_side_chain_same_end_planes_mm,conditional);
+     assert.equal(b.assumption_field_verified,false);
+     assert.equal(b.actual_side_chain_near_minus_door_wall_mm,null);
+     assert.equal(b.actual_side_chain_far_minus_door_wall_mm,null);
+     assert.equal(b.actual_casing_minus_wardrobe_datum_mm,null);
+     assert.equal(b.geometry_translation_authorized,false);
+     assert.ok(b.source_observation_ids.includes('HT-Z2-B01-06'));
+     assert.equal(b.status,Math.abs(conditional)<1e-6?'conditional_chain_closes_endpoints_unverified':'owner_advice_required_on_physical_endpoint_identity');
+    }
    }
    assert.equal(a.field_verified,false);return a;
   };

@@ -2973,6 +2973,24 @@ function auditLivingMeasuredCasingPlanes(db){
      assert(side.frame_width_observation.value_mm===side.frame_width_mm,'Confirmed side-window width source mismatch');
      const chain=components.reduce((a,b)=>a+b,0);
      closure.confirmed_component_chain={observation_id:side.frame_width_observation.id,components_mm:components,total_mm:chain,required_common_datum_length_mm:closure.required_length_from_confirmed_relative_alignment_mm,residual_mm:chain-closure.required_length_from_confirmed_relative_alignment_mm,direct_room_length_measured:false,field_verified:false,status:'unresolved_reference_chain_conflict'};
+     // B01: expose the unproved endpoint identity, not a new measured offset.
+     // With a common far plane, side-near minus door-near equals the
+     // conditional chain difference only IF casing and wardrobe datum coincide.
+     const difference=closure.required_length_from_confirmed_relative_alignment_mm-chain;
+     closure.datum_resolution={
+      id:'HT-Z2-B01-07',
+      assumption:'wardrobe_reference_equals_living_room_casing_outer_plane_and_side_chain_uses_same_finished_end_planes',
+      assumption_field_verified:false,
+      conditional_length_difference_mm:difference,
+      side_chain_near_minus_door_wall_if_shared_far_and_casing_datum_mm:difference,
+      casing_minus_wardrobe_datum_if_side_chain_same_end_planes_mm:difference,
+      actual_side_chain_near_minus_door_wall_mm:null,
+      actual_side_chain_far_minus_door_wall_mm:null,
+      actual_casing_minus_wardrobe_datum_mm:null,
+      geometry_translation_authorized:false,
+      source_observation_ids:[s.length_reference.photo_observation.id,o.measurement_observation.id,o.office_casing_span_observation.id,o.office_installation_depth_observation.id,alignment.id,side.frame_width_observation.id],
+      status:Math.abs(difference)<1e-6?'conditional_chain_closes_endpoints_unverified':'owner_advice_required_on_physical_endpoint_identity'
+     };
     }
    }
    r.living_measured_casing_audit.office_installation_depth={observation_id:o.office_installation_depth_observation.id,source_ids:[officeId,faceId,floor.id],observed_mm:observed,actual_mm:inner-office,residual_mm:inner-office-observed,points_xy_mm:[[ext(get(officeId),0)[1],office],[ext(get(officeId),0)[1],inner]],actual_inner_wall_y_mm:inner,actual_corridor_casing_y_mm:office,actual_corridor_jamb_face_y_mm:hallJambY,working_casing_projection_mm:projection,required_casing_if_inner_fixed_y_mm:inner-observed,required_casing_displacement_if_inner_fixed_mm:inner-observed-office,required_finished_wall_if_casing_fixed_y_mm:office+observed,required_finished_wall_if_joint_chain_y_mm:requiredInner,required_office_length_if_common_facade_mm:window-requiredInner,working_office_length_mm:officeLength,conditional_length_delta_mm:window-requiredInner-officeLength,longitudinal_closure:closure,required_living_casing_y_mm:required-A,required_office_casing_y_mm:targetOfficeCasing,world_anchor_status:'conditional_common_facade_and_wardrobe_datum_not_field_verified',field_verified:false};

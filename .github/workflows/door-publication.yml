@@ -2,6 +2,16 @@ name: Published door verification
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'AGENTS.md'
+      - 'README.md'
+      - 'HOME_TWIN_MASTER_PLAN.md'
+      - 'LIVING_ROOM_CORRIDOR_REPAIR_PLAN.md'
+      - 'KITCHEN_REALISM_PLAN.md'
+      - 'SHOWER_REALISM_PLAN.md'
+      - 'BEDROOM_REALISM_PLAN.md'
+      - 'GEOMETRY_SOURCE_MAP.md'
+      - 'STABILIZATION.md'
   workflow_dispatch:
 permissions:
   contents: read

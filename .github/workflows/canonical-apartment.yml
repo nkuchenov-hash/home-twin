@@ -2,6 +2,16 @@ name: Canonical apartment geometry
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'AGENTS.md'
+      - 'README.md'
+      - 'HOME_TWIN_MASTER_PLAN.md'
+      - 'LIVING_ROOM_CORRIDOR_REPAIR_PLAN.md'
+      - 'KITCHEN_REALISM_PLAN.md'
+      - 'SHOWER_REALISM_PLAN.md'
+      - 'BEDROOM_REALISM_PLAN.md'
+      - 'GEOMETRY_SOURCE_MAP.md'
+      - 'STABILIZATION.md'
   pull_request:
     branches: [main]
   workflow_dispatch:
