@@ -278,3 +278,14 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
  for(const id of ids){const k=by(id);check(k.field_verified===false&&k.actual_dimensions_mm===null&&eq(k,repeat.d.records.photo_objects.find(x=>x.id===id)),'K10 provenance/determinism '+id);}
  const m=open(d=>{d.records.kitchen_geometry_audit.entry_accessories_reconstruction.owner_request.basket_width_mm-=10;});check(near(m.d.records.photo_objects.find(x=>x.id===17131).preview_bounds[1][1]-by(17131).preview_bounds[1][1],-10)&&eq(m.d.records.photo_objects.find(x=>x.id===17130),fridge),'K10 independent basket mutation');const dims=k=>k.preview_bounds[1].map((v,i)=>v-k.preview_bounds[0][i]);check(dims(fridge).every((v,i)=>near(v,[590,590,2000][i])),'K10-Q01 fridge exact outer envelope incl handle');for(const id of [17131,17132,17133]){const k=by(id);check(dims(k).every((v,i)=>near(v,[141,500,440][i]))&&near(hi-k.preview_bounds[1][1],7),'K10-Q01 basket profile and clearance '+id);}console.log('K10 refrigerator identity, three baskets, two rails, magnetic strip, socket plates, collisions and mutation PASS');
 }
+
+{
+ const p=a.d.records.kitchen_geometry_audit.dining_reconstruction,ids=p.runtime_audit.ids,table=by(17140),old=a.d.records.objects.find(q=>q.id===88),near=(a,b)=>Math.abs(a-b)<1e-6;
+ check(ids.length===6&&new Set(ids).size===6&&old.current_model===false&&old.render_suppressed_by===17140&&a.d.meta.skip_asset_ids.includes(88),'K11 six independent objects and suppressed archive group');
+ check(table.part_roles.filter(x=>x==='table_leg').length===4&&table.part_roles.includes('tabletop'),'K11 actual table geometry');
+ for(const id of [17141,17142,17143,17144]){const k=by(id);check(k.part_roles.filter(x=>x==='back_slat').length===3&&k.part_roles.includes('green_seat_cushion'),'K11 ladder back and cushion '+id);}
+ check(by(17145).parts.find((q,i)=>by(17145).part_roles[i]==='round_stool_seat')[7].shape==='cylinder','K11 round stool');
+ for(const id of ids){const k=by(id);check(k.actual_dimensions_mm===null&&k.field_verified===false&&near(k.preview_bounds[0][2],o.floor_z_mm)&&eq(k,repeat.d.records.photo_objects.find(x=>x.id===id)),'K11 provenance/contact/reopen '+id);}
+ const m=open(d=>{d.records.kitchen_geometry_audit.dining_reconstruction.owner_request.table_height_mm=750;});check(near(m.d.records.photo_objects.find(q=>q.id===17140).preview_bounds[1][2]-table.preview_bounds[1][2],10)&&eq(m.d.records.photo_objects.find(q=>q.id===17131),by(17131)),'K11 independent table mutation');
+ console.log('K11 table, chairs, green cushions, round stool, shared floor, solid clearance and mutation PASS');
+}
