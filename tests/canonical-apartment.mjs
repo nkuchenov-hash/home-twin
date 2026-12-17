@@ -1163,7 +1163,36 @@ const tub=r.objects.find(q=>q.id===1),tubSurfaces=r.architecture.filter(q=>q.id.
 assert.equal(tubSurfaces.length,4,'Tub, drain rim, drain opening and overflow must exist');assert.ok(geometry.skipObjects.has(1),'Old tub must not render together with new bowl');
 assert.ok(tubSurfaces.every(q=>q.field_verified===false&&q.source_object_id===1));assert.ok(tubSurfaces.flatMap(q=>q.triangles.flat()).every(p=>p.every((v,i)=>v>=tub.min[i]-.001&&v<=tub.max[i]+.001)),'Tub mesh outside archive envelope');
 assert.ok(tubSurfaces[0].triangles.length>1000,'Tub bowl must be rounded and hollow');
-assert.ok(read('office-update-loader.js').includes("id:walkGroup==='bathroom-tub'?1:0"),'New tub must remain individually addressable');
+// Verify actual canonical WebGL batch identity, not the exact spelling of
+// the former two-branch conditional. Additional reconstructed fixtures must
+// never invalidate the bath assertion or collide with the archive object.
+{
+ const source=read('office-update-loader.js');
+ const mapping=source.match(/batches\.push\(\{id:(walkGroup[^,]+),buf,n:canonicalTriangles\.length/);
+ assert.ok(mapping,'Canonical batch identity mapping missing');
+ const batchId=new Function('walkGroup','return '+mapping[1]);
+ const walkModule={exports:{}};
+ new Function('module',read('walk-camera.js'))(walkModule);
+ const classify=walkModule.exports.surfaceGroup;
+ assert.equal(batchId('main'),0);
+ assert.equal(batchId('bathroom-floor'),0);
+ assert.equal(batchId('bathroom-tub'),1,'New tub must remain individually addressable');
+ assert.ok(source.includes("/^bathroom-tub-photo-/.test(face.entity_id||'')?'bathroom-tub'"),'Bath surfaces must use the dedicated group');
+ const expected=new Map([['bathroom-tub-photo-',1],['shower-cabin-photo-',3],...([4,5,6,83,84].map(id=>['shower-fixture-photo-'+id+'-',id]))]);
+ const active=result.working.surfaces;
+ for(const [prefix,id] of expected){
+  const surfaces=active.filter(f=>f.entity_id.startsWith(prefix));
+  if(!surfaces.length){
+   assert.ok(id!==1&&!(id===3&&r.shower_cabin_photo_audit?.archive_render_replaced),'Missing reconstructed surfaces '+id);
+   continue;
+  }
+  assert.ok(geometry.skipObjects.has(id),'Duplicate active archive object '+id);
+  for(const f of surfaces){
+   const group=id===1?'bathroom-tub':classify(f);
+   assert.equal(batchId(group),id,'Incorrect canonical GPU object identity '+f.entity_id);
+  }
+ }
+}
 for(const id of [1015,1016,1017,1018])assert.ok(audit.checked_object_ids.includes(id),'Bathroom fixture missing '+id);
 assert.equal(audit.collision_candidates.length,0,'Fixture volume collisions');
 assert.equal(audit.outside_footprint_candidates.length,0,'Fixture outside bathroom footprint');

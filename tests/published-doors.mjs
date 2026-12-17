@@ -189,7 +189,9 @@ try {
  }
  assert.ok(livingMotion.collision&&livingMotion.collision.field_verified===false,'Missing living door clearance diagnostic');
  result.livingMotion=livingMotion;
- await page.screenshot({path:out+'/living-door-open.png',animations:'disabled',timeout:30000});
+ // The unlocked production WebGL scene can take longer to capture on
+ // software-rendered CI. Keep the actual screenshot mandatory and bounded.
+ await page.screenshot({path:out+'/living-door-open.png',animations:'disabled',timeout:120000});
 
  // Zone 5: actual cupboard/wardrobe context. Both cameras stay in
  // the clean floor and furniture remains present. A covered contact is
