@@ -8122,6 +8122,39 @@ function reconstructShowerCabinPhoto(db){
 
 /* SH-13: reconstruct only visible wooden access-panel geometry.
  * Concealed apertures and services remain unknown. */
+function restoreShowerHooksPhoto(db){
+ const r=db.records,a=r.shower_hooks_photo_audit;if(!a)return;
+ const ids=new Set(a.hooks.map(q=>q.id));r.photo_objects=r.photo_objects.filter(q=>!ids.has(q.id));
+ r.elevations=r.elevations.map(e=>e.geometry?.object_details?.some(q=>ids.has(q.id))?{...e,geometry:{...e.geometry,object_details:e.geometry.object_details.filter(q=>!ids.has(q.id))}}:e);
+ delete r.shower_hooks_photo_audit;
+}
+function reconstructShowerHooksPhoto(db){
+ const r=db.records,s=db.survey.photo_surveys.find(q=>q.feature_id==='shower-photo-survey-2026-12-16'),p=s?.observed_features.find(q=>q.id==='shower-accessories-observed')?.working_hook_profile;if(!p)return;
+ const floor=r.shower_vanity_worktop_audit.floor_z_mm,room=r.rooms.find(q=>q.id===6),holder=r.objects.find(q=>q.id===p.existing_paper_holder_archive_id),hooks=[];
+ const plane=(id,axis)=>{const a=r.architecture.find(q=>q.id===id),v=a&&ext(a.triangles.flat(),axis);assert(v&&Math.abs(v[1]-v[0])<1e-5,'SH-13 hook planar reference '+id);return v[0];};
+ assert(holder&&p.actual_dimensions_mm===null&&p.actual_coordinates_mm===null&&!p.field_verified,'SH-13 hook provenance and retained paper holder');
+ for(const h of p.hooks){
+  assert(!r.photo_objects.some(q=>q.id===h.id)&&!r.objects.some(q=>q.id===h.id),'SH-13 duplicate hook');
+  const w=plane(h.wall_face_id,0),y=plane(h.side_face_id,1)+h.side_offset_mm,z=floor+h.height_above_floor_mm,dir=h.normal_direction,parts=[],roles=[];
+  const cylinder=(offset,d,diam,role,color)=>{const x=w+dir*offset,X=x+dir*d;parts.push([Math.min(x,X),y-diam/2,z-diam/2,d,diam,diam,color,{shape:'cylinder',axis:'x'}]);roles.push(role);};
+  cylinder(0,p.working_rosette_depth_mm,p.working_rosette_diameter_mm,'wall_rosette','#aeb6ba');
+  cylinder(p.working_rosette_depth_mm,p.working_stem_depth_mm,p.working_stem_diameter_mm,'stem','#d6dcdf');
+  cylinder(p.working_rosette_depth_mm+p.working_stem_depth_mm,p.working_tip_depth_mm,p.working_tip_diameter_mm,'rounded_hook_tip','#b9c3c8');
+  const min=[0,1,2].map(j=>Math.min(...parts.map(q=>q[j]))),max=[0,1,2].map(j=>Math.max(...parts.map(q=>q[j]+q[j+3]))),[x,Y0]=min,[X,Y1]=max;
+  assert(min[0]>=room.geometry.bounds[0]-1e-6&&max[0]<=room.geometry.bounds[2]+1e-6&&min[1]>=room.geometry.bounds[1]&&max[1]<=room.geometry.bounds[3]&&min[2]>=floor&&max[2]<room.geometry.ceiling.world_z_mm,'SH-13 hook inside room');
+  const name='Металлический крючок для полотенца '+h.id;
+  const item={id:h.id,room:6,name,category:'fixture',feature_id:p.id,source_refs:p.source_refs.slice(),persistent_photo_refs:p.source_refs.slice(),photos:[],status:'photo_reference_reconstruction',source_status:p.source_status,geometry_status:p.source_status,dimension_status:'visual_estimate_not_measured',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'fixed_equipment',plan_role:'overhead',parts,part_roles:roles,part_shapes:parts.map(()=> 'cylinder'),preview_bounds:[min,max],plan_rings:[[[x,Y0],[X,Y0],[X,Y1],[x,Y1],[x,Y0]]],material_status:'photo_observed_chrome_color_fallback_not_reflection_verified'};
+  r.photo_objects.push(item);
+  for(const e of r.elevations){const g=e.geometry,pr=g?.projection;if(g?.room_id!==6||!pr||!g.faces?.includes(Number(h.wall_face_id.slice(5))))continue;
+   const coord=v=>pr.direction===1?v-pr.span_mm[0]:pr.span_mm[1]-v;
+   const rings=parts.map(q=>Array.from({length:25},(_,i)=>{const a=2*Math.PI*i/24;return [coord(q[1]+q[4]*(1+Math.cos(a))/2),q[2]+q[5]*(1+Math.sin(a))/2-pr.floor_z_mm];}));
+   g.object_details=[...(g.object_details||[]),{id:h.id,name,kind:'fixture',feature_id:p.id,rings,facade_parts:rings.map((ring,i)=>({role:roles[i],ring})),status:p.source_status}];
+  }
+  hooks.push({id:h.id,wall_face_id:h.wall_face_id,working_center_mm:[w,y,z],bounds_mm:item.preview_bounds});
+ }
+ r.shower_hooks_photo_audit={source_id:p.id,hooks,source_refs:p.source_refs,existing_paper_holder_archive_id:holder.id,field_verified:false};
+}
+
 function restoreShowerAccessPhoto(db){
  const r=db.records,id='SH-13-access-hatches-photo-r1',ids=new Set([16005,16006]);
  r.photo_objects=r.photo_objects.filter(q=>!(q.feature_id===id&&ids.has(q.id)));
@@ -8404,6 +8437,7 @@ function reconcileKitchenGraphiteReturn(db){
 
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
+ restoreShowerHooksPhoto(db);
  restoreShowerAccessPhoto(db);
  restoreShowerLaundryFurniture(db);
  restoreShowerFixturesPhoto(db);
@@ -8546,6 +8580,7 @@ function openDatabase(D,db){
  reconstructShowerFixturesPhoto(db);
  reconstructShowerLaundryFurniture(db);
  reconstructShowerAccessPhoto(db);
+ reconstructShowerHooksPhoto(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);

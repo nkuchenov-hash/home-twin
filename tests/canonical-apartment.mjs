@@ -68,6 +68,19 @@ const r = db.records;
   }
  }
 
+
+// SH-13: four distinct photo-observed hooks, no reflected duplicates.
+{
+ const ids=[16007,16008,16009,16010],a=r.shower_hooks_photo_audit,items=ids.map(id=>r.photo_objects.find(q=>q.id===id));
+ assert.equal(a.hooks.length,4);assert.equal(a.existing_paper_holder_archive_id,80);
+ assert.ok(items.every(q=>q.room===6&&!q.field_verified&&q.actual_dimensions_mm===null&&q.actual_coordinates_mm===null&&q.parts.length===3&&q.parts.every(p=>p[7].shape==='cylinder')&&!engine.isHideableFurniture(q)));
+ for(const o of items){assert.ok(result.photo_layer.objects.some(q=>q.id===o.id));assert.equal(r.inventory.items.filter(q=>q.source==='photo'&&q.source_id===o.id).length,1);assert.ok(r.elevations.some(e=>e.geometry?.object_details?.some(q=>q.id===o.id&&q.rings.length===3)));}
+ const again=JSON.parse(JSON.stringify(db));engine.openDatabase({},again);assert.deepEqual(again.records.photo_objects.filter(q=>ids.includes(q.id)),items);
+ const source=read('office-update-loader.js'),start=source.indexOf('const partVertices=(q,o)=>'),end=source.indexOf(';for(const o of ph.objects)',start);
+ const render=new Function('rgb','rounded',source.slice(start,end)+';return partVertices;')(()=>[255,255,255,255],()=>[]);
+ for(const o of items)for(const q of o.parts){const v=render(q,o);assert.ok(v.length>0&&v.every(p=>p.slice(0,3).every((a,j)=>a>=q[j]-1e-6&&a<=q[j]+q[j+3]+1e-6)));}
+}
+
 // SH-12: new physical furniture replaces two archive meshes without changing
 // owner dimensions or the washing machine, paper holder, or door.
 {
