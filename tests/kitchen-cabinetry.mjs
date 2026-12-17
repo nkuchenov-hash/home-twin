@@ -92,7 +92,7 @@ const ws=wm.d.records.photo_objects.find(x=>x.id===17100).worktop_shell;
 check(Math.abs(ws.area_mm2-shell.area_mm2-6000)<1e-6&&Math.abs(ws.z0-shell.z0+5)<1e-8,'K07 owner mutation reaches slab and shared datum');
 check(shell.material.sample_indices_hex.length===24*72&&shell.material.physical_repeat_mm===null,'K07 photo sample not claimed calibrated');
 // Exercise exactly the renderer branch injected into the shared meshFixture.
-const source=read('office-update-loader.js'),marker='if(o.worktop_shell){',start=source.indexOf(marker),end=source.indexOf('\\n const shape=',start);
+const source=read('office-update-loader.js'),marker='if(o.worktop_shell){',start=source.indexOf(marker),end=source.indexOf('\\n if(o.dining_top_material',start);
 check(start>=0&&end>start,'K07 renderer branch present');
 const mesh=new Function('q','o','i','rgb',source.slice(start,end)),rgb=c=>[parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16),255];
 const verts=mesh(worktop.parts[0],worktop,0,rgb);check(verts.length>0&&verts.length%3===0&&mesh(worktop.parts[1],worktop,1,rgb).length===0,'K07 one rendered shell');
