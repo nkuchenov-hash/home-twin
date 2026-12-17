@@ -7136,6 +7136,89 @@ function reconstructSmallCupboardPhoto(db){
  * All hardware and material values are working estimates, never owner measurements. */
 
 /* K09: overhead storage follows finished wall faces; dimensions are photo estimates, not surveys. */
+
+/* K08: photographed appliances from the same worktop, wall and ceiling datums.
+ * Archive and photographic estimates are not owner measurements. */
+function reconstructKitchenMajorAppliances(db){
+ const r=db.records,a=r.kitchen_geometry_audit,p=a?.major_appliances_reconstruction,s=a?.cabinet_reconstruction,w=s?.runtime_audit?.worktop_datums;
+ if(!p||!w?.appliance_outer_placement)return;
+ const face=id=>r.architecture.find(q=>q.id===id),g=face(s.wall_face_ids.sink).triangles.flat(),c=face(s.wall_face_ids.cooking).triangles.flat();
+ const floor=s.runtime_audit.floor_z_mm,ceiling=Math.max(...g.map(v=>v[2])),X=c[0][0],Y=g[0][1],entrance=Math.min(...g.map(v=>v[0])),end=w.working_arm_end_world_mm.cooking,top=w.top_world_z_mm;
+ const hob=w.appliance_outer_placement.cooking.bounds_xy_mm,cy=(hob[1]+hob[3])/2,req=p.owner_request??{},ids=new Set([p.oven.id,p.microwave.id,p.hood.id,p.duct.id]),made=[];
+ function box(x,y,z,dx,dy,dz,color){assert([x,y,z,dx,dy,dz].every(Number.isFinite)&&dx>0&&dy>0&&dz>0,'K08 positive part');return [x,y,z,dx,dy,dz,color];}
+ function boundsParts(parts){return [[0,1,2].map(i=>Math.min(...parts.map(q=>q[i]))),[0,1,2].map(i=>Math.max(...parts.map(q=>q[i]+q[i+3])))];}
+ function boundsFaces(fs){let v=fs.flatMap(f=>f.vertices);return [[0,1,2].map(i=>Math.min(...v.map(q=>q[i]))),[0,1,2].map(i=>Math.max(...v.map(q=>q[i])))];}
+ function ring(min,max){return [[min[0],min[1]],[max[0],min[1]],[max[0],max[1]],[min[0],max[1]],[min[0],min[1]]];}
+ function add(cfg,name,parts,roles,faces,arms,extra={}){
+  const [min,max]=faces?boundsFaces(faces):boundsParts(parts);if(faces)parts=[box(...min,...max.map((v,i)=>v-min[i]),'#777777')];
+  const obj={id:cfg.id,room:7,name,category:'furniture',feature_id:p.id,source_refs:p.source_refs.slice(),photos:[0,1,3],status:'photo_reference_reconstruction',geometry_status:p.status,dimension_status:'calculated_unverified',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:extra.plan_role||'overhead',plan_rings:[ring(min,max)],preview_bounds:[min,max],parts,part_roles:faces?['continuous_shell']:roles,...extra};
+  if(faces)obj.kitchen_appliance_faces=faces;
+  made.push(obj);
+  for(const arm of arms){const axis=arm==='cooking'?1:0;for(const e of r.elevations){if(!e.geometry?.faces?.includes(Number(s.wall_face_ids[arm].slice(5))))continue;const pts=(e.geometry.faces||[]).flatMap(id=>face('face-'+id)?.triangles.flat()||[]);if(!pts.length)continue;const origin=Math.min(...pts.map(v=>v[axis])),rect=(lo,hi,z,Z)=>[[lo-origin,z],[hi-origin,z],[hi-origin,Z],[lo-origin,Z],[lo-origin,z]],parts2=parts.map(q=>rect(q[axis],q[axis]+q[axis+3],q[2],q[2]+q[5]));e.geometry.object_details=[...(e.geometry.object_details||[]).filter(q=>q.id!==cfg.id),{id:cfg.id,name,kind:'furniture',rings:[rect(min[axis],max[axis],min[2],max[2])],facade_parts:parts2.map((ring,i)=>({role:obj.part_roles[i],ring})),status:p.status}];}}
+  return obj;
+ }
+ // Extract the oven facade from the existing cabinet; the same module retains only
+ // the drawer, plinth and its lower support. No second oven facade or solid body.
+ const k=p.oven,cab=r.photo_objects.find(o=>o.id===17000+k.archive_module_id),u=s.runtime_audit.modules.find(o=>o.archive_id===k.archive_module_id);
+ assert(cab&&u&&Math.abs((u.visible_span_mm[0]+u.visible_span_mm[1])/2-cy)<1e-6,'K08 oven/hob shared center');
+ const ovenParts=[],ovenRoles=[],remaining=[],remainingRoles=[];
+ for(let i=0;i<cab.parts.length;i++){const q=cab.parts[i],role=cab.part_roles[i];if(role.startsWith('oven_')){ovenParts.push(q);ovenRoles.push(role);}else if(role!=='carcass'){remaining.push(q);remainingRoles.push(role);}}
+ const facade=ovenParts.find((_,i)=>ovenRoles[i]==='oven_metal_bottom'),band=ovenParts.find((_,i)=>ovenRoles[i]==='oven_metal_control_band'),low=facade[2],hi=band[2]+band[5],front=u.front_plane_mm,t=s.working_profile.front_thickness_mm;
+ for(let i=0;i<cab.parts.length;i++)if(cab.part_roles[i]==='carcass'){const q=cab.parts[i],H=Math.min(q[2]+q[5],low)-q[2];if(H>1e-6){remaining.push([...q.slice(0,5),H,q[6]]);remainingRoles.push('carcass');}}
+ const bodyHi=Math.min(hi,top-k.top_clearance_mm);assert(bodyHi>low&&k.body_depth_mm>t&&k.body_depth_mm<u.depth_mm,'K08 oven body clear of hob');
+ ovenParts.push(box(front+t,facade[1],low,k.body_depth_mm-t,facade[4],bodyHi-low,'#333437'));ovenRoles.push('oven_body');
+ // Readable control strip: inset glass window and two small knobs, independent from cabinet.
+ const ctl=ovenParts.find((_,i)=>ovenRoles[i]==='oven_control'),zz=ctl[2]+ctl[5]/2;
+ for(const yy of [facade[1]+facade[4]*.16,facade[1]+facade[4]*.84]){ovenParts.push([...box(front-12,yy-11,zz-11,12,22,22,'#202124'),{shape:'cylinder',axis:'x'}]);ovenRoles.push('oven_knob');}
+ cab.parts=remaining;cab.part_roles=remainingRoles;cab.preview_bounds=boundsParts(remaining);
+ for(const e of r.elevations)for(const d of e.geometry?.object_details||[])if(d.id===cab.id){d.facade_parts=d.facade_parts.filter(q=>!q.role.startsWith('oven_')&&q.role!=='carcass');const origin=Math.min(...(e.geometry.faces||[]).flatMap(id=>face('face-'+id)?.triangles.flat()||[]).map(v=>v[1]));for(let i=0;i<remaining.length;i++)if(remainingRoles[i]==='carcass'){const q=remaining[i],l=q[1]-origin,h=l+q[4];d.facade_parts.push({role:'carcass',ring:[[l,q[2]],[h,q[2]],[h,q[2]+q[5]],[l,q[2]+q[5]],[l,q[2]]]});}}
+ add(k,'Духовой шкаф',ovenParts,ovenRoles,null,['cooking'],{plan_role:'inset',parent_cabinet_id:cab.id,source_refs:[...p.source_refs,91,'K07-Q01']});
+ // Microwave on the measured worktop, left of the hob in the cooking photograph.
+ const m=p.microwave,mw=req.microwave_width_mm??m.width_mm,my=end-m.from_free_end_mm-mw,mx=X-m.back_gap_mm-m.depth_mm,mz=top+m.feet_height_mm,MH=m.height_mm,md=m.depth_mm,mp=[],mr=[];
+ function put(q,role){mp.push(q);mr.push(role);}
+ assert(my>hob[3]&&mx>=w.front_planes_mm.cooking&&my+mw<end,'K08 microwave fits free worktop');
+ put(box(mx+12,my,mz,md-12,mw,MH,'#38383a'),'body');
+ put(box(mx,my,mz,12,mw,MH,'#242426'),'front');
+ put(box(mx-1,my+77,mz+26,1,mw-96,MH-52,'#101114'),'glass');
+ put(box(mx-1,my+9,mz+MH-61,1,57,32,'#111a15'),'display');
+ put(box(mx-2,my+15,mz+MH-49,1,40,9,'#85bc73'),'display_green');
+ for(let i=0;i<4;i++)put(box(mx-2,my+15+(i%2)*25,mz+40+Math.floor(i/2)*27,1,17,14,'#555659'),'button');
+ put(box(mx-9,my+80,mz+55,8,7,MH-110,'#78787a'),'door_handle');
+ for(const yy of [my+24,my+mw-44])for(const xx of [mx+30,mx+md-50])put(box(xx,yy,top,20,20,m.feet_height_mm,'#252526'),'foot');
+ add(m,'Микроволновая печь',mp,mr,null,['cooking'],{plan_role:'furniture'});
+ // Continuous tapered black hood. Three horizontal rings form a single exterior;
+ // the transitions are not overlapping solid pyramids or capped internal faces.
+ const h=p.hood,hw=req.hood_width_mm??h.width_mm,hz=req.hood_bottom_above_worktop_mm==null?floor+h.bottom_above_floor_mm:top+req.hood_bottom_above_worktop_mm,HZ=ceiling-h.ceiling_gap_mm,lip=hz+h.lip_height_mm,taper=lip+h.transition_height_mm,hc=h.chimney_width_mm,hd=h.chimney_depth_mm;
+ assert(hz>top&&taper<HZ&&hw>hc&&h.depth_mm>hd,'K08 hood profile');
+ const hf=[],black='#202124',tri=(fs,A,B,C,color)=>fs.push({vertices:[A,B,C],color}),quad=(fs,A,B,C,D,color)=>{tri(fs,A,B,C,color);tri(fs,A,C,D,color);};
+ const hr=(width,depth,Z)=>[[X-depth,cy-width/2,Z],[X,cy-width/2,Z],[X,cy+width/2,Z],[X-depth,cy+width/2,Z]];
+ const rings=[hr(hw,h.depth_mm,hz),hr(hw,h.depth_mm,lip),hr(hc,hd,taper),hr(hc,hd,HZ)];
+ quad(hf,rings[0][3],rings[0][2],rings[0][1],rings[0][0],'#555453');
+ for(let i=0;i<rings.length-1;i++)for(let j=0;j<4;j++){const n=(j+1)%4;quad(hf,rings[i][j],rings[i][n],rings[i+1][n],rings[i+1][j],black);}
+ quad(hf,...rings.at(-1),black);
+ const hood=add(h,'Чёрная вытяжка с пирамидальным кожухом',[],[],hf,['cooking']);
+ // One continuous swept circular silver pipe: from the chimney side, along the
+ // tiled wall, around the corner, then into the graphite wall. Open contact ends.
+ const d=p.duct,R=(req.duct_outer_diameter_mm??d.diameter_mm)/2,dz=ceiling-d.center_below_ceiling_mm,dx=X-d.wall_standoff_mm,dy=Y+d.wall_standoff_mm,A=d.corner_radius_mm,B=d.end_radius_mm,exit=entrance+d.wall_entry_from_entrance_end_mm,start=cy-hc/2;
+ assert(R>0&&R<A&&R<B&&d.wall_standoff_mm>=R&&dz+R<ceiling&&dz-R>taper&&start>dy+A&&dx-A>exit+B&&dy-B>=Y,'K08 duct clearance and bends');
+ const path=[],push=(x,y,tx,ty)=>path.push({c:[x,y,dz],t:[tx,ty]});
+ push(dx,start,0,-1);push(dx,dy+A,0,-1);
+ for(let i=1;i<=16;i++){const a=-Math.PI/2*i/16;push(dx-A+A*Math.cos(a),dy+A+A*Math.sin(a),Math.sin(a),-Math.cos(a));}
+ push(exit+B,dy,-1,0);
+ for(let i=1;i<=16;i++){const a=Math.PI/2+Math.PI/2*i/16;push(exit+B+B*Math.cos(a),dy-B+B*Math.sin(a),-Math.sin(a),Math.cos(a));}
+ if(dy-B>Y+1e-8)push(exit,Y,0,-1);
+ const dr=path.map(({c,t})=>Array.from({length:32},(_,i)=>{const a=i*Math.PI/16;return [c[0]-t[1]*R*Math.cos(a),c[1]+t[0]*R*Math.cos(a),c[2]+R*Math.sin(a)];})),df=[];
+ for(let i=0;i<dr.length-1;i++)for(let j=0;j<32;j++){const n=(j+1)%32;quad(df,dr[i][j],dr[i][n],dr[i+1][n],dr[i+1][j],'#aeb1b0');}
+ const duct=add(d,'Серебристый воздуховод с двумя поворотами',[],[],df,['cooking','sink'],{duct_path:{centers:path.map(q=>q.c),diameter_mm:2*R,wall_entry:[exit,Y,dz],hood_contact:[dx,start,dz],field_verified:false}});
+ // Independent bounds ensure the pipe clears the upper cabinet, and the hood
+ // does not occupy the upper cabinet's space.
+ const upper=r.photo_objects.find(q=>q.id===a.upper_storage_reconstruction?.cabinet?.id);
+ if(upper){const [lo,hi]=upper.preview_bounds,[hlo,hhi]=hood.preview_bounds;assert(hlo[1]>=hi[1]||hhi[1]<=lo[1],'K08 hood vs upper cabinet');assert(dz-R>hi[2],'K08 duct above upper cabinet');}
+ assert(ids.size===made.length&&r.photo_objects.every(o=>!ids.has(o.id)||o.feature_id===p.id),'K08 identities');
+ r.photo_objects=[...r.photo_objects.filter(o=>!ids.has(o.id)),...made];
+ p.runtime_audit={ids:made.map(o=>o.id),oven_hob_center_residual_mm:0,hood_hob_center_residual_mm:0,duct_centerline:duct.duct_path,owner_dimensions_preserved:true,field_verified:false};
+}
+
 function reconstructKitchenUpperStorage(db){
  const r=db.records,a=r.kitchen_geometry_audit,p=a?.upper_storage_reconstruction,s=a?.cabinet_reconstruction;if(!p)return;
  const face=id=>r.architecture.find(q=>q.id===id),g=face(s.wall_face_ids.sink).triangles.flat(),c=face(s.wall_face_ids.cooking).triangles.flat();
@@ -7211,6 +7294,12 @@ function reconstructKitchenCabinetry(db){
   const first=(obs.actual_cooking_narrow_front_width_mm+p.reveal_mm)/(cookingEnd-sinkFront),archiveFirst=cookingBreakpoints[1];
   assert(obs.actual_cooking_narrow_front_width_mm>0&&first>0&&first<1&&archiveFirst>0&&archiveFirst<1,'K06 valid measured narrow front');
   for(let i=1;i<cookingBreakpoints.length;i++)cookingBreakpoints[i]=first+(1-first)*(cookingBreakpoints[i]-archiveFirst)/(1-archiveFirst);
+ }
+ const ovenCfg=r.kitchen_geometry_audit?.major_appliances_reconstruction;
+ if(cookingBreakpoints&&ovenCfg&&obs.actual_appliance_outer_offsets_mm?.cooking&&obs.actual_appliance_outer_dimensions_mm?.cooking_hob){
+  const idx=layout.left_to_right_archive_ids.indexOf(ovenCfg.oven.archive_module_id),span=cookingEnd-sinkFront,offset=obs.actual_appliance_outer_offsets_mm.cooking.from_free_end_mm+obs.actual_appliance_outer_dimensions_mm.cooking_hob[0]/2,width=ovenCfg.owner_request?.oven_visible_width_mm==null?ovenCfg.oven.working_module_width_mm:ovenCfg.owner_request.oven_visible_width_mm+p.reveal_mm;
+  assert(idx>0&&idx<cookingBreakpoints.length-2,'K08 oven cabinet index');cookingBreakpoints[idx]=(offset-width/2)/span;cookingBreakpoints[idx+1]=(offset+width/2)/span;
+  assert(cookingBreakpoints.every((v,i,a)=>i===0||v>a[i-1]),'K08 aligned oven fits cabinet chain');
  }
  if(layout)assert(cookingEnd>sinkFront&&layout.normalized_breakpoints.length===layout.left_to_right_archive_ids.length+1&&layout.normalized_breakpoints[0]===0&&layout.normalized_breakpoints.at(-1)===1&&layout.normalized_breakpoints.every((v,i,a)=>i===0||v>a[i-1]),'K06 photo chain');
  for(const [arm,a] of Object.entries(arms)){
@@ -7811,6 +7900,7 @@ function openDatabase(D,db){
  reconstructKitchenCabinetry(db);
  reconstructKitchenWorktop(db);
  reconstructKitchenUpperStorage(db);
+ reconstructKitchenMajorAppliances(db);
  reconstructShowerVanityCabinet(db);
  reconstructShowerVanityWorktop(db);
  inventoryApartment(db);

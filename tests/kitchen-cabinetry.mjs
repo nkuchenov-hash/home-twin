@@ -19,7 +19,7 @@ for(const u of o.modules){check(Math.abs(Math.abs(u.front_plane_mm-u.wall_plane_
 for(const k of ['architecture','floors','walls','uncertain_walls'])check(eq(a.d.records[k],b.d.records[k]),'unrelated structure '+k);
 check(eq(a.d.survey,b.d.survey),'owner surveys preserved');
 check(eq(a.d.records.objects.filter(x=>!oldIds.includes(x.id)),b.d.records.objects.filter(x=>!oldIds.includes(x.id))),'unrelated archive objects');
-check(eq(a.d.records.photo_objects.filter(x=>!ids.includes(x.id)&&![17100,17101,17102,17103,17104].includes(x.id)),b.d.records.photo_objects),'unrelated photo objects');
+check(eq(a.d.records.photo_objects.filter(x=>!ids.includes(x.id)&&![17100,17101,17102,17103,17104,17120,17121,17122,17123].includes(x.id)),b.d.records.photo_objects),'unrelated photo objects');
 check(eq(a.v.working.surfaces,b.v.working.surfaces),'architectural surfaces unchanged');
 check(eq(a.v.working.architectural_plan,b.v.working.architectural_plan),'architectural wall plan unchanged');
 for(const arm of ['sink','cooking'])check(a.d.records.elevations.some(e=>e.geometry?.faces?.includes(Number(q.wall_face_ids[arm].slice(5)))&&e.geometry.object_details?.some(x=>ids.includes(x.id))),'elevations '+arm);
@@ -29,9 +29,10 @@ if(q.owner_request.actual_cooking_narrow_front_width_mm!=null){
  const first=(q.owner_request.actual_cooking_narrow_front_width_mm+q.working_profile.reveal_mm)/sum,originalFirst=effectiveBreaks[1];
  for(let i=1;i<effectiveBreaks.length;i++)effectiveBreaks[i]=first+(1-first)*(chain.normalized_breakpoints[i]-originalFirst)/(1-originalFirst);
 }
+{const k=a.d.records.kitchen_geometry_audit.major_appliances_reconstruction.oven,i=chain.left_to_right_archive_ids.indexOf(k.archive_module_id),offset=q.owner_request.actual_appliance_outer_offsets_mm.cooking.from_free_end_mm+q.owner_request.actual_appliance_outer_dimensions_mm.cooking_hob[0]/2;effectiveBreaks[i]=(offset-k.working_module_width_mm/2)/sum;effectiveBreaks[i+1]=(offset+k.working_module_width_mm/2)/sum;}
 for(let i=0;i<ordered.length;i++){check(Math.abs(ordered[i].width_mm/sum-(effectiveBreaks[i+1]-effectiveBreaks[i]))<1e-8,'photo width ratio '+ordered[i].id);if(i)check(Math.abs(ordered[i-1].visible_span_mm[0]-ordered[i].visible_span_mm[1])<1e-8,'cooking chain contact');}
 check(eq(by(17090).facade_panels.map(v=>v.kind),['knob','knob']),'both oven-adjacent knobs from photo');
-check(by(17091).part_roles.includes('oven_glass')&&by(17091).part_roles.includes('pull_0'),'oven and lower drawer');
+check(!by(17091).part_roles.some(x=>x.startsWith('oven_'))&&by(17091).part_roles.includes('pull_0')&&by(17120).part_roles.includes('oven_glass'),'separate oven and lower drawer');
 const corner=ordered.at(-1),sink=o.modules.find(u=>u.archive_id===89);
 check(Math.abs(corner.body_bounds_xy_mm[0]-sink.body_bounds_xy_mm[2])<1e-8&&Math.abs(corner.visible_span_mm[0]-sink.body_bounds_xy_mm[3])<1e-8,'continuous corner datums');
 check(Math.abs(corner.hidden_corner_span_mm[0]-sink.body_bounds_xy_mm[1])<1e-8,'hidden corner to shared wall');
@@ -240,4 +241,22 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
  const get=id=>m.d.records.photo_objects.find(x=>x.id===id);
  check(get(17111).parts[0][3]===by(17111).parts[0][3]+10&&eq(get(17112),by(17112)),'K09 isolated shelf mutation');
  console.log('K09 upper storage four IDs, shared elevations, brackets, deterministic mutation PASS');
+}
+
+{
+ const p=a.d.records.kitchen_geometry_audit.major_appliances_reconstruction,ap=p.runtime_audit,oven=by(17120),micro=by(17121),hood=by(17122),duct=by(17123),cab=by(17091),center=(placement.cooking.bounds_xy_mm[1]+placement.cooking.bounds_xy_mm[3])/2;
+ check(ap.ids.length===4&&new Set(ap.ids).size===4,'K08 four stable independent objects');
+ const near=(a,b)=>Math.abs(a-b)<1e-6;
+ check(near((oven.preview_bounds[0][1]+oven.preview_bounds[1][1])/2,center)&&near((hood.preview_bounds[0][1]+hood.preview_bounds[1][1])/2,center),'K08 oven and hood aligned to measured hob');
+ check(oven.parent_cabinet_id===17091&&cab.part_roles.every(x=>!x.startsWith('oven_')),'K08 no duplicated oven');
+ const body=oven.parts.find((_,i)=>oven.part_roles[i]==='oven_body');
+ for(const c of cab.parts)check(![0,1,2].every(j=>Math.min(body[j]+body[j+3],c[j]+c[j+3])-Math.max(body[j],c[j])>1e-6),'K08 oven body does not occupy cabinet solid');
+ check(near(micro.preview_bounds[0][2],w.top_world_z_mm)&&micro.preview_bounds[0][1]>placement.cooking.bounds_xy_mm[3],'K08 microwave sits on worktop clear of hob');
+ const path=duct.duct_path,upper=by(17110);
+ check(near(path.centers.at(-1)[1],w.front_planes_mm.sink-600)&&duct.preview_bounds[0][2]>upper.preview_bounds[1][2],'K08 duct wall contact and cabinet clearance');
+ check(near(path.centers[0][1],center-p.hood.chimney_width_mm/2),'K08 pipe connects hood');
+ for(const obj of [oven,micro,hood,duct]){check(obj.field_verified===false&&obj.actual_dimensions_mm===null,'K08 estimates not measurements');check(eq(obj,repeat.d.records.photo_objects.find(x=>x.id===obj.id)),'K08 deterministic '+obj.id);check(a.d.records.elevations.some(e=>e.geometry?.object_details?.some(d=>d.id===obj.id)),'K08 shared elevation '+obj.id);}
+ for(const obj of [hood,duct]){const v=appMesh(obj.parts[0],obj,0,rgb);check(v.length===obj.kitchen_appliance_faces.length*3&&v.every(q=>q.slice(0,6).every(Number.isFinite)),'K08 real renderer mesh '+obj.id);}
+ const moved=pm.d.records.photo_objects.find(x=>x.id===17122);check(near(moved.preview_bounds[0][1],hood.preview_bounds[0][1]-10),'K08 measured hob offset drives hood');
+ console.log('K08 aligned separate oven, microwave, tapered hood, continuous duct, clearance, elevations and mutation PASS');
 }
