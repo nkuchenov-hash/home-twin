@@ -281,12 +281,15 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
 
 {
  const p=a.d.records.kitchen_geometry_audit.dining_reconstruction,ids=p.runtime_audit.ids,table=by(17140),old=a.d.records.objects.find(q=>q.id===88),near=(a,b)=>Math.abs(a-b)<1e-6;
- check(ids.length===6&&new Set(ids).size===6&&old.current_model===false&&old.render_suppressed_by===17140&&a.d.meta.skip_asset_ids.includes(88),'K11 six independent objects and suppressed archive group');
+ check(eq(ids,[17140,17141,17143,17144,17145])&&new Set(ids).size===5&&old.current_model===false&&old.render_suppressed_by===17140&&a.d.meta.skip_asset_ids.includes(88),'K11 five independent objects and suppressed archive group');
  check(table.part_roles.filter(x=>x==='table_leg').length===4&&table.part_roles.includes('tabletop'),'K11 actual table geometry');
- for(const id of [17141,17142,17143,17144]){const k=by(id);check(k.part_roles.filter(x=>x==='back_slat').length===3&&k.part_roles.includes('green_seat_cushion'),'K11 ladder back and cushion '+id);}
+ for(const id of [17141,17143,17144]){const k=by(id);check(k.part_roles.filter(x=>x==='back_slat').length===3&&k.part_roles.includes('green_seat_cushion'),'K11 ladder back and cushion '+id);}
  check(by(17145).parts.find((q,i)=>by(17145).part_roles[i]==='round_stool_seat')[7].shape==='cylinder','K11 round stool');
- for(const id of ids){const k=by(id);check(k.actual_dimensions_mm===null&&k.field_verified===false&&near(k.preview_bounds[0][2],o.floor_z_mm)&&eq(k,repeat.d.records.photo_objects.find(x=>x.id===id)),'K11 provenance/contact/reopen '+id);}
- const m=open(d=>{d.records.kitchen_geometry_audit.dining_reconstruction.owner_request.table_height_mm=750;});check(near(m.d.records.photo_objects.find(q=>q.id===17140).preview_bounds[1][2]-table.preview_bounds[1][2],10)&&eq(m.d.records.photo_objects.find(q=>q.id===17131),by(17131)),'K11 independent table mutation');
+ for(const id of ids){const k=by(id);check((id===17140?eq(k.actual_dimensions_mm,[1118,737,733]):k.actual_dimensions_mm===null)&&k.field_verified===false&&near(k.preview_bounds[0][2],o.floor_z_mm)&&eq(k,repeat.d.records.photo_objects.find(x=>x.id===id)),'K11 provenance/contact/reopen '+id);}
+ const top=table.parts.find((q,i)=>table.part_roles[i]==='tabletop');check(eq(top.slice(3,5),[1118,737])&&near(top[2]+top[5]-table.preview_bounds[0][2],733),'K11 measured solid tabletop');
+  check(!by(17142)&&!a.v.photo_layer.objects.some(q=>q.id===17142)&&a.d.records.elevations.every(e=>!e.geometry?.object_details?.some(q=>q.id===17142)),'K11 removed fourth chair in all derived views');
+  const m=open(d=>{const x=d.records.kitchen_geometry_audit.dining_reconstruction.owner_request;x.table_width_mm+=5;x.table_depth_mm+=4;x.table_height_mm+=7;x.chair_count=4;});const mt=m.d.records.photo_objects.find(q=>q.id===17140),part=mt.parts.find((q,i)=>mt.part_roles[i]==='tabletop');check(eq(part.slice(3,5),[1123,741])&&near(mt.preview_bounds[1][2]-table.preview_bounds[1][2],7)&&eq(m.d.records.photo_objects.find(q=>q.id===17131),by(17131)),'K11 independent table mutation');
+  check(m.d.records.photo_objects.some(q=>q.id===17142),'K11 inventory mutation');m.d.records.kitchen_geometry_audit.dining_reconstruction.owner_request.chair_count=3;win.HomeTwinWorking.openDatabase({},m.d);check(!m.d.records.photo_objects.some(q=>q.id===17142)&&m.d.records.elevations.every(e=>!e.geometry?.object_details?.some(q=>q.id===17142)),'K11 inventory mutation removes stale elevation on reopen');
  console.log('K11 table, chairs, green cushions, round stool, shared floor, solid clearance and mutation PASS');
 }
 

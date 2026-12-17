@@ -7361,6 +7361,8 @@ function reconstructKitchenDining(db){
  const r=db.records,p=r.kitchen_geometry_audit?.dining_reconstruction;if(!p)return;
  const pts=r.architecture.find(q=>q.id==='face-3440128').triangles.flat(),z=pts[0][2],west=Math.min(...pts.map(v=>v[0])),south=Math.max(...pts.map(v=>v[1])),req=p.owner_request||{},c=p.colors,T=p.table,C=p.chairs,S=p.stool,old=r.objects.find(q=>q.id===p.archive_id);
  const W=req.table_width_mm??T.width_x_mm,D=req.table_depth_mm??T.depth_y_mm,H=req.table_height_mm??T.height_mm,x=west+T.west_offset_mm,y=south-T.y_from_window_mm-D,top=z+H,th=T.top_thickness_mm,leg=T.leg_mm,made=[],ids=new Set();
+ const diningIds=new Set([T.id,...C.ids,S.id,p.archive_id]);
+ for(const e of r.elevations)if(e.geometry?.faces?.includes(3440219)&&e.geometry.object_details)e.geometry.object_details=e.geometry.object_details.filter(q=>!diningIds.has(q.id));
  function parts(){const ps=[],rs=[];return {ps,rs,box(x,y,z,dx,dy,dz,color,role,meta){assert([x,y,z,dx,dy,dz].every(Number.isFinite)&&dx>0&&dy>0&&dz>0,'K11 positive '+role);ps.push([x,y,z,dx,dy,dz,color,...(meta?[meta]:[])]);rs.push(role);}}}
  function add(id,name,b,refs,extra={}){
   const min=[0,1,2].map(i=>Math.min(...b.ps.map(q=>q[i]))),max=[0,1,2].map(i=>Math.max(...b.ps.map(q=>q[i]+q[i+3]))),ring=[[min[0],min[1]],[max[0],min[1]],[max[0],max[1]],[min[0],max[1]],[min[0],min[1]]];
@@ -7369,7 +7371,7 @@ function reconstructKitchenDining(db){
   for(const e of r.elevations){if(!e.geometry?.faces?.includes(3440219))continue;const ep=r.architecture.find(q=>q.id==='face-3440219').triangles.flat(),origin=Math.min(...ep.map(v=>v[0])),rect=(a,b,c,d)=>[[a-origin,c],[b-origin,c],[b-origin,d],[a-origin,d],[a-origin,c]];e.geometry.object_details=[...(e.geometry.object_details||[]).filter(q=>q.id!==id&&q.id!==p.archive_id),{id,name,kind:'furniture',rings:[rect(min[0],max[0],min[2],max[2])],facade_parts:b.ps.map((q,i)=>({role:b.rs[i],ring:rect(q[0],q[0]+q[3],q[2],q[2]+q[5])})),status:p.status}];}
   return obj;
  }
- {const b=parts(),inset=38;b.box(x,y,top-th,W,D,th,c.wood,'tabletop');for(const xx of [x+inset,x+W-inset-leg])for(const yy of [y+inset,y+D-inset-leg])b.box(xx,yy,z,leg,leg,H-th,c.wood_end,'table_leg');const L=T.apron_height_mm,bottom=top-th-L;b.box(x+inset+leg,y+inset,bottom,W-2*(inset+leg),22,L,c.wood,'long_apron');b.box(x+inset+leg,y+D-inset-22,bottom,W-2*(inset+leg),22,L,c.wood,'long_apron');for(const xx of [x+inset,x+W-inset-22])b.box(xx,y+inset+leg,bottom,22,D-2*(inset+leg),L,c.wood,'end_apron');add(T.id,'Деревянный обеденный стол',b,p.source_refs,{supersedes_archive_ids:[p.archive_id],dining_top_material:T.material??null});}
+ {const b=parts(),inset=38;b.box(x,y,top-th,W,D,th,c.wood,'tabletop');for(const xx of [x+inset,x+W-inset-leg])for(const yy of [y+inset,y+D-inset-leg])b.box(xx,yy,z,leg,leg,H-th,c.wood_end,'table_leg');const L=T.apron_height_mm,bottom=top-th-L;b.box(x+inset+leg,y+inset,bottom,W-2*(inset+leg),22,L,c.wood,'long_apron');b.box(x+inset+leg,y+D-inset-22,bottom,W-2*(inset+leg),22,L,c.wood,'long_apron');for(const xx of [x+inset,x+W-inset-22])b.box(xx,y+inset+leg,bottom,22,D-2*(inset+leg),L,c.wood,'end_apron');add(T.id,'Деревянный обеденный стол',b,p.source_refs,{supersedes_archive_ids:[p.archive_id],dining_top_material:T.material??null,...([req.table_width_mm,req.table_depth_mm,req.table_height_mm].every(Number.isFinite)?{actual_dimensions_mm:[W,D,H],dimension_status:'owner_measured_envelope_position_unverified'}:{})});}
  const chairCount=req.chair_count??C.ids.length;assert(Number.isInteger(chairCount)&&chairCount>=3&&chairCount<=4,'K11 chair inventory supported');
  for(let i=0;i<C.ids.length;i++){if(chairCount===3&&C.ids[i]===C.archive_only_candidate_id)continue;
   const id=C.ids[i],b=parts(),north=i<2,xx=x+C.center_offsets_x_mm[i%2]-C.width_mm/2,yy=north?y+C.tuck_mm-C.depth_mm:y+D-C.tuck_mm,cw=C.width_mm,cd=C.depth_mm,seat=z+C.seat_height_mm,post=30,backY=north?yy:yy+cd-post,frontY=north?yy+cd-post:yy;
@@ -7378,7 +7380,7 @@ function reconstructKitchenDining(db){
   for(const h of [540,675,820])b.box(xx+post,backY,z+h,cw-2*post,post,45,c.wood,'back_slat');
   for(const Y of [frontY,backY])b.box(xx+post,Y,z+175,cw-2*post,post,22,c.wood_end,'chair_stretcher');
   b.box(xx+post+8,yy+post+8,seat,cw-2*post-16,cd-2*post-16,32,c.cushion,'green_seat_cushion',{rounding_mm:12});
-  add(id,'Деревянный стул '+(i+1),b,['K-photo-03','K-photo-06',88],{inventory_status:id===C.archive_only_candidate_id?'archive_candidate_not_individually_visible':'photo_observed_chair_type'});
+  add(id,'Деревянный стул '+(i+1),b,['K-photo-03','K-photo-06',88],{inventory_status:req.chair_count!=null?'owner_confirmed_count_individual_placement_unverified':id===C.archive_only_candidate_id?'archive_candidate_not_individually_visible':'photo_observed_chair_type'});
  }
  {const b=parts(),cx=x+W+S.from_table_end_mm,cy=y+S.offset_y_mm,rad=S.diameter_mm/2;b.box(cx-rad,cy-rad,z+S.height_mm-25,2*rad,2*rad,25,c.stool_seat,'round_stool_seat',{shape:'cylinder',axis:'z'});for(let i=0;i<3;i++){const a=i*2*Math.PI/3-Math.PI/2,X=cx+Math.cos(a)*108,Y=cy+Math.sin(a)*108;b.box(X-15,Y-15,z,30,30,S.height_mm-25,c.wood_end,'stool_leg',{shape:'cylinder',axis:'z'});}add(S.id,'Круглый деревянный табурет',b,['K-photo-03','K-photo-06']);}
  const overlap=(a,b)=>[0,1,2].every(i=>Math.min(a[i]+a[i+3],b[i]+b[i+3])-Math.max(a[i],b[i])>1e-6);

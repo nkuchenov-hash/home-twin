@@ -39,6 +39,18 @@ const report=(id,actual,expected,tol,unit)=>{assert.ok(Number.isFinite(actual)&&
   }
  }
 }
+// K11-Q01: use emitted furniture parts and actual inventory, not copied metadata.
+{
+ const o=r.kitchen_geometry_audit?.dining_reconstruction?.owner_request;
+ if(o?.status==='owner_measured'){
+  const group=measuredView.photo_layer.objects.filter(q=>q.feature_id==='K11-dining-photo-v1'),table=group.find(q=>q.id===17140),top=table.parts.find((q,i)=>table.part_roles[i]==='tabletop'),floor=measuredView.working.surfaces.filter(q=>q.entity_id==='face-3440128').flatMap(q=>q.pts);
+  assert.ok(top&&floor.length,'K11 active table and floor');
+  report('kitchen-k11-table-width',top[3],o.table_width_mm,1e-6,'mm');
+  report('kitchen-k11-table-depth',top[4],o.table_depth_mm,1e-6,'mm');
+  report('kitchen-k11-table-height',top[2]+top[5]-Math.min(...floor.map(q=>q[2])),o.table_height_mm,1e-6,'mm');
+  report('kitchen-k11-chair-count',group.filter(q=>q.part_roles.includes('green_seat_cushion')).length,o.chair_count,0,'count');
+ }
+}
 // SH-Q08: independent measured worktop dimensions, actual emitted solid and floor datum.
 {
  const room=r.rooms.find(q=>q.id===6),o=room.measurement.furniture_observations?.countertop;if(o?.object_reference===82){
