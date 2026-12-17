@@ -2996,6 +2996,29 @@ function auditLivingMeasuredCasingPlanes(db){
        geometry_translation_authorized:false
       };
       closure.length_target_status='owner_directed_authoritative_length_other_chain_diagnostic_only';
+      // Independent opposite-wall measurement; do not overwrite the owner's 5248 mm source.
+      const check=db.survey.plan.right_wall_check_2026_12_17;
+      if(check?.baseboard_confirmation?.source_status==='owner_confirmed_common_profile_in_office'){
+       const values=check.components_mm,projection=r.baseboard_standard.projection_mm;
+       assert(values.length===2&&values.every(x=>Number.isFinite(x)&&x>0)&&Number.isFinite(projection)&&projection>=0&&check.baseboard_confirmation.end_count===2,'Office right-wall source components');
+       const sideId='working-face-15',points=get(sideId),yr=ext(points,1);
+       const end=y=>{const xs=ext(points.filter(p=>Math.abs(p[1]-y)<1e-8),0);assert(xs[1]-xs[0]<1e-8,'Office right-wall unique endpoint');return [xs[0],y];};
+       const endpoints=yr.map(end),actual=Math.hypot(endpoints[1][0]-endpoints[0][0],endpoints[1][1]-endpoints[0][1]);
+       const same=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])<.001;
+       assert(floor.rings.some(ring=>ring.some((p,i)=>i+1<ring.length&&((same(p,endpoints[0])&&same(ring[i+1],endpoints[1]))||(same(p,endpoints[1])&&same(ring[i+1],endpoints[0]))))),'Office right wall must meet physical floor edge');
+       const clear=values.reduce((a,b)=>a+b,0),observed=clear+2*projection;
+       closure.independent_right_wall_check={
+        observation_id:check.id,source_ids:[sideId,floor.id,r.baseboard_standard.id],
+        between_end_baseboards_mm:clear,common_baseboard_projection_mm:projection,
+        observed_finished_wall_length_mm:observed,actual_finished_wall_length_mm:actual,
+        residual_mm:actual-observed,owner_authoritative_length_mm:ownerLength,
+        opposite_wall_observation_difference_mm:ownerLength-observed,
+        actual_endpoints_xy_mm:endpoints,supersedes_authoritative_length:false,
+        geometry_translation_authorized:false,field_verified:false
+       };
+       const dim=r.measurements.find(q=>q.id===-4);
+       if(dim)Object.assign(dim,{observed_mm:observed,calculated_mm:actual,residual_mm:actual-observed,observation_id:check.id,source_status:'calculated'});
+      }
      }
      closure.datum_resolution={
       id:'HT-Z2-B01-07',

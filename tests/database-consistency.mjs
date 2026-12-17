@@ -220,6 +220,14 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
     assert.ok(floor.rings.some(ring=>ring.some((v,i)=>i+1<ring.length&&Math.abs(v[1]-nearY)<.001&&Math.abs(ring[i+1][1]-nearY)<.001&&Math.abs(v[0]-ring[i+1][0])>1)),'Office near finished wall/floor contact');
     report('office-authoritative-clear-length',O-nearY,target,p.linear_tolerance_mm,'mm');
     report('office-authoritative-floor-length',floorY(4)-nearY,target,p.linear_tolerance_mm,'mm');
+    const right=db.survey.plan.right_wall_check_2026_12_17;
+    if(right?.baseboard_confirmation?.source_status==='owner_confirmed_common_profile_in_office'){
+     const observed=right.components_mm.reduce((a,b)=>a+b,0)+right.baseboard_confirmation.end_count*r.baseboard_standard.projection_mm;
+     const pts=r.architecture.find(q=>q.id==='working-face-15').triangles.flat(),ys=pts.map(q=>q[1]);
+     const ends=[Math.min(...ys),Math.max(...ys)].map(Y=>pts.find(q=>Math.abs(q[1]-Y)<1e-8));
+     const actual=Math.hypot(ends[1][0]-ends[0][0],ends[1][1]-ends[0][1]);
+     report('office-right-wall-independent-owner-chain',actual,observed,p.linear_tolerance_mm,'mm');
+    }
    }
    report('living-window-wall-floor-contact',floorY(5),L,p.linear_tolerance_mm,'mm');
   }

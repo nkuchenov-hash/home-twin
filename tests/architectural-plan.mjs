@@ -1875,6 +1875,17 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
       assert.equal(fixed.geometry_translation_authorized,false);
       assert.equal(b.status,'owner_length_confirmed_reference_chain_unresolved');
       assert.equal(c.length_target_status,'owner_directed_authoritative_length_other_chain_diagnostic_only');
+      const right=D.survey.plan.right_wall_check_2026_12_17;
+      if(right){
+       const obs=c.independent_right_wall_check,projection=D.records.baseboard_standard.projection_mm;
+       const measured=right.components_mm.reduce((a,b)=>a+b,0)+2*projection;
+       const f=officeFloor.rings[0],nearRight=f.reduce((a,b)=>b[1]<a[1]||b[1]===a[1]&&b[0]>a[0]?b:a),farRight=f.reduce((a,b)=>b[1]>a[1]||b[1]===a[1]&&b[0]>a[0]?b:a);
+       const physical=Math.hypot(farRight[0]-nearRight[0],farRight[1]-nearRight[1]);
+       assert.equal(obs.observation_id,right.id);near(obs.observed_finished_wall_length_mm,measured);near(obs.actual_finished_wall_length_mm,physical);
+       near(obs.residual_mm,physical-measured);near(obs.opposite_wall_observation_difference_mm,owner-measured);
+       assert.equal(obs.supersedes_authoritative_length,false);assert.equal(obs.geometry_translation_authorized,false);
+       near(D.records.measurements.find(q=>q.id===-4).observed_mm,measured);
+      }
      }else{
       assert.equal(b.status,Math.abs(conditional)<1e-6?'conditional_chain_closes_endpoints_unverified':'owner_advice_required_on_physical_endpoint_identity');
      }
