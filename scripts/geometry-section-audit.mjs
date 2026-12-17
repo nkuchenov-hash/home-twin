@@ -2122,6 +2122,17 @@ assert.throws(()=>verifyFinalBathroomSillElevation({...db,records:{...db.records
 const anchor=state=>state.records.rooms.find(q=>q.id===9).working.anchor_reconciliation;
 assert.deepEqual(anchor(reopened),anchor(db),'Wardrobe source anchor history must survive reopening');
 report.wardrobe_anchor_reopen=anchor(db);
+// CORE-P72: the emitted triangle sequence is stable as well as the
+// geometric sets. The three regenerated living ceiling details formerly
+// retained an old array position on reopen, shifting triangle/picking IDs.
+assert.equal(reopenedView.working.surfaces.length,view.working.surfaces.length);
+assert.ok(view.working.surfaces.every((s,i)=>JSON.stringify(s)===JSON.stringify(reopenedView.working.surfaces[i])),'Active surface sequence changes on reopen');
+assert.deepEqual(view.working.rooms,reopenedView.working.rooms,'Working room records change on reopen');
+const bedContacts=state=>state.records.bedroom_ceiling_contact_audit.wall_contacts;
+assert.deepEqual(bedContacts(db),bedContacts(reopened),'Bedroom archived upper datum changes on reopen');
+const floorProvenance=state=>{const f=state.records.architecture.find(q=>q.id==='floor-room-5');return [f.source_status,f.field_verified];};
+assert.deepEqual(floorProvenance(db),floorProvenance(reopened),'Living floor derived facade provenance changes on reopen');
+report.reopen_stable_geometry={surface_count:view.working.surfaces.length,room_count:Object.keys(view.working.rooms).length,bedroom_contact_count:bedContacts(db).length,living_floor_provenance:floorProvenance(db),field_verified:false};
 console.error('APARTMENT_UPPER_CONTACTS '+JSON.stringify(report.apartment_upper_contacts.map(({gaps,...q})=>q)));
 
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
