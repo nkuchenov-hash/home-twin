@@ -2934,6 +2934,18 @@ function auditWardrobePhotoDatum(db){
  r.wardrobe_photo_datum_audit={observation_id:photo.id,casing_id:c.id,wall_id:side.id,visible_corner_xy_mm:[x,y],casing_depth_interval_mm:c.y,edge_to_wall_gap_mm:gap,plan_matches_mesh:planMatches,edge_on_wall_return:onWall,required_corner_y_mm:d.required_reference_corner_y_mm,physical_wardrobe_length_mm:d.wardrobe_end_y_mm-y,observed_wardrobe_length_mm:s.length_mm,physical_length_residual_mm:res,required_shift_mm:d.required_reference_corner_y_mm-y,closed_leaf_room_face_y_mm:leaf[1],status:Math.abs(res)<.01&&gap<.01&&planMatches&&onWall?'geometry_agrees_with_photo_datum':'unresolved_physical_datum_conflict',field_verified:false};
 }
 // HT-Z2-B01-03: compare owner measurements to the installed casing meshes, not a nominal door plane.
+// HT-Z2-B01-11: retain the direct owner observation separately from both indirect chains.
+function auditLivingDirectWindowToCasing(db){
+ const r=db.records,o=db.survey.living_main_zone_depth.direct_window_to_casing_observation;
+ if(!o)return;
+ const datum=r.wardrobe_photo_datum_audit,a=r.living_measured_casing_audit;
+ assert(o.source_status==='owner_measured'&&Number.isFinite(o.value_mm)&&o.value_mm>0&&datum&&a?.office_installation_depth,'Direct living length sources');
+ const pts=id=>r.architecture.find(q=>q.id===id).triangles.flat();
+ const windowId='face-3437137',window=ext(pts(windowId),1)[0],casing=ext(pts(datum.casing_id),1)[1];
+ const living=db.survey.living_main_zone_depth.value_mm,wardrobe=db.survey.additional_surveys.find(q=>q.id==='wardrobe').length_mm,source=db.survey.additional_surveys.find(q=>q.id==='wardrobe').length_reference.corridor_photo_observation;
+ const office=db.survey.plan.length_mm+source.office_installation_depth_mm+source.office_to_living_corridor_casing_span_mm-source.casing_outer_to_outer_depth_mm;
+ r.living_direct_window_to_casing_audit={observation_id:o.id,source_ids:[windowId,datum.casing_id],observed_mm:o.value_mm,actual_mm:window-casing,residual_mm:window-casing-o.value_mm,required_casing_y_mm:window-o.value_mm,conditional_wardrobe_chain_mm:living+wardrobe,conditional_office_chain_mm:office,wardrobe_chain_minus_direct_mm:living+wardrobe-o.value_mm,office_chain_minus_direct_mm:office-o.value_mm,required_wardrobe_remainder_mm:o.value_mm-living,geometry_translation_authorized:false,field_verified:false};
+}
 function auditLivingMeasuredCasingPlanes(db){
  const r=db.records,s=db.survey.additional_surveys.find(q=>q.id==='wardrobe'),o=s?.length_reference?.corridor_photo_observation;
  if(o?.measurement_observation?.source_status!=='owner_measured')return;
@@ -8185,6 +8197,7 @@ function openDatabase(D,db){
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);
  auditLivingMeasuredCasingPlanes(db);
+ auditLivingDirectWindowToCasing(db);
  auditSmallCupboardGreenWallSpan(db);
  resolveOfficeLivingPartition(db);
  normalizeLivingStraightCornerSkin(db);

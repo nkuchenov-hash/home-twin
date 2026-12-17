@@ -1781,6 +1781,27 @@ console.log('Wardrobe cabinet depth, fixed owner measurements, passage and confl
 }
 console.log('Photo-identified wardrobe reference checked against installed casing triangles');
 {
+ const o=db.survey.living_main_zone_depth.direct_window_to_casing_observation;
+ if(o){
+  const check=(R,V,source)=>{
+   const a=R.living_direct_window_to_casing_audit,pts=id=>V.working.surfaces.filter(x=>x.entity_id===id).flatMap(x=>x.pts);
+   const actual=Math.min(...pts(a.source_ids[0]).map(p=>p[1]))-Math.max(...pts(a.source_ids[1]).map(p=>p[1]));
+   assert.equal(a.observation_id,source.id);assert.equal(a.observed_mm,source.value_mm);
+   assert.ok(Math.abs(actual-a.actual_mm)<1e-6);assert.ok(Math.abs(a.residual_mm-(actual-source.value_mm))<1e-6);
+   assert.equal(a.geometry_translation_authorized,false);return a;
+  };
+  const a=check(r,view,o);
+  const fixture=JSON.parse(read('apartment-db.json')),v={};
+  const source=fixture.survey.living_main_zone_depth.direct_window_to_casing_observation;source.value_mm+=10;
+  win.HomeTwinWorking.openDatabase(v,fixture);const changed=check(fixture.records,v,source);
+  assert.equal(changed.actual_mm,a.actual_mm);assert.equal(changed.residual_mm,a.residual_mm-10);
+  assert.equal(changed.required_casing_y_mm,a.required_casing_y_mm-10);
+  const snap=JSON.stringify(changed);win.HomeTwinWorking.openDatabase(v,fixture);assert.equal(JSON.stringify(check(fixture.records,v,source)),snap);
+  console.log('HT-Z2-B01-11 direct owner length, actual surfaces, mutation and reopen PASS');
+ }
+}
+
+{
  const q=r.living_measured_casing_audit;
  if(q){
   const check=(R,V)=>{

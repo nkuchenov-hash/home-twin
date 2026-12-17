@@ -231,6 +231,14 @@ report('entry-transition-wall-width',c.actual,expected,p.linear_tolerance_mm,'mm
    }
    report('living-window-wall-floor-contact',floorY(5),L,p.linear_tolerance_mm,'mm');
   }
+  const direct=db.survey.living_main_zone_depth.direct_window_to_casing_observation;
+  if(direct){
+   const a=r.living_direct_window_to_casing_audit,datum=r.wardrobe_photo_datum_audit;
+   const y=id=>r.architecture.find(x=>x.id===id).triangles.flat().map(p=>p[1]);
+   const actual=Math.min(...y('face-3437137'))-Math.max(...y(datum.casing_id));
+   assert.equal(a.observation_id,direct.id);assert.ok(Math.abs(a.actual_mm-actual)<1e-6);
+   report('living-direct-window-to-casing',actual,direct.value_mm,p.linear_tolerance_mm,'mm');
+  }
   report('living-casing-wardrobe-datum',r.wardrobe_photo_datum_audit.physical_wardrobe_length_mm,r.wardrobe_photo_datum_audit.observed_wardrobe_length_mm,p.linear_tolerance_mm,'mm');
  }
 }
