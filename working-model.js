@@ -7756,15 +7756,42 @@ function reconstructShowerCabinPhoto(db){
  const ol=loop(front,low),oh=loop(front,top),il=loop(inner,low),ih=loop(inner,top),rail=[...sides(ol,oh,false),...sides(ih,il,false),...sides(oh,ih,false),...sides(il,ol,false)];
  quad(rail,ol[0],il[0],ih[0],oh[0]);quad(rail,il.at(-1),ol.at(-1),oh.at(-1),ih.at(-1));
  put('upper-guide',[183,189,193,255],rail,'silver-guide');
+ // SH-10 photo 07: an opaque silver lower guide and five vertical
+ // uprights, on the same curved glazing footprint as the upper guide.
+ // Arc positions and section sizes are a visual estimate, never an obmer.
+ const frame=p.frame_photo_profile,frameParts=[];
+ if(frame){
+  assert(frame.actual_dimensions_mm===null&&!frame.field_verified,'SH-10 provisional frame profile');
+  const fractions=frame.working_post_arc_fractions,w=frame.working_post_width_mm,base=z+frame.working_bottom_guide_above_archive_base_mm,cap=base+frame.working_bottom_guide_height_mm;
+  assert(base>=trayZ&&cap<low&&w>0&&fractions.length===5&&fractions[0]===0&&fractions.at(-1)===1&&fractions.every((f,i)=>i===0||f>fractions[i-1]),'SH-10 frame section and ordered arc');
+  const lengths=[0];for(let i=1;i<front.length;i++)lengths.push(lengths.at(-1)+Math.hypot(front[i][0]-front[i-1][0],front[i][1]-front[i-1][1]));
+  const total=lengths.at(-1);assert(total>0&&w<total/10,'SH-10 arc length');
+  const point=s=>{let i=1;while(i<lengths.length-1&&lengths[i]<s)i++;const t=(s-lengths[i-1])/(lengths[i]-lengths[i-1]);return front[i-1].map((v,k)=>mix(v,front[i][k],t));};
+  const strip=(name,path,lo,hi,withCaps)=>{
+   const inset=path.map(q=>shrink(q,p.working_rail_inset_fraction)),A=loop(path,lo),B=loop(path,hi),C=loop(inset,lo),D=loop(inset,hi);
+   const ts=[...sides(A,B,false),...sides(D,C,false)];
+   if(withCaps)ts.push(...sides(B,D,false),...sides(C,A,false));
+   quad(ts,A[0],C[0],D[0],B[0]);quad(ts,C.at(-1),A.at(-1),B.at(-1),D.at(-1));
+   put(name,[183,189,193,255],ts,'silver-guide');
+   frameParts.push({surface_id:prefix+name,footprint_mm:[...path,...inset.slice().reverse()],bounds_z_mm:[lo,hi]});
+  };
+  strip('lower-guide',front,base,cap,true);
+  fractions.forEach((f,i)=>{
+   const s=f*total,a=Math.max(0,Math.min(total-w,s-w/2)),b=a+w;
+   const path=[point(a),...front.filter((q,j)=>lengths[j]>a+1e-7&&lengths[j]<b-1e-7),point(b)];
+   strip('upright-'+i,path,cap,low,false);
+  });
+ }
+
  const bounds=[[x,y,floor],[X,Y,top]];
  assert(top<r.rooms.find(q=>q.id===6).geometry.ceiling.world_z_mm,'SH-10 rail below ceiling');
- c.working_cabin_geometry={source_status:p.source_status,source_refs:p.source_refs,actual_dimensions_mm:null,assembly_bounds_mm:bounds,archive_geometry_bounds_mm:[c.min.slice(),c.max.slice()],footprint_mm:ring,plinth_footprint_mm:plinth,plinth_height_mm:z-floor,tray_floor_z_mm:trayZ,tray_opening_area_mm2:area(drainOuter),drain_center_mm:[...drain,trayZ],upper_guide_bounds_z_mm:[low,top],surface_ids:ids,field_verified:false};
+ c.working_cabin_geometry={source_status:p.source_status,source_refs:p.source_refs,actual_dimensions_mm:null,assembly_bounds_mm:bounds,archive_geometry_bounds_mm:[c.min.slice(),c.max.slice()],footprint_mm:ring,plinth_footprint_mm:plinth,plinth_height_mm:z-floor,tray_floor_z_mm:trayZ,tray_opening_area_mm2:area(drainOuter),drain_center_mm:[...drain,trayZ],upper_guide_bounds_z_mm:[low,top],frame_parts:frameParts,surface_ids:ids,field_verified:false};
  r.shower_cabin_photo_audit={...c.working_cabin_geometry,source_id:3};
  // Derive elevation extents from the same assembly and component Z levels.
  for(const e of r.elevations.filter(q=>q.geometry?.room_id===6&&['vanity','shower_toilet'].includes(q.geometry.side))){
   const g=e.geometry,pr=g.projection,u=v=>pr.direction===1?v-pr.span_mm[0]:pr.span_mm[1]-v,rect=(l,h,z0,z1)=>[[l,z0],[h,z0],[h,z1],[l,z1],[l,z0]],ux=[u(bounds[0][pr.world_axis]),u(bounds[1][pr.world_axis])].sort((a,b)=>a-b);
   const local=(lo,hi)=>rect(ux[0],ux[1],lo-floor,hi-floor);
-  const detail={id:3,name:'Душевая кабина',kind:'fixture',feature_id:'SH-10-cabin',rings:[local(floor,z),local(z,trayZ),local(low,top)],status:p.source_status,source_refs:p.source_refs,field_verified:false};
+  const detail={id:3,name:'Душевая кабина',kind:'fixture',feature_id:'SH-10-cabin',rings:[local(floor,z),local(z,trayZ),local(low,top),...frameParts.map(q=>{const a=q.footprint_mm.map(v=>u(v[pr.world_axis]));return rect(Math.min(...a),Math.max(...a),q.bounds_z_mm[0]-floor,q.bounds_z_mm[1]-floor);})],status:p.source_status,source_refs:p.source_refs,field_verified:false};
   e.geometry.object_details=[...(g.object_details||[]).filter(q=>q.feature_id!=='SH-10-cabin'),detail];
  }
 }
