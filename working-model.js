@@ -2612,8 +2612,12 @@ function completeCupboardJunction(db){
 // The small corridor cupboard shares the large cupboard's owner-confirmed clear depth.
 // Retain the living-facing wall plane; the intervening assembly is not a measured material thickness.
 function reconcileSmallCupboardDepth(db){
+ const r=db.records;
+ // These annotations are outputs of the two physical clear-depth checks.
+ // Rebuild them at their solver stage, like the bathroom annotations.
+ r.measurements=r.measurements.filter(q=>![-98201,-98202].includes(q.id));
  const s=db.survey.corridor_cupboard_clear_depth;if(!s)return;
- const r=db.records,face=id=>r.architecture.find(q=>q.id===id),rear=face('face-3437056'),door=r.objects.find(q=>q.id===62);
+ const face=id=>r.architecture.find(q=>q.id===id),rear=face('face-3437056'),door=r.objects.find(q=>q.id===62);
  const depth=r.rooms.find(q=>q.id===9).measurement.entry_cupboard_wall.cupboard_internal_depth_mm;
  const big=r.living_wardrobe_geometry_audit.entry_cupboard,front=big.working_closed_frame_plane_y_mm;
  const inner=Math.max(...door.outline.flat().map(p=>p[1])),old=rear.triangles[0][0][1],target=inner+depth;
@@ -2642,7 +2646,7 @@ function reconcileSmallCupboardDepth(db){
  r.corridor_cupboard_depth_audit={owner_depth_mm:depth,small:{front_y_mm:front,inner_y_mm:inner,rear_y_mm:smallRear,depth_mm:smallRear-inner,back_assembly_working_depth_mm:outside-target,back_assembly_material_status:'unknown_not_measured',source_refs:[62,'face-3437056']},large:{inner_y_mm:bigInner,rear_y_mm:bigRear,depth_mm:bigRear-bigInner,source_refs:[13101,'entry-cupboard-lining-rear']},field_verified:false};
  for(const [id,label,mid,a,b] of [[-98201,'Чистая глубина малого встроенного шкафа',(x+X)/2,inner,smallRear],[-98202,'Чистая глубина большого встроенного шкафа',(largeX[0]+largeX[2])/2,bigInner,bigRear]]){
   const item={id,room_id:3,label,a:[mid,a,z],b:[mid,b,z],length_mm:b-a,observed_mm:depth,source_status:'measured',offset_mm:0,overview_eligible:false,dimension_kind:'cupboard_clear_depth'};
-  const i=r.measurements.findIndex(q=>q.id===id);if(i<0)r.measurements.push(item);else r.measurements[i]=item;
+  r.measurements.push(item);
  }
 }
 

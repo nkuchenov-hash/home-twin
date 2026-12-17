@@ -2133,6 +2133,16 @@ assert.deepEqual(bedContacts(db),bedContacts(reopened),'Bedroom archived upper d
 const floorProvenance=state=>{const f=state.records.architecture.find(q=>q.id==='floor-room-5');return [f.source_status,f.field_verified];};
 assert.deepEqual(floorProvenance(db),floorProvenance(reopened),'Living floor derived facade provenance changes on reopen');
 report.reopen_stable_geometry={surface_count:view.working.surfaces.length,room_count:Object.keys(view.working.rooms).length,bedroom_contact_count:bedContacts(db).length,living_floor_provenance:floorProvenance(db),field_verified:false};
+// CORE-P73: dimension schedule and the other derived views are also
+// reproduced from the same source, not only the active triangle sequence.
+const serial=v=>JSON.parse(JSON.stringify(v));
+assert.ok(JSON.stringify(db.derived_dimensions)===JSON.stringify(reopened.derived_dimensions),'Derived dimension schedule sequence changes on reopen');
+assert.deepEqual(serial(db.records.measurements),serial(reopened.records.measurements),'Dimension annotation sequence changes on reopen');
+for(const key of ['engineering','photo_layer','room_measurements'])assert.deepEqual(serial(view[key]),serial(reopenedView[key]),'Serialized view changes on reopen: '+key);
+const cupboardDepthRows=db.records.measurements.filter(q=>[-98201,-98202].includes(q.id));
+assert.equal(cupboardDepthRows.length,2);
+assert.ok(cupboardDepthRows.every(q=>Math.abs(q.calculated_mm-q.observed_mm)<EPS),'Measured cupboard depth annotation not derived from endpoints');
+report.reopen_stable_dimensions={count:db.derived_dimensions.length,annotation_count:db.records.measurements.length,field_verified:false};
 console.error('APARTMENT_UPPER_CONTACTS '+JSON.stringify(report.apartment_upper_contacts.map(({gaps,...q})=>q)));
 
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
