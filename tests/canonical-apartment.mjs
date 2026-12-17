@@ -481,7 +481,9 @@ assert.equal(pendingLight.geometry_bounds_mm,null);assert.equal(pendingLight.act
    const item=r.inventory.items.find(q=>q.id==='archive-'+id);
    assert.equal(item.room_id,6);assert.equal(item.room_status,'photo_observed_archive_candidate');
    assert.deepEqual(item.source_photo_refs,feature.refs);assert.equal(item.source_feature_id,feature.id);
-   assert.equal(item.photo_match_status,'archive_candidate_not_geometry_verified');
+   const rebuilt=id===3&&r.shower_cabin_photo_audit?.archive_render_replaced;
+   assert.equal(item.photo_match_status,rebuilt?'photo_reconstructed_working_geometry_not_verified':'archive_candidate_not_geometry_verified');
+   if(rebuilt){assert.deepEqual(item.surface_ids,r.shower_cabin_photo_audit.surface_ids);assert.ok(geometry.skipObjects.has(id));assert.ok(item.surface_ids.every(id=>result.working.surfaces.some(s=>s.entity_id===id)));}
   }
  }
  const vanity=survey.observed_features.find(q=>q.id==='shower-vanity-observed').archive_surface_groups[0];
