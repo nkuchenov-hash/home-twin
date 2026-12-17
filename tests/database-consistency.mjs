@@ -19,6 +19,13 @@ assert.ok(r.photo_objects.some(o=>Number(o.room)===4&&o.id===1010),'Office synth
 assert.ok((officeSurvey.superseded_archive_ids||[]).every(id=>db.meta.skip_asset_ids.includes(id)),'Office archival assets must remain suppressed');
 
 const report=(id,actual,expected,tol,unit)=>{assert.ok(Number.isFinite(actual)&&Number.isFinite(expected),'Non-finite constraint: '+id);const residual=Math.abs(actual-expected);if(residual>tol)issues.push({id,actual,expected,residual,unit});};
+// SH-Q08: independent measured worktop dimensions, actual emitted solid and floor datum.
+{
+ const room=r.rooms.find(q=>q.id===6),o=room.measurement.furniture_observations?.countertop;if(o?.object_reference===82){
+  const a=r.shower_vanity_worktop_audit,p=measuredView.photo_layer.objects.find(q=>q.id===a?.worktop_id),floor=measuredView.working.surfaces.filter(q=>q.entity_id==='face-'+room.geometry.floor_id).flatMap(q=>q.pts);assert.ok(p?.parts.length===1&&floor.length,'SH-Q08 active solid and floor');const q=p.parts[0],base=Math.min(...floor.map(v=>v[2]));
+  report('shower-vanity-worktop-width',q[3],o.width_mm,1e-6,'mm');report('shower-vanity-worktop-depth',q[4],o.depth_mm,1e-6,'mm');report('shower-vanity-worktop-thickness',q[5],o.thickness_mm,1e-6,'mm');report('shower-vanity-worktop-top-height',q[2]+q[5]-base,o.top_height_mm,1e-6,'mm');
+ }
+}
 // K04-Q07: compare the measured finished wall to actual emitted geometry.
 {
  const o=r.kitchen_geometry_audit?.cabinet_reconstruction?.owner_request?.sink_wall_span_observation;

@@ -7314,6 +7314,86 @@ function reconstructShowerVanityCabinet(db){
  // K04: retain the photographed existing two-face return, using the
  // measured graphite span relative to the retained cooking wall.
  // Depth and hidden construction remain archive-derived, not measured.
+
+/* SH-Q08: one measured vanity slab and its explicitly provisional interfaces.
+ * Photo 02/03: slab against the entry-side end wall, cabinet below, two vessel
+ * bowls; photo 01: adjacent curved cabin on the same longitudinal wall.
+ * Retain original archive records on reopen; geometry estimates are not facts.
+ */
+function restoreShowerVanityWorktop(db){
+ const r=db.records,a=r.shower_vanity_worktop_source;if(!a)return;
+ const copy=v=>JSON.parse(JSON.stringify(v));
+ const saved=new Map(a.objects.map(q=>[q.id,q]));r.objects=r.objects.map(q=>saved.has(q.id)?copy(saved.get(q.id)):q);
+ if(!a.old_skip)db.meta.skip_asset_ids=db.meta.skip_asset_ids.filter(id=>id!==a.archive_id);
+ r.photo_objects=r.photo_objects.filter(q=>q.id!==a.replacement_id);
+ for(const e of r.elevations)if(e.geometry?.object_details)e.geometry.object_details=e.geometry.object_details.filter(q=>q.feature_id!=='SH-Q08-worktop');
+ delete r.shower_vanity_worktop_source;delete r.shower_vanity_worktop_audit;
+}
+function reconstructShowerVanityWorktop(db){
+ const r=db.records,room=r.rooms.find(q=>q.id===6),o=room?.measurement?.furniture_observations?.countertop,c=o?.working_reconstruction;
+ if(!c||o.object_reference!==82)return;
+ const copy=v=>JSON.parse(JSON.stringify(v)),obj=id=>r.objects.find(q=>q.id===id),face=id=>r.architecture.find(q=>q.id===id);
+ const old=obj(o.object_reference),cabin=obj(c.cabin_id),cabinet=r.photo_objects.find(q=>q.id===c.cabinet_id);
+ const floor=face('face-'+room.geometry.floor_id),end=face(c.end_wall_face_id),back=face(c.back_wall_face_id);
+ assert(old&&cabin&&cabinet&&floor?.triangles.length&&end?.triangles.length&&back?.triangles.length,'SH-Q08 source identities');
+ const x=end.triangles[0][0][0],y=back.triangles[0][0][1],z=floor.triangles[0][0][2],W=o.width_mm,D=o.depth_mm,T=o.thickness_mm,H=o.top_height_mm,X=x+W,Y=y+D,Z=z+H,z0=Z-T;
+ const east=ext(floor.triangles.flat(),0)[1],length=room.measurement.contour_observations.length_mm;
+ assert([W,D,T,H,length].every(v=>Number.isFinite(v)&&v>0)&&H>T&&X<east&&W<length,'SH-Q08 valid owner dimensions and wall span');
+ assert(end.triangles.flat().every(p=>Math.abs(p[0]-x)<1e-6)&&back.triangles.flat().every(p=>Math.abs(p[1]-y)<1e-6),'SH-Q08 wall plane identity');
+ const ids=[old.id,cabin.id,...c.dependent_fixture_ids];
+ assert(new Set(ids).size===ids.length&&ids.every(id=>obj(id)),'SH-Q08 unique archive source IDs');
+ r.shower_vanity_worktop_source={objects:ids.map(id=>copy(obj(id))),archive_id:old.id,replacement_id:c.replacement_id,old_skip:db.meta.skip_asset_ids.includes(old.id)};
+ const transform=(q,targetMin,targetMax)=>{
+  const sourceMin=q.min.slice(),sourceMax=q.max.slice(),scale=sourceMin.map((v,k)=>(targetMax[k]-targetMin[k])/(sourceMax[k]-v));
+  assert(scale.every(v=>Number.isFinite(v)&&v>0),'SH-Q08 positive archive transform');
+  const map=p=>p.map((v,k)=>targetMin[k]+(v-sourceMin[k])*scale[k]);
+  q.archive_working_transform={source_min_mm:sourceMin,target_min_mm:targetMin.slice(),scale,source_status:'SH-Q08_photo_supported_working_fit_not_field_verified'};
+  q.min=targetMin.slice();q.max=targetMax.slice();q.outline=q.outline.map(ring=>ring.map(p=>map(p).map((v,k)=>Math.max(targetMin[k],Math.min(targetMax[k],v)))));
+  q.asset_translation_mm=[0,0,0];q.field_verified=false;q.source_status='archive_shape_working_placement_not_measured';
+ };
+ // Room length is the owner constraint; the current floor span still has a
+ // separate residual. No measured cabin width exists: use only its maximum
+ // feasible longitudinal envelope, with the original far-wall anchor.
+ const available=Math.min(length-W,east-X),oldWidth=cabin.max[0]-cabin.min[0],oldDepth=cabin.max[1]-cabin.min[1];
+ const cabinWidth=Math.min(oldWidth,available),cabinMin=[east-cabinWidth,y,cabin.min[2]],cabinMax=[east,y+oldDepth,cabin.max[2]];
+ assert(cabinWidth>0&&cabinMin[0]>=X-1e-7,'SH-Q08 adjacent cabin clearance');
+ transform(cabin,cabinMin,cabinMax);
+ // Preserve both bowl silhouettes, original relative arrangement in X and Y,
+ // and their archive dimensions. Translate only as needed to fit the slab;
+ // the true drain seating geometry and individual offsets remain unmeasured.
+ const bowls=[5,83].map(obj),taps=[6,84].map(obj),commonDy=Math.min(0,Y-Math.max(...bowls.map(q=>q.max[1])));
+ const placements=[];
+ for(const q of [...bowls,...taps]){
+  const bowl=bowls.includes(q),dy=bowl?commonDy:Math.max(0,y-q.min[1]),dz=Z-q.min[2];
+  const a=[q.min[0],q.min[1]+dy,q.min[2]+dz],b=[q.max[0],q.max[1]+dy,q.max[2]+dz];
+  assert(a[0]>=x-1e-6&&b[0]<=X+1e-6&&a[1]>=y-1e-6&&b[1]<=Y+1e-6,'SH-Q08 fixture working envelope on slab');
+  transform(q,a,b);placements.push({id:q.id,translation_mm:[0,dy,dz],bounds_mm:[a,b],status:'working_archive_outer_envelope_seating_and_offsets_unverified'});
+ }
+ // The photo shows the white cabinet directly under the slab. Retain its
+ // unmeasured archive body and two-front proportions; only align its top.
+ const cbTop=Math.max(...cabinet.parts.map(p=>p[2]+p[5])),cbShift=z0-cbTop;
+ cabinet.parts=cabinet.parts.map(p=>[p[0],p[1],p[2]+cbShift,...p.slice(3)]);
+ cabinet.geometry_status='photo_front_layout_archive_envelope_aligned_to_measured_worktop_underside_unmeasured';
+ cabinet.worktop_interface={id:c.replacement_id,working_top_z_mm:z0,working_vertical_shift_mm:cbShift,status:'photo_observed_contact_archive_cabinet_height_unmeasured'};
+ assert(cabinet.parts.every(p=>p[0]>=x-1e-6&&p[0]+p[3]<=X+1e-6&&p[1]>=y-1e-6&&p[1]+p[4]<=Y+1e-6&&p[2]>=z-1e-6&&p[2]+p[5]<=z0+1e-6),'SH-Q08 cabinet fits below slab');
+ const ring=[[x,y],[X,y],[X,Y],[x,Y],[x,y]],id=c.replacement_id;
+ const item={id,room:6,name:'Деревянная столешница под двумя раковинами',category:'furniture',feature_id:'SH-Q08-worktop',source_refs:c.source_refs.slice(),persistent_photo_refs:c.source_refs.slice(),supersedes_archive_ids:[old.id],photos:[],status:'photo_reference_reconstruction',source_status:'owner_measured_dimensions_photo_observed_placement',geometry_status:c.working_placement_status,dimension_status:'owner_measured_width_depth_thickness_top_height',actual_dimensions_mm:[W,D,T],actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'furniture',parts:[[x,y,z0,W,D,T,c.working_color_css]],part_roles:['wood_worktop'],part_shapes:['box'],plan_rings:[ring],preview_bounds:[[x,y,z0],[X,Y,Z]],material_status:c.working_color_status,source_observation_id:'SH-Q08'};
+ assert(!r.photo_objects.some(q=>q.id===id&&q.feature_id!==item.feature_id),'SH-Q08 replacement ID conflict');
+ old.current_model=false;old.render_suppressed_by=id;db.meta.skip_asset_ids=[...new Set([...db.meta.skip_asset_ids,old.id])];
+ r.photo_objects=[...r.photo_objects.filter(q=>q.id!==id),item];
+ // The wall elevations share the same world datum and project the same slab
+ // and cabinet parts; do not edit the architectural wall rings.
+ for(const e of r.elevations){
+  if(!e.geometry?.faces?.includes(Number(c.back_wall_face_id.slice(5))))continue;
+  const pts=e.geometry.faces.flatMap(i=>face('face-'+i)?.triangles.flat()||[]);if(!pts.length)continue;
+  const origin=Math.min(...pts.map(v=>v[0]));
+  const projection=(q,role)=>[[q[0]-origin,q[2]],[q[0]+q[3]-origin,q[2]],[q[0]+q[3]-origin,q[2]+q[5]],[q[0]-origin,q[2]+q[5]],[q[0]-origin,q[2]]];
+  const details=[item,cabinet].map(q=>({id:q.id,name:q.name,kind:'furniture',feature_id:'SH-Q08-worktop',rings:q.parts.map((a,i)=>projection(a,q.part_roles[i])),facade_parts:q.parts.map((a,i)=>({role:q.part_roles[i],ring:projection(a,q.part_roles[i])})),status:q.geometry_status}));
+  e.geometry.object_details=[...(e.geometry.object_details||[]).filter(q=>q.feature_id!=='SH-Q08-worktop'),...details];
+ }
+ r.shower_vanity_worktop_audit={observation_id:'SH-Q08',worktop_id:id,archive_id:old.id,wall_face_ids:[c.end_wall_face_id,c.back_wall_face_id],floor_z_mm:z,actual_dimensions_mm:[W,D,T],actual_top_height_mm:H,working_bounds_mm:item.preview_bounds,working_cabinet_top_mm:z0,fixture_placements:placements,cabin_fit:{id:cabin.id,archive_width_mm:oldWidth,owner_room_length_mm:length,available_owner_span_mm:length-W,working_width_mm:cabinWidth,working_depth_mm:oldDepth,working_gap_mm:cabinMin[0]-X,archive_width_excess_over_owner_span_mm:oldWidth-(length-W),actual_width_mm:null,actual_depth_mm:null,status:c.cabin_fit_policy},field_verified:false};
+}
+
 function restoreKitchenGraphiteReturn(db){
  const r=db.records,a=r.kitchen_graphite_return_source;if(!a)return;
  for(const [key,items] of Object.entries(a.records))r[key]=r[key].map(q=>items[q.id]??q);
@@ -7378,6 +7458,7 @@ function reconcileKitchenGraphiteReturn(db){
 
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
+ restoreShowerVanityWorktop(db);
  restoreOwnerLivingCeiling(db);
  restoreKitchenGraphiteReturn(db);
  restoreKitchenCeilingWallFaces(db);
@@ -7505,6 +7586,7 @@ function openDatabase(D,db){
  reconstructKitchenCabinetry(db);
  reconstructKitchenWorktop(db);
  reconstructShowerVanityCabinet(db);
+ reconstructShowerVanityWorktop(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);
@@ -7570,7 +7652,8 @@ function openDatabase(D,db){
  r.wall_floor_intersection_audit=auditWallFloorIntersections(r);
  D.source_records=m.source_records;D.canonical=db;D.root_faces_2018=[];
  const translations=new Map(r.objects.map(o=>[o.id,o.asset_translation_mm||[0,0,0]]));
- const skipObjects=new Set([0,...m.skip_asset_ids]);const point=(p,id)=>{const t=translations.get(id)||[0,0,0];return p.map((v,j)=>v+(t[j]||0));};
+ const archiveTransforms=new Map(r.objects.filter(o=>o.archive_working_transform).map(o=>[o.id,o.archive_working_transform]));
+ const skipObjects=new Set([0,...m.skip_asset_ids]);const point=(p,id)=>{const a=archiveTransforms.get(id);if(a)return p.map((v,j)=>a.target_min_mm[j]+(v-a.source_min_mm[j])*a.scale[j]);const t=translations.get(id)||[0,0,0];return p.map((v,j)=>v+(t[j]||0));};
  const dropTriangle=(points,id)=> (m.archive_triangle_exclusions||[]).some(q=>Number(id)===q.asset_id&&points.some(p=>point(p,id)[q.axis]>=q.min_world_mm));
  const archiveColorRules=new Map(r.objects.filter(o=>o.archive_material_color_overrides?.length).map(o=>[o.id,o.archive_material_color_overrides]));
  const archiveTriangleColor=(id,rgba)=>{const rule=archiveColorRules.get(Number(id))?.find(q=>q.archive_rgb.every((v,k)=>rgba[k]===v)&&(q.alpha_max==null||rgba[3]<=q.alpha_max));return rule?[...rule.working_rgb,rgba[3]]:rgba;};

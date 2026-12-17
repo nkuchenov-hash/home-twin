@@ -23,7 +23,7 @@ const r = db.records;
  assert.equal(o.owner_corrected_mm.D,800);
  assert.deepEqual([o.countertop.width_mm,o.countertop.depth_mm,o.countertop.thickness_mm,o.countertop.top_height_mm],[1370,460,27,800]);
  assert.equal(o.countertop.top_height_mm-o.countertop.thickness_mm,773);
- assert.equal(o.countertop.object_reference,null,'Do not silently assign the ambiguous countertop');
+ assert.equal(o.countertop.object_reference,82,'Owner confirmed the countertop under both vessel sinks');
  assert.deepEqual([o.laundry_cabinet.width_mm,o.laundry_cabinet.body_height_mm,o.laundry_cabinet.depth_mm],[460,870,365]);
  assert.equal(o.laundry_cabinet.observed_feature_ref,'shower-laundry-observed');
  assert.equal(o.white_vanity.working_id,16001);
@@ -440,6 +440,15 @@ assert.equal(pendingLight.geometry_bounds_mm,null);assert.equal(pendingLight.act
  assert.equal(r.inventory.items.find(q=>q.id==='archive-81').physical_status,'superseded');
  assert.ok(geometry.skipObjects.has(81),'Do not restore archived shower door');
 }
+// SH-Q08: measured worktop, common datum, archive identity and working fit.
+{
+ const o=r.rooms.find(q=>q.id===6).measurement.furniture_observations.countertop,a=r.shower_vanity_worktop_audit,p=r.photo_objects.find(q=>q.id===a.worktop_id),c=r.photo_objects.find(q=>q.id===16001),s=p.parts[0],near=(a,b)=>Math.abs(a-b)<1e-6;
+ assert.equal(o.object_reference,82);assert.deepEqual(p.actual_dimensions_mm,[o.width_mm,o.depth_mm,o.thickness_mm]);assert.deepEqual(s.slice(3,6),p.actual_dimensions_mm);assert.ok(near(s[2]+s[5]-a.floor_z_mm,o.top_height_mm));assert.ok(near(Math.max(...c.parts.map(q=>q[2]+q[5])),s[2]));assert.ok(geometry.skipObjects.has(82));assert.equal(r.objects.find(q=>q.id===82).render_suppressed_by,p.id);assert.equal(r.inventory.items.find(q=>q.id==='archive-82').physical_status,'superseded');assert.ok(result.photo_layer.objects.some(q=>q.id===p.id));assert.deepEqual(p.plan_rings[0],[[s[0],s[1]],[s[0]+s[3],s[1]],[s[0]+s[3],s[1]+s[4]],[s[0],s[1]+s[4]],[s[0],s[1]]]);
+ for(const id of [3,5,6,83,84]){const original=r.shower_vanity_worktop_source.objects.find(q=>q.id===id),active=r.objects.find(q=>q.id===id);assert.ok(geometry.point(original.min,id).every((n,k)=>near(n,active.min[k])));assert.ok(geometry.point(original.max,id).every((n,k)=>near(n,active.max[k])));}
+ assert.equal(a.cabin_fit.actual_width_mm,null);assert.ok(a.cabin_fit.working_gap_mm>=-1e-7);assert.ok(a.cabin_fit.working_width_mm<=a.cabin_fit.available_owner_span_mm);assert.ok(r.elevations.filter(e=>e.geometry?.faces?.includes(3437713)).every(e=>e.geometry.object_details.some(q=>q.id===p.id)));
+ const raw=JSON.parse(read('apartment-db.json'));raw.records.rooms.find(q=>q.id===6).measurement.furniture_observations.countertop.width_mm+=10;engine.openDatabase({},raw);assert.equal(raw.records.photo_objects.find(q=>q.id===p.id).parts[0][3],o.width_mm+10);assert.ok(near(raw.records.shower_vanity_worktop_audit.cabin_fit.working_width_mm,a.cabin_fit.working_width_mm-10));
+}
+
 const scopedPhotoRefs=new Set(r.photo_objects.flatMap(o=>(o.photos||[]).map(photo=>String(o.room)+':'+String(photo))));
 assert.equal(r.inventory.photo_ref_identity,'room_id:photo_index');
 assert.equal(r.inventory.photo_refs.length,scopedPhotoRefs.size,'Photo references merged across different rooms');
