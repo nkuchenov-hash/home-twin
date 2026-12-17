@@ -81,6 +81,21 @@ const r = db.records;
  for(const o of items)for(const q of o.parts){const v=render(q,o);assert.ok(v.length>0&&v.every(p=>p.slice(0,3).every((a,j)=>a>=q[j]-1e-6&&a<=q[j]+q[j+3]+1e-6)));}
 }
 
+
+// SH-13: movable wood mat remains visual-only and floor-supported.
+{
+ const a=r.shower_mat_photo_audit,o=r.photo_objects.find(q=>q.id===a?.object_id),c=r.objects.find(q=>q.id===3),v=r.photo_objects.find(q=>q.id===16002);
+ assert.ok(o&&o.id===16011&&!o.field_verified&&o.actual_dimensions_mm===null&&o.actual_coordinates_mm===null);
+ assert.equal(a.slat_count,18);assert.equal(a.support_count,12);assert.equal(o.parts.length,30);
+ assert.ok(o.preview_bounds[1][0]<c.min[0]&&o.preview_bounds[0][1]>v.preview_bounds[1][1]);
+ assert.equal(o.preview_bounds[0][2],r.shower_vanity_worktop_audit.floor_z_mm);
+ assert.equal(engine.drawingProjectionRole(o,'plan'),null);assert.equal(engine.drawingProjectionRole(o,'elevation'),null);
+ assert.ok(result.photo_layer.objects.some(q=>q.id===o.id));assert.equal(r.inventory.items.filter(q=>q.source==='photo'&&q.source_id===o.id).length,1);
+ const intersect=(p,q)=>[0,1,2].every(j=>Math.min(p[j]+p[j+3],q[j]+q[j+3])-Math.max(p[j],q[j])>1e-6);
+ assert.ok(o.parts.every((p,i)=>o.parts.every((q,j)=>i===j||!intersect(p,q))));
+ const again=JSON.parse(JSON.stringify(db));engine.openDatabase({},again);assert.deepEqual(again.records.photo_objects.find(q=>q.id===o.id),o);
+}
+
 // SH-12: new physical furniture replaces two archive meshes without changing
 // owner dimensions or the washing machine, paper holder, or door.
 {

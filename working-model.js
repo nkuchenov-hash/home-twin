@@ -8122,6 +8122,28 @@ function reconstructShowerCabinPhoto(db){
 
 /* SH-13: reconstruct only visible wooden access-panel geometry.
  * Concealed apertures and services remain unknown. */
+function restoreShowerMatPhoto(db){
+ const r=db.records,a=r.shower_mat_photo_audit;if(!a)return;
+ r.photo_objects=r.photo_objects.filter(q=>q.id!==a.object_id);delete r.shower_mat_photo_audit;
+}
+function reconstructShowerMatPhoto(db){
+ const r=db.records,s=db.survey.photo_surveys.find(q=>q.feature_id==='shower-photo-survey-2026-12-16'),p=s?.observed_features.find(q=>q.id==='shower-accessories-observed')?.working_mat_profile;if(!p)return;
+ const cabin=r.objects.find(q=>q.id===p.cabin_id),vanity=r.photo_objects.find(q=>q.id===p.vanity_top_id),room=r.rooms.find(q=>q.id===6),floor=r.shower_vanity_worktop_audit.floor_z_mm,parts=[],roles=[];
+ assert(cabin&&vanity&&!r.photo_objects.some(q=>q.id===p.object_id)&&p.actual_dimensions_mm===null&&p.actual_coordinates_mm===null&&!p.field_verified,'SH-13 mat provenance');
+ const L=p.working_tile_size_mm,nx=p.working_columns,ny=p.working_rows,g=p.working_gap_mm,N=p.working_slats_per_tile,h=p.working_board_height_mm,k=p.working_support_height_mm,w=p.working_support_width_mm,span=L-g,b=(span-(N-1)*g)/N;
+ const X=cabin.min[0]-p.working_cabin_clearance_mm,x=X-nx*L,y=vanity.preview_bounds[1][1]+p.working_vanity_clearance_mm,Y=y+ny*L;
+ assert(x>=room.geometry.bounds[0]&&X<cabin.min[0]&&y>vanity.preview_bounds[1][1]&&Y<=room.geometry.bounds[3]&&b>0&&w>0&&2*w<span,'SH-13 mat floor clearance');
+ const put=(q,role)=>{parts.push(q);roles.push(role);};
+ for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){
+  const a=x+i*L+g/2,c=y+j*L+g/2,turn=(i+j)%2===1;
+  for(let m=0;m<N;m++){const v=m*(b+g),color=p.working_colors[(m+i+j)%p.working_colors.length];put(turn?[a+v,c,floor+k,b,span,h,color]:[a,c+v,floor+k,span,b,h,color],'tile_'+i+'_'+j+'_slat_'+m);}
+  for(const [m,v] of [0,span-w].entries())put(turn?[a,c+v,floor,span,w,k,'#6b4a30']:[a+v,c,floor,w,span,k,'#6b4a30'],'tile_'+i+'_'+j+'_support_'+m);
+ }
+ const min=[0,1,2].map(j=>Math.min(...parts.map(q=>q[j]))),max=[0,1,2].map(j=>Math.max(...parts.map(q=>q[j]+q[j+3])));
+ const item={id:p.object_id,room:6,name:'Деревянный решётчатый коврик',category:'accessory',feature_id:p.id,source_refs:p.source_refs.slice(),persistent_photo_refs:p.source_refs.slice(),photos:[],status:'photo_reference_reconstruction',source_status:p.source_status,geometry_status:p.source_status,dimension_status:'visual_estimate_not_measured',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'visual_only',parts,part_roles:roles,part_shapes:parts.map(()=> 'box'),preview_bounds:[min,max],material_status:'photo_observed_wood_color_fallback_not_raster_verified'};
+ r.photo_objects.push(item);r.shower_mat_photo_audit={source_id:p.id,object_id:item.id,source_refs:p.source_refs,working_nominal_dimensions_mm:[nx*L,ny*L,h+k],bounds_mm:item.preview_bounds,slat_count:nx*ny*N,support_count:nx*ny*2,field_verified:false};
+}
+
 function restoreShowerHooksPhoto(db){
  const r=db.records,a=r.shower_hooks_photo_audit;if(!a)return;
  const ids=new Set(a.hooks.map(q=>q.id));r.photo_objects=r.photo_objects.filter(q=>!ids.has(q.id));
@@ -8437,6 +8459,7 @@ function reconcileKitchenGraphiteReturn(db){
 
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
+ restoreShowerMatPhoto(db);
  restoreShowerHooksPhoto(db);
  restoreShowerAccessPhoto(db);
  restoreShowerLaundryFurniture(db);
@@ -8581,6 +8604,7 @@ function openDatabase(D,db){
  reconstructShowerLaundryFurniture(db);
  reconstructShowerAccessPhoto(db);
  reconstructShowerHooksPhoto(db);
+ reconstructShowerMatPhoto(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);
