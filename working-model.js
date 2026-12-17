@@ -8085,6 +8085,51 @@ function reconstructShowerCabinPhoto(db){
  * Both are working photo-based geometry; do not assign SH-Q08 E/F/G to a
  * particular board without identifying its endpoints. No hidden cistern model.
  */
+
+/* SH-13: reconstruct only visible wooden access-panel geometry.
+ * Concealed apertures and services remain unknown. */
+function restoreShowerAccessPhoto(db){
+ const r=db.records,id='SH-13-access-hatches-photo-r1',ids=new Set([16005,16006]);
+ r.photo_objects=r.photo_objects.filter(q=>!(q.feature_id===id&&ids.has(q.id)));
+ for(const e of r.elevations)if(e.geometry?.object_details)e.geometry.object_details=e.geometry.object_details.filter(q=>!(q.feature_id===id&&ids.has(q.id)));
+ delete r.shower_access_photo_audit;
+}
+function reconstructShowerAccessPhoto(db){
+ const r=db.records,s=db.survey.photo_surveys.find(q=>q.feature_id==='shower-photo-survey-2026-12-16'),p=s?.observed_features.find(q=>q.id==='shower-access-observed')?.working_access_profile;
+ if(!p)return;
+ const room=r.rooms.find(q=>q.id===6),floor=r.shower_vanity_worktop_audit.floor_z_mm,ceiling=room.geometry.ceiling.world_z_mm,box=r.photo_objects.find(q=>q.id===p.box_id);
+ const plane=(id,axis)=>{const a=r.architecture.find(q=>q.id===id),v=a&&ext(a.triangles.flat(),axis);assert(v&&Math.abs(v[1]-v[0])<1e-5,'SH-13 planar reference '+id);return v[0];};
+ const wall=plane(p.wall_face_id,1),rear=plane(p.rear_wall_face_id,0),depth=p.working_frame_depth_mm,stile=p.working_stile_width_mm,rail=p.working_rail_height_mm,th=p.working_blade_thickness_mm,angle=p.working_blade_angle_deg;
+ assert(p.actual_dimensions_mm===null&&p.actual_coordinates_mm===null&&p.concealed_opening_geometry_mm===null&&p.concealed_communications_mm===null&&!p.field_verified&&box,'SH-13 source provenance');
+ const theta=Math.abs(angle)*Math.PI/180,C=Math.cos(theta),S=Math.sin(theta),panels=[];
+ for(const a of p.panels){
+  assert(!r.photo_objects.some(q=>q.id===a.id)&&!r.objects.some(q=>q.id===a.id),'SH-13 duplicate canonical ID');
+  const X=rear-a.working_rear_offset_mm,x=X-a.working_width_mm,y=wall-depth;
+  const z=a.role==='upper'?floor+a.working_bottom_above_floor_mm:box.preview_bounds[1][2]+a.working_clearance_above_box_mm;
+  const Z=a.role==='upper'?ceiling-a.working_top_clearance_mm:z+a.working_height_mm;
+  const H=Z-z,W=X-x,N=a.working_slat_count,pitch=(H-2*rail)/N;
+  const bw=Math.min((.9*pitch-th*S)/C,(depth-th*C)/S),dy=bw*S+th*C,dz=bw*C+th*S;
+  assert(x>=room.geometry.bounds[0]&&X<=rear&&z>=floor&&Z<ceiling&&H>2*rail&&W>2*stile&&bw>0&&dy<=depth+1e-6&&dz<pitch,'SH-13 positive non-overlapping panel and blade dimensions');
+  const parts=[],roles=[],put=(q,role)=>{parts.push(q);roles.push(role);};
+  const color=p.working_frame_color;
+  put([x,y,z,stile,depth,H,color],'left_stile');put([X-stile,y,z,stile,depth,H,color],'right_stile');
+  put([x+stile,y,z,W-2*stile,depth,rail,color],'bottom_rail');put([x+stile,y,Z-rail,W-2*stile,depth,rail,color],'top_rail');
+  for(let i=0;i<N;i++){const cz=z+rail+(i+.5)*pitch;put([x+stile,y+(depth-dy)/2,cz-dz/2,W-2*stile,dy,dz,p.working_blade_colors[i%p.working_blade_colors.length],{shape:'louver_slat',blade_width_mm:bw,blade_thickness_mm:th,angle_deg:angle}],'louver_'+(i+1));}
+  const name=a.role==='upper'?'Верхняя деревянная жалюзийная ревизия':'Нижняя деревянная жалюзийная ревизия';
+  const o={id:a.id,room:6,name,category:'fixture',feature_id:p.id,source_refs:p.source_refs.slice(),persistent_photo_refs:p.source_refs.slice(),photos:[],status:'photo_reference_reconstruction',source_status:p.source_status,geometry_status:p.source_status,dimension_status:'visual_estimate_not_measured',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'fixed_equipment',plan_role:'overhead',parts,part_roles:roles,part_shapes:parts.map(q=>q[7]?.shape||'box'),plan_rings:[[[x,y],[X,y],[X,wall],[x,wall],[x,y]]],preview_bounds:[[x,y,z],[X,wall,Z]],material_status:'photo_observed_wood_color_fallback_not_raster_verified',concealed_geometry_mm:null};
+  r.photo_objects.push(o);
+  for(const e of r.elevations){
+   const g=e.geometry,pr=g?.projection;if(g?.room_id!==6||!pr||!g.faces?.includes(Number(p.wall_face_id.slice(5))))continue;
+   const axis=pr.world_axis,coord=v=>pr.direction===1?v-pr.span_mm[0]:pr.span_mm[1]-v;
+   const ring=q=>{const u=coord(q[axis]),v=coord(q[axis]+q[axis+3]),lo=Math.min(u,v),hi=Math.max(u,v),z0=q[2]-pr.floor_z_mm,z1=z0+q[5];return [[lo,z0],[hi,z0],[hi,z1],[lo,z1],[lo,z0]];};
+   g.object_details=[...(g.object_details||[]),{id:o.id,name,kind:'service_hatch',feature_id:p.id,rings:parts.map(ring),facade_parts:parts.map((q,i)=>({role:roles[i],ring:ring(q)})),status:p.source_status}];
+  }
+  panels.push({id:o.id,role:a.role,bounds_mm:o.preview_bounds,slat_count:N,blade_pitch_mm:pitch,working_dimensions_mm:[W,depth,H],field_verified:false});
+ }
+ assert(panels.length===2&&panels[1].bounds_mm[1][2]<panels[0].bounds_mm[0][2],'SH-13 two vertically separate access panels');
+ r.shower_access_photo_audit={source_id:p.id,source_refs:p.source_refs,wall_face_id:p.wall_face_id,panels,concealed_opening_geometry_mm:null,concealed_communications_mm:null,field_verified:false};
+}
+
 function restoreShowerLaundryFurniture(db){
  const r=db.records,a=r.shower_laundry_furniture_source;
  if(!a)return;
@@ -8325,6 +8370,7 @@ function reconcileKitchenGraphiteReturn(db){
 
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
+ restoreShowerAccessPhoto(db);
  restoreShowerLaundryFurniture(db);
  restoreShowerFixturesPhoto(db);
  restoreShowerVanityWorktop(db);
@@ -8465,6 +8511,7 @@ function openDatabase(D,db){
  reconstructShowerCabinPhoto(db);
  reconstructShowerFixturesPhoto(db);
  reconstructShowerLaundryFurniture(db);
+ reconstructShowerAccessPhoto(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);

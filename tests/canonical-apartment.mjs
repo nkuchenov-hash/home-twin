@@ -33,6 +33,41 @@ const r = db.records;
 }
 
 
+
+ // SH-13: independent access panels and their shared rendering geometry.
+ {
+  const a=r.shower_access_photo_audit,items=a.panels.map(p=>r.photo_objects.find(q=>q.id===p.id));
+  assert.deepEqual(items.map(q=>q.id),[16005,16006]);
+  assert.equal(a.concealed_opening_geometry_mm,null);assert.equal(a.concealed_communications_mm,null);
+  assert.ok(items.every(q=>q.room===6&&q.field_verified===false&&q.actual_dimensions_mm===null&&q.actual_coordinates_mm===null&&q.plan_role==='overhead'&&!engine.isHideableFurniture(q)));
+  const wall=r.architecture.find(q=>q.id===a.wall_face_id).triangles[0][0][1];
+  for(const [i,o] of items.entries()){
+   assert.equal(o.preview_bounds[1][1],wall);
+   const slats=o.parts.filter(q=>q[7]?.shape==='louver_slat');
+   assert.equal(slats.length,a.panels[i].slat_count);
+   assert.ok(slats.every(q=>q[5]<a.panels[i].blade_pitch_mm&&q[1]+q[4]<=wall+1e-6&&q[7].angle_deg<0));
+   assert.ok(result.photo_layer.objects.some(q=>q.id===o.id));
+   assert.equal(r.inventory.items.filter(q=>q.source==='photo'&&q.source_id===o.id).length,1);
+   const e=r.elevations.find(q=>q.id==='shower-elevation-laundry'),d=e.geometry.object_details.find(q=>q.id===o.id);
+   assert.equal(d.rings.length,o.parts.length);assert.equal(d.facade_parts.length,o.parts.length);
+  }
+  assert.ok(items[1].preview_bounds[1][2]<items[0].preview_bounds[0][2]);
+  const again=JSON.parse(JSON.stringify(db));engine.openDatabase({},again);
+  assert.deepEqual(again.records.photo_objects.filter(q=>[16005,16006].includes(q.id)),items);
+  const changed=JSON.parse(read('apartment-db.json')),p=changed.survey.photo_surveys.find(q=>q.feature_id==='shower-photo-survey-2026-12-16').observed_features.find(q=>q.id==='shower-access-observed').working_access_profile;
+  p.panels[0].working_width_mm+=10;engine.openDatabase({},changed);
+  const modified=changed.records.photo_objects.find(q=>q.id===16005);
+  assert.ok(Math.abs(modified.preview_bounds[0][0]-items[0].preview_bounds[0][0]+10)<1e-6);
+  assert.deepEqual(changed.records.photo_objects.find(q=>q.id===16006),items[1]);
+  const source=read('office-update-loader.js'),start=source.indexOf('const partVertices=(q,o)=>'),end=source.indexOf(';for(const o of ph.objects)',start);
+  assert.ok(start>=0&&end>start);
+  const render=new Function('rgb','rounded',source.slice(start,end)+';return partVertices;')(()=>[255,255,255,255],()=>[]);
+  for(const o of items)for(const q of o.parts.filter(q=>q[7]?.shape==='louver_slat')){
+   const vertices=render(q,o);assert.equal(vertices.length,36);
+   assert.ok(vertices.every(v=>v.slice(0,3).every((a,j)=>a>=q[j]-1e-6&&a<=q[j]+q[j+3]+1e-6)));
+  }
+ }
+
 // SH-12: new physical furniture replaces two archive meshes without changing
 // owner dimensions or the washing machine, paper holder, or door.
 {
