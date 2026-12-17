@@ -2795,7 +2795,11 @@ function reconcileLivingRightWallSection(db){
  w.source_status='calculated_from_existing_wall_mesh_and_cupboard_return';
  if(meta){meta.section=w.rings[0];meta.source_status=w.source_status;}
  const H=e.geometry.height;e.geometry.width=Y-y;e.geometry.rings=[[[[0,0],[Y-y,0],[Y-y,H],[0,H]]]];
- r.living_right_wall_section_audit={old_start_y_mm:old[1],start_y_mm:y,end_y_mm:Y,mesh_ref:face.id,field_verified:false};
+ // A reopened working section is not a new archival observation. Retain
+ // the original source start only for the same already reconciled section.
+ const previous=r.living_right_wall_section_audit;
+ const sourceStart=previous?.mesh_ref===face.id&&previous.start_y_mm===old[1]&&previous.end_y_mm===old[3]&&Number.isFinite(previous.old_start_y_mm)?previous.old_start_y_mm:old[1];
+ r.living_right_wall_section_audit={old_start_y_mm:sourceStart,start_y_mm:y,end_y_mm:Y,mesh_ref:face.id,field_verified:false};
 }
 // Keep the independent owner observation separate from the calculated geometry.
 // A conflict with the provisional archive corner must remain visible, not be
@@ -2823,17 +2827,21 @@ function syncCupboardFrontReturns(db){
   if(!cp.every(p=>Math.abs(p[1]-front)<1e-8)||Math.abs(oldX-x)>.01||Math.abs(sx-x)>.01)continue;
   const [z,Z]=ext(cp,2);
   if(!faces.every(f=>f.triangles.flat().every(p=>Math.abs(p[0]-x)<1e-8&&p[2]>=z-1e-8&&p[2]<=Z+1e-8)))continue;
+  const previous=r.cupboard_front_return_audit?.find(q=>q.wall_id===g.wall&&q.cap_id===g.cap&&q.front_y_mm===front&&q.inner_x_mm===x);
   const intervals=[];
   for(const f of faces){
    const pts=f.triangles.flat(),[y,Y]=ext(pts,1),[lo,hi]=ext(pts,2);
    if(y<front-1e-8||Y<=front||!pts.every(p=>Math.abs(p[1]-y)<1e-8||Math.abs(p[1]-Y)<1e-8))continue;
    f.triangles=f.triangles.map(t=>t.map(p=>Math.abs(p[1]-y)<1e-8?[p[0],front,p[2]]:p));
-   intervals.push({face_id:f.id,previous_front_y_mm:y,z_range_mm:[lo,hi],restored_area_mm2:(y-front)*(hi-lo)});
+   const history=previous?.intervals?.find(q=>q.face_id===f.id&&q.z_range_mm[0]===lo&&q.z_range_mm[1]===hi);
+   const sourceY=y===front&&Number.isFinite(history?.previous_front_y_mm)&&history.previous_front_y_mm>=front?history.previous_front_y_mm:y;
+   intervals.push({face_id:f.id,previous_front_y_mm:sourceY,z_range_mm:[lo,hi],restored_area_mm2:(sourceY-front)*(hi-lo)});
   }
   cap.triangles=cap.triangles.map(t=>t.map(p=>p[0]===oldX?[x,p[1],p[2]]:p));
   section.rings=section.rings.map(ring=>ring.map(p=>p[0]===sx?[x,p[1]]:p));
   if(g.inner===1&&a.side_wall_completion)a.side_wall_completion.inner_x_mm=x;
-  audit.push({wall_id:g.wall,cap_id:g.cap,front_y_mm:front,inner_x_mm:x,previous_section_x_mm:sx,intervals,field_verified:false});
+  const sourceX=sx===x&&Number.isFinite(previous?.previous_section_x_mm)&&Math.abs(previous.previous_section_x_mm-x)<=.01?previous.previous_section_x_mm:sx;
+  audit.push({wall_id:g.wall,cap_id:g.cap,front_y_mm:front,inner_x_mm:x,previous_section_x_mm:sourceX,intervals,field_verified:false});
  }
  // One physical cap is already present in the existing hall masonry face.
  // Keep the derived record for provenance, not as a second active surface.

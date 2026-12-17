@@ -2143,6 +2143,14 @@ const cupboardDepthRows=db.records.measurements.filter(q=>[-98201,-98202].includ
 assert.equal(cupboardDepthRows.length,2);
 assert.ok(cupboardDepthRows.every(q=>Math.abs(q.calculated_mm-q.observed_mm)<EPS),'Measured cupboard depth annotation not derived from endpoints');
 report.reopen_stable_dimensions={count:db.derived_dimensions.length,annotation_count:db.records.measurements.length,field_verified:false};
+// CORE-P74: source-datum history must survive reopening without
+// reinterpreting a derived plane as a fresh source observation.
+assert.deepEqual(reopened.records.living_right_wall_section_audit,db.records.living_right_wall_section_audit,'Living wall original datum lost on reopen');
+assert.deepEqual(reopened.records.cupboard_front_return_audit,db.records.cupboard_front_return_audit,'Cupboard return source history lost on reopen');
+for(const q of db.records.cupboard_front_return_audit)for(const interval of q.intervals){
+ assert.ok(Math.abs(interval.restored_area_mm2-(interval.previous_front_y_mm-q.front_y_mm)*(interval.z_range_mm[1]-interval.z_range_mm[0]))<1e-8,'Cupboard source restoration area identity');
+}
+report.reopen_source_datum={wall:db.records.living_right_wall_section_audit,cupboard_returns:db.records.cupboard_front_return_audit,field_verified:false};
 console.error('APARTMENT_UPPER_CONTACTS '+JSON.stringify(report.apartment_upper_contacts.map(({gaps,...q})=>q)));
 
 // A compact summary is also visible in CI logs when JSON stdout is redirected.
