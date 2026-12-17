@@ -1868,13 +1868,35 @@ function bathUpperBoundary(db,view){
  assert.ok(from&&p&&right&&dist(from,ring[2])<EPS&&dist(right,ring[3])<EPS,'Bathroom upper source return missing');
  assert.ok(Math.abs(hi[0]-X)<EPS&&coverage({a:lo,b:hi},edges.filter(q=>q.id==='face-3436821')).matched_mm>=dist(lo,hi)-EPS,'Bathroom lintel upper source discontinuity');
  const closed=dist(ring[0],ring.at(-1))<EPS;if(closed)ring.pop();
- ring.splice(3,0,p,lo,hi);
+ ring.splice(3,0,p,...(dist(p,lo)<EPS?[]:[lo]),hi);
  assert.equal(a.status,'derived_from_existing_upper_faces_unverified_join');
  assert.ok(ring.length===a.perimeter_xy_mm.length&&ring.every((p,i)=>dist(p,a.perimeter_xy_mm[i])<EPS),'Bathroom upper contour does not follow lintel');
  assert.ok(Math.abs(a.unresolved_join_mm-dist(p,lo))<EPS,'Bathroom join residual hidden');
  return ring;
 }
 const bathroomBoundary=bathUpperBoundary(db,view);
+// Both physical ends of the lintel must meet the existing return meshes.
+function verifyBathLintelJoin(db,view){
+ const r=db.records,a=r.bathroom_ceiling_boundary_audit;
+ assert.equal(a.lintel_join_derived,true);
+ assert.ok(a.unresolved_join_mm<EPS,'Bathroom lintel ceiling junction not closed');
+ const f=view.working.surfaces.filter(q=>q.entity_id==='face-3436821'),pts=f.flatMap(q=>q.pts),z=pts.map(q=>q[2]);
+ const lower=Math.min(...z),upper=Math.max(...z);
+ for(const level of [lower,(lower+upper)/2,upper]){
+  const edges=meshSection(view.working.surfaces,level).edges;
+  const h=edges.filter(q=>q.id==='face-3436821').flatMap(q=>[q.a,q.b]);
+  assert.ok(h.length,'Missing lintel section');
+  const lo=h.reduce((p,q)=>p[1]<q[1]?p:q),hi=h.reduce((p,q)=>p[1]>q[1]?p:q);
+  for(const [point,id] of [[lo,'face-3436946'],[hi,'face-3436583']]){
+   const candidates=edges.filter(q=>q.id===id);
+   assert.ok(candidates.some(e=>pointSegment(point,e)<EPS),'Lintel does not intersect return '+id);
+  }
+ }
+ const el=r.elevations.find(q=>q.id==='128'),width=Math.max(...pts.map(q=>q[1]))-Math.min(...pts.map(q=>q[1]));
+ assert.ok(Math.abs(el.geometry.width-width)<EPS,'Lintel elevation width not derived from mesh');
+}
+verifyBathLintelJoin(db,view);
+verifyBathLintelJoin(reopened,reopenedView);
 assert.deepEqual(bathUpperBoundary(reopened,reopenedView),bathroomBoundary);
 const bathroomRow=db.records.rooms.find(q=>q.id===2),bathZ=bathroomRow.geometry.ceiling.world_z_mm;
 const bathActive=view.working.surfaces.filter(q=>q.entity_id==='bathroom-derived-ceiling');

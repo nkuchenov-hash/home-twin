@@ -1219,13 +1219,29 @@ function completeBathroomDetails(db){
   for(const [a,b] of edges){if(x<Math.min(a[0],b[0])-eps||x>Math.max(a[0],b[0])+eps||Math.abs(b[0]-a[0])<eps)continue;return [x,a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0])];}
   return null;
  };
+ // Derive low-Y lintel corners at the intersection with the existing
+ // skewed return, not its far end. Preserve plane, head heights and far edge.
+ // This is a working junction, not a survey; larger changes need evidence.
+ if(lintel?.triangles.length===2&&leftReturn&&rightReturn){
+  const pts=lintel.triangles.flat(),X=pts[0][0],ys=pts.map(q=>q[1]),zs=pts.map(q=>q[2]),L=Math.min(...ys),R=Math.max(...ys),B=Math.min(...zs),T=Math.max(...zs);
+  const a=atX(section(leftReturn,B),X),b=atX(section(leftReturn,T),X),c=atX(section(rightReturn,B),X),e=atX(section(rightReturn,T),X);
+  if(pts.every(q=>Math.abs(q[0]-X)<eps)&&a&&b&&c&&e&&Math.abs(c[1]-R)<eps&&Math.abs(e[1]-R)<eps&&Math.abs(a[1]-L)<1&&Math.abs(b[1]-L)<1&&a[1]<R&&b[1]<R){
+   const A=[X,a[1],B],C=[X,b[1],T],D=[X,R,T],F=[X,R,B];
+   lintel.triangles=[[A,F,D],[A,D,C]];
+   lintel.source_status='calculated_existing_lintel_return_intersection';lintel.source_refs=['face-3436946','face-3436583'];lintel.field_verified=false;
+   const face=r.faces.find(q=>q.id===3436821),el=r.elevations.find(q=>q.id==='128');
+   if(face)face.loops=[[[0,B],[0,T],[b[1]-R,T],[a[1]-R,B]]];
+   if(el){const origin=Math.min(a[1],b[1]);el.geometry.rings=[[[[R-origin,B],[R-origin,T],[b[1]-origin,T],[a[1]-origin,B],[R-origin,B]]]];el.geometry.width=R-origin;el.geometry.height=T-B;}
+   upperAudit.lintel_join_derived=true;
+  }
+ }
  const ls=section(lintel,Z).flat(),left=section(leftReturn,Z),right=section(rightReturn,Z),same=(a,b)=>a&&b&&Math.hypot(a[0]-b[0],a[1]-b[1])<eps;
  if(ls.length){
   const lo=ls.reduce((a,b)=>a[1]<b[1]?a:b),hi=ls.reduce((a,b)=>a[1]>b[1]?a:b),X=lo[0];
   const a=atX(left,p[2][0]),b=atX(left,X),c=atX(right,X),d=atX(right,p[3][0]);
-  if(ls.every(q=>Math.abs(q[0]-X)<eps)&&X>p[2][0]&&same(a,p[2])&&b&&same(c,hi)&&same(d,p[3])&&b[1]<=lo[1]&&lo[1]<hi[1]){
+  if(ls.every(q=>Math.abs(q[0]-X)<eps)&&X>p[2][0]&&same(a,p[2])&&b&&same(c,hi)&&same(d,p[3])&&b[1]<=lo[1]+eps&&lo[1]<hi[1]){
    const oldArea=area(outline);
-   outline.splice(3,0,b,lo,hi);
+   outline.splice(3,0,b,...(same(b,lo)?[]:[lo]),hi);
    Object.assign(upperAudit,{status:'derived_from_existing_upper_faces_unverified_join',header_edge_xy_mm:[lo,hi],return_edge_xy_mm:[a,b],unresolved_join_mm:Math.hypot(lo[0]-b[0],lo[1]-b[1]),ceiling_area_delta_m2:(area(outline)-oldArea)/1e6});
   }
  }
