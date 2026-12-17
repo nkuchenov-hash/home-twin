@@ -3819,6 +3819,41 @@ function bedroomCeilingDatum(db){
  assert(mesh.triangles.flat().every(p=>Math.abs(p[2]-z)<1e-6),'BR-03 level floor datum');
  return {room,floor,mesh,z,Z,h,measured,rule};
 }
+// BR-Q01c/d: resolve the measured opening from the existing common
+// west finished plane, without relocating the unresolved opposite partition.
+function solveBedroomEndWindowOpening(db){
+ const r=db.records,s=r.exterior_wall_template?.windows.find(q=>q.id===3435245),g=db.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16')?.geometry_verification;
+ const a=g?.window_corner_observation,b=g?.end_window_chain_observation;
+ if(!s||a?.status!=='owner_measured'||b?.status!=='owner_measured_components')return;
+ const west=r.architecture.find(q=>q.id===a.reference_ids[0]),x=west.triangles[0][0][0],old=[s.lo,s.hi],target=[x+a.distance_mm,x+a.distance_mm+b.opening_width_mm];
+ assert(west.triangles.flat().every(p=>p[0]===x)&&target[0]>x&&target[1]>target[0]&&target[1]<r.rooms.find(q=>q.id===1).geometry.bounds[2],'Bedroom measured opening fits existing working shell');
+ // Move existing reveal nodes and their attached faces; room boundaries,
+ // adjacent window and frame depth stay fixed. Archive on disk is intact.
+ const mapX=v=>Math.abs(v-old[0])<.01?target[0]:Math.abs(v-old[1])<.01?target[1]:v;
+ const move=p=>[mapX(p[0]),...p.slice(1)];
+ const ids=[3434432,3434445,3434473,3434774,3434794,3435245,3435259,3435265,3435273,3435313,3435332,3435339,3435345,3435453,3435460,3435468,3435474,3435480,3436005,3436013,3436021];
+ for(const q of r.architecture.filter(q=>ids.includes(Number(q.id.slice(5)))))q.triangles=q.triangles.map(tr=>tr.map(move));
+ for(const q of r.walls.filter(q=>['wall-section-4','wall-section-8'].includes(q.id)))q.rings=q.rings.map(ring=>ring.map(p=>p[1]<=s.inside+.01?move(p):p));
+ for(const q of r.segments.filter(q=>ids.includes(q.id))){q.a=move(q.a);q.b=move(q.b);q.length=Math.hypot(q.b[0]-q.a[0],q.b[1]-q.a[1]);q.source_status='derived_from_measured_bedroom_opening';}
+ for(const q of r.measurements.filter(q=>[3434106,3434111,3434115,3435487,3435488].includes(q.id)&&q.observed_mm==null)){q.a=move(q.a);q.b=move(q.b);q.source_status='calculated_working';}
+ s.lo=target[0];s.hi=target[1];s.opening_source_refs=[a.id,b.id];s.opening_status='owner_relative_dimensions_working_common_west_datum';
+ const w=r.windows.find(q=>q.id===s.id);w.width=target[1]-target[0];w.opening_source_refs=s.opening_source_refs.slice();
+}
+function syncBedroomEndWindowProjections(db){
+ const r=db.records,s=r.exterior_wall_template?.windows.find(q=>q.id===3435245);
+ if(!s?.opening_source_refs)return;
+ const get=id=>r.architecture.find(q=>q.id==='face-'+id)?.triangles;
+ for(const f of r.faces.filter(q=>[3434445,3435259,3435313,3435332,3436013,3436021].includes(q.id))){
+  const ts=get(f.id),seg=r.segments.find(q=>q.id===f.id),rev=f.normal[1]>0,pts=ts.flat(),origin=seg?.a[0]??(rev?ext(pts,0)[1]:ext(pts,0)[0]),anchor=rev?ext(pts,0)[1]:ext(pts,0)[0];
+  const p=projectedWallOutline(ts,0,rev);f.loops=p.rings.map(ring=>ring.slice(0,-1).map(([u,z])=>[u+(rev?origin-anchor:anchor-origin),z]));f.source_status='derived_from_canonical_3d_face';
+ }
+ const groups=['8','42','43','44','45','48','49','50','51','56','57','58','59','84','85','86','87'];
+ for(const e of r.elevations.filter(q=>groups.includes(q.id))){
+  const v=e.geometry,ts=v.faces.flatMap(id=>get(id)||[]),axis=['43','44','50','56','57','58'].includes(e.id)?1:0,rev=['45','48','84'].includes(e.id);
+  const p=projectedWallOutline(ts,axis,rev);v.rings=[p.rings];v.width=p.width;v.height=p.height;v.plane_offset=Math.sign(v.plane_offset)*ts[0][0][1-axis];v.source_status='derived_from_canonical_3d_face_projection';
+ }
+}
+
 function syncSharedExteriorWalls(db){
  const r=db.records,t=r.exterior_wall_template;if(!t)return;
  const reference=r.rooms.find(q=>q.id===t.reference_room_id)?.working?.exterior;
@@ -7903,6 +7938,7 @@ function openDatabase(D,db){
  completeSharedWoodFloor(db);
  completeDoorwayFloorTransitions(db);
  completeEntryBaseboards(db);
+ solveBedroomEndWindowOpening(db);
  syncSharedExteriorWalls(db);
  reconcileKitchenEastWall(db);
  reconcileMeasuredWallCuts(db);
@@ -8021,6 +8057,7 @@ function openDatabase(D,db){
  auditLargeCupboardAssembly(db);
  syncFinalBathroomSillElevation(db);
  syncFinalElevationSchedules(db);
+ syncBedroomEndWindowProjections(db);
  const r=db.records,m=db.meta;db.derived_dimensions=calculateDatabase(db);
  const room_geometry=Object.fromEntries(r.rooms.filter(x=>x.geometry).map(x=>[String(x.id),x.geometry]));
  const room_measurements=Object.fromEntries(r.rooms.filter(x=>x.measurement).map(x=>[String(x.id),x.measurement]));

@@ -111,3 +111,16 @@ const initialFacade=JSON.stringify(facadeSnapshot(r));
 const snap=JSON.stringify(r.windows.filter(w=>w.working_section));win.HomeTwinWorking.openDatabase({},d);assert.equal(JSON.stringify(r.windows.filter(w=>w.working_section)),snap);
 verifyBedroomFacade(r);assert.equal(JSON.stringify(facadeSnapshot(r)),initialFacade,'Bedroom facade changes on reopen');
 console.log('Shared exterior walls, 4 non-office windows, floor and balcony invariance passed');
+
+// BR-Q01c/d: both measured distances drive the actual opening and all projections.
+{
+ const o=load(),v={};win.HomeTwinWorking.openDatabase(v,o);const r=o.records,g=o.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16').geometry_verification;
+ const check=(r,g)=>{const a=r.bedroom_window_datum_audit.end_wall_chain,w=r.windows.find(q=>q.id===3435245),s=r.exterior_wall_template.windows.find(q=>q.id===3435245),p=r.architecture.find(q=>q.id==='shared-exterior-3435245-reveals').triangles.flat();
+  const lo=Math.min(...p.map(v=>v[0])),hi=Math.max(...p.map(v=>v[0]));
+  near(a.working_segments_mm[0],g.window_corner_observation.distance_mm);near(hi-lo,g.end_window_chain_observation.opening_width_mm);near(w.width,hi-lo);near(s.lo,lo);near(s.hi,hi);near(Math.min(...w.rings.flat().map(v=>v[0])),lo);near(Math.max(...w.rings.flat().map(v=>v[0])),hi);
+  for(const id of ['8','42','51','59','85','86','87']){const e=r.elevations.find(q=>q.id===id);assert.equal(e.geometry.source_status,'derived_from_canonical_3d_face_projection');const h=e.geometry.rings[0].find(r=>r.length===5);assert.ok(h,'window hole '+id);near(Math.max(...h.map(v=>v[0]))-Math.min(...h.map(v=>v[0])),hi-lo);}
+  assert.ok(r.wall_floor_intersection_audit.every(q=>q.section_overlaps.length===0));
+ };
+ check(r,g);const snap=JSON.stringify([r.windows,r.elevations,v.working.surfaces,v.working.architectural_plan]);win.HomeTwinWorking.openDatabase(v,o);assert.equal(JSON.stringify([r.windows,r.elevations,v.working.surfaces,v.working.architectural_plan]),snap);
+ const m=load(),mg=m.survey.photo_surveys.find(q=>q.feature_id==='bedroom-photo-survey-2026-12-16').geometry_verification;mg.end_window_chain_observation.opening_width_mm+=10;win.HomeTwinWorking.openDatabase({},m);check(m.records,mg);
+}
