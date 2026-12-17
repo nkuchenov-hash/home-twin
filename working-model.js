@@ -8015,6 +8015,65 @@ function reconstructShowerCabinPhoto(db){
  * measured worktop, not independent fixture placement in the renderer.
  * Retain archive data for provenance; all new shapes are working photo estimates.
  */
+
+/* SH-12: observed laundry surround and visible wooden box behind the toilet.
+ * Both are working photo-based geometry; do not assign SH-Q08 E/F/G to a
+ * particular board without identifying its endpoints. No hidden cistern model.
+ */
+function restoreShowerLaundryFurniture(db){
+ const r=db.records,a=r.shower_laundry_furniture_source;
+ if(!a)return;
+ const ids=new Set(a.replacement_ids),saved=new Map(a.objects.map(q=>[q.id,q]));
+ r.objects=r.objects.map(q=>saved.get(q.id)||q);
+ r.photo_objects=r.photo_objects.filter(q=>!ids.has(q.id));
+ db.meta.skip_asset_ids=db.meta.skip_asset_ids.filter(id=>!a.added_skip_ids.includes(id));
+ r.elevations=r.elevations.map(e=>e.geometry?.object_details?.some(q=>ids.has(q.id))?{...e,geometry:{...e.geometry,object_details:e.geometry.object_details.filter(q=>!ids.has(q.id))}}:e);
+ delete r.shower_laundry_furniture_source;delete r.shower_laundry_furniture_audit;
+}
+function reconstructShowerLaundryFurniture(db){
+ const r=db.records,s=db.survey.photo_surveys.find(q=>q.feature_id==='shower-photo-survey-2026-12-16'),p=s?.observed_features.find(q=>q.id==='shower-laundry-observed')?.working_furniture_profile,t=s?.observed_features.find(q=>q.id==='shower-toilet-observed')?.working_storage_profile,a=r.shower_vanity_worktop_audit;
+ if(!p||!t||!a)return;
+ const obj=id=>{const q=r.objects.find(q=>q.id===id);assert(q?.min&&q?.max,'SH-12 missing archive object '+id);return q;};
+ const plane=(id,axis)=>{const q=r.architecture.find(q=>q.id===id),v=q&&ext(q.triangles.flat(),axis);assert(v&&Math.abs(v[1]-v[0])<1e-5,'SH-12 missing planar anchor '+id);return v[0];};
+ const top=obj(p.archive_top_id),end=obj(p.archive_end_id),machine=obj(p.archive_machine_id),holder=obj(p.archive_holder_id),toilet=obj(t.toilet_id),cabin=obj(t.adjacent_cabin_id);
+ const floor=a.floor_z_mm,back=plane(p.wall_face_id,1),entry=plane(p.entry_face_id,0),rear=plane(t.rear_wall_face_id,0);
+ const replaced=[top,end],replacement_ids=[p.replacement_id,t.replacement_id],skip=db.meta.skip_asset_ids;
+ assert(p.actual_dimensions_mm===null&&t.actual_dimensions_mm===null&&!p.field_verified&&!t.field_verified&&t.concealed_geometry_mm===null,'SH-12 unmeasured furniture provenance');
+ assert(r.photo_objects.every(q=>!replacement_ids.includes(q.id)),'SH-12 duplicate replacement ID');
+ r.shower_laundry_furniture_source={replacement_ids,objects:replaced.map(q=>JSON.parse(JSON.stringify(q))),added_skip_ids:replaced.map(q=>q.id).filter(id=>!skip.includes(id))};
+ const make=(cfg,name,parts,roles,archiveIds,wallFaces)=>{
+  const min=[0,1,2].map(j=>Math.min(...parts.map(q=>q[j]))),max=[0,1,2].map(j=>Math.max(...parts.map(q=>q[j]+q[j+3]))),[x,y]=min,[X,Y]=max;
+  assert(parts.every(q=>q.slice(0,6).every(Number.isFinite)&&q.slice(3,6).every(v=>v>0))&&x>=entry-1e-6&&X<=rear+1e-6&&Y<=back+1e-6&&min[2]>=floor-1e-6,'SH-12 physical working bounds '+cfg.id);
+  const item={id:cfg.replacement_id,room:6,name,category:'furniture',feature_id:cfg.id,source_refs:cfg.source_refs.slice(),persistent_photo_refs:cfg.source_refs.slice(),supersedes_archive_ids:archiveIds,photos:[],status:'photo_reference_reconstruction',source_status:cfg.source_status,geometry_status:cfg.source_status,dimension_status:'calculated_working_geometry_not_owner_measured',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'furniture',parts,part_roles:roles,part_shapes:parts.map(()=> 'box'),plan_rings:[[[x,y],[X,y],[X,Y],[x,Y],[x,y]]],preview_bounds:[min,max],material_status:'photo_observed_color_fallback_raster_not_verified'};
+  r.photo_objects.push(item);
+  for(const e of r.elevations){
+   const g=e.geometry,pr=g?.projection;if(g?.room_id!==6||!pr||!g.faces?.some(id=>wallFaces.includes('face-'+id)))continue;
+   const axis=pr.world_axis,coord=v=>pr.direction===1?v-pr.span_mm[0]:pr.span_mm[1]-v;
+   const ring=q=>{const u=coord(q[axis]),v=coord(q[axis]+q[axis+3]),l=Math.min(u,v),h=Math.max(u,v),z=q[2]-pr.floor_z_mm,Z=z+q[5];return [[l,z],[h,z],[h,Z],[l,Z],[l,z]];};
+   g.object_details=[...(g.object_details||[]).filter(q=>!archiveIds.includes(q.id)),{id:item.id,name,kind:'furniture',feature_id:cfg.id,rings:parts.map(ring),facade_parts:parts.map((q,i)=>({role:roles[i],ring:ring(q)})),status:cfg.source_status}];
+  }
+  return item;
+ };
+ // In both photos the top ends over the outer vertical face of the single
+ // end panel. The imported top extended 275.5 mm past it, and both boards
+ // extended through the finished wall. Keep the existing machine/holder.
+ const x=Math.max(entry,Math.min(top.min[0],machine.min[0])),X=end.max[0],front=Math.min(top.min[1],end.min[1]),bottom=Math.max(machine.max[2],top.min[2]),th=top.max[2]-top.min[2],side=end.max[0]-end.min[0];
+ assert(X-side>=machine.max[0]&&X>machine.max[0]&&back>=machine.max[1]&&Math.abs(holder.min[0]-X)<1,'SH-12 existing machine/holder fit');
+ const laundry=make(p,'Деревянная столешница и торец стиральной машины',[[x,front,bottom,X-x,back-front,th,p.working_top_color],[X-side,front,floor,side,back-front,bottom-floor,p.working_end_color]],['wood_top','wood_end_panel'],replaced.map(q=>q.id),[p.wall_face_id,p.entry_face_id]);
+ for(const old of replaced){old.current_model=false;old.render_suppressed_by=laundry.id;}
+ db.meta.skip_asset_ids=[...new Set([...skip,...replaced.map(q=>q.id)])];
+ // Photo 01: the rear box has a wood cap at approximately the open-lid
+ // height and horizontal planks. Fit only the visible envelope in the
+ // remaining strip, with a front face at the rear limit of the toilet.
+ const sy=cabin.max[1],ey=plane(t.side_wall_face_id,1),fx=toilet.max[0],tx=rear,zTop=toilet.max[2],cap=t.working_top_thickness_mm,board=t.working_board_thickness_mm,gap=t.working_seam_mm,N=t.working_visible_rows,step=(zTop-cap-floor)/N;
+ assert(tx-fx>board&&ey>sy&&N===4&&step>gap&&zTop>floor,'SH-12 rear box available working envelope');
+ const parts=[],roles=[];
+ for(let i=0;i<N;i++){const z=floor+i*step,lower=i===0?0:gap/2,upper=i===N-1?0:gap/2;parts.push([fx,sy,z+lower,board,ey-sy,step-lower-upper,t.working_front_colors[i]]);roles.push('horizontal_wood_front_'+(i+1));}
+ parts.push([fx,sy,zTop-cap,tx-fx,ey-sy,cap,t.working_top_color]);roles.push('wood_top_cap');
+ const box=make(t,'Деревянный короб за унитазом — видимая облицовка',parts,roles,[],[t.rear_wall_face_id,t.side_wall_face_id]);
+ r.shower_laundry_furniture_audit={laundry_id:laundry.id,box_id:box.id,source_refs:[...new Set([...p.source_refs,...t.source_refs])],archive_ids:replaced.map(q=>q.id),archive_top_overhang_mm:top.max[0]-X,archive_wall_penetration_mm:[top.max[1]-back,end.max[1]-back],working_bounds_mm:[laundry.preview_bounds,box.preview_bounds],owner_laundry_dimensions_ref:p.unassigned_owner_dimensions_ref,actual_dimensions_mm:null,concealed_geometry_mm:null,field_verified:false};
+}
+
 function restoreShowerFixturesPhoto(db){
  const r=db.records,a=r.shower_fixture_photo_source;
  r.architecture=r.architecture.filter(q=>!q.id.startsWith('shower-fixture-photo-'));
@@ -8201,6 +8260,7 @@ function reconcileKitchenGraphiteReturn(db){
 
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
+ restoreShowerLaundryFurniture(db);
  restoreShowerFixturesPhoto(db);
  restoreShowerVanityWorktop(db);
  restoreOwnerLivingCeiling(db);
@@ -8338,6 +8398,7 @@ function openDatabase(D,db){
  reconstructShowerVanityWorktop(db);
  reconstructShowerCabinPhoto(db);
  reconstructShowerFixturesPhoto(db);
+ reconstructShowerLaundryFurniture(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);

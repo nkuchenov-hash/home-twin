@@ -32,6 +32,36 @@ const r = db.records;
  assert.equal(o.door_followup_status,'owner_no_additional_information_do_not_request');
 }
 
+
+// SH-12: new physical furniture replaces two archive meshes without changing
+// owner dimensions or the washing machine, paper holder, or door.
+{
+ const a=r.shower_laundry_furniture_audit,l=r.photo_objects.find(q=>q.id===a?.laundry_id),b=r.photo_objects.find(q=>q.id===a?.box_id),m=r.objects.find(q=>q.id===77),h=r.objects.find(q=>q.id===80),toilet=r.objects.find(q=>q.id===4),cabin=r.objects.find(q=>q.id===3);
+ const near=(x,y)=>Math.abs(x-y)<1e-6,intersect=(p,q)=>[0,1,2].every(j=>Math.min(p[j]+p[j+3],q[j]+q[j+3])-Math.max(p[j],q[j])>1e-6);
+ assert.ok(l&&b&&l.id===16003&&b.id===16004);
+ assert.deepEqual(l.part_roles,['wood_top','wood_end_panel']);
+ assert.deepEqual(b.part_roles,['horizontal_wood_front_1','horizontal_wood_front_2','horizontal_wood_front_3','horizontal_wood_front_4','wood_top_cap']);
+ assert.ok(near(l.parts[0][0]+l.parts[0][3],l.parts[1][0]+l.parts[1][3]),'Laundry top flush with visible end face');
+ assert.ok(near(l.parts[0][2],l.parts[1][2]+l.parts[1][5])&&l.parts[0][2]>=m.max[2]&&l.parts[1][0]>=m.max[0]);
+ assert.ok(near(l.parts[1][0]+l.parts[1][3],h.min[0]+.1),'Holder remains against end panel');
+ assert.ok(near(l.preview_bounds[1][1],r.rooms.find(q=>q.id===6).geometry.bounds[3]));
+ assert.ok(near(b.preview_bounds[0][0],toilet.max[0])&&near(b.preview_bounds[0][1],cabin.max[1]));
+ assert.ok(near(b.preview_bounds[1][0],r.rooms.find(q=>q.id===6).geometry.bounds[2]));
+ for(const q of [l,b]){
+  assert.equal(q.actual_dimensions_mm,null);assert.equal(q.field_verified,false);
+  assert.ok(result.photo_layer.objects.some(p=>p.id===q.id));
+  assert.ok(q.parts.every((p,i)=>q.parts.every((v,j)=>i===j||!intersect(p,v))));
+  assert.ok(q.plan_rings[0].every(p=>p[0]>=q.preview_bounds[0][0]-1e-6&&p[0]<=q.preview_bounds[1][0]+1e-6&&p[1]>=q.preview_bounds[0][1]-1e-6&&p[1]<=q.preview_bounds[1][1]+1e-6));
+ }
+ assert.ok([78,79].every(id=>db.meta.skip_asset_ids.includes(id)&&r.objects.find(q=>q.id===id).render_suppressed_by===16003&&r.inventory.items.find(q=>q.id==='archive-'+id).physical_status==='superseded'));
+ assert.ok([77,80].every(id=>!db.meta.skip_asset_ids.includes(id)));
+ assert.equal(a.concealed_geometry_mm,null);
+ for(const [side,id] of [['laundry',16003],['entry',16003],['laundry',16004],['shower_toilet',16004]]){
+  const e=r.elevations.find(q=>q.id==='shower-elevation-'+side);
+  assert.ok(e.geometry.object_details.some(q=>q.id===id&&q.facade_parts.length===r.photo_objects.find(p=>p.id===id).parts.length));
+ }
+}
+
 // SH-11: exact source-palette override, scoped to the existing room-6 archive mesh.
 {const o=r.objects.find(q=>q.id===4),rule=o.archive_material_color_overrides?.[0];if(rule){assert.equal(rule.room_id,6);assert.deepEqual(rule.source_refs,['shower-photo-01','shower-photo-07']);assert.equal(rule.field_verified,false);const brown=[...rule.archive_rgb,255];assert.deepEqual(geometry.archiveTriangleColor(4,brown),[...rule.working_rgb,255]);assert.deepEqual(geometry.archiveTriangleColor(4,[...rule.archive_rgb,180]),[...rule.working_rgb,180]);assert.deepEqual(geometry.archiveTriangleColor(4,[205,207,200,255]),[205,207,200,255]);for(const id of [3,5,77,78,79,82,83])assert.deepEqual(geometry.archiveTriangleColor(id,brown),brown,'Unrelated source palette altered');}}
 
