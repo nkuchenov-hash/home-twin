@@ -6079,15 +6079,26 @@ function syncCorridorWorkingCeiling(db){
  if(!eq(bathReturn,bathLow))perimeter.splice(k+1,0,bathLow);
  const bathDelta=(area(perimeter)-bathBefore)/1e6;
  const bathJunction={source_ids:[bathHeader.id,bathReturnFace.id],header_edge_xy_mm:[bathLow,bathHigh],adjacent_edge_xy_mm:bathReturn,unresolved_join_mm:Math.hypot(bathReturn[0]-bathLow[0],bathReturn[1]-bathLow[1]),ceiling_area_delta_m2:bathDelta,field_verified:false};
+ // The lower doorway floor enters the reveal; the upper ceiling ends at
+ // the actual header and cupboard return, not at the door-leaf footprint.
+ const livingHeader=r.architecture.find(q=>q.id==='face-3439833'),livingReturn=r.architecture.find(q=>q.id==='face-3439785');
+ const lwall=r.walls.find(q=>q.id==='wall-section-1'),rwall=r.walls.find(q=>q.id==='wall-section-3');
+ const [lx,ly,lX]=bounds(lwall.rings.flat()),[bx,ry,rX]=bounds(rwall.rings.flat());
+ const start=[lx,ly],stepA=[bx,ly],stepB=[bx,ry],finish=[rX,ry],from=perimeter.findIndex(p=>eq(p,start)),to=perimeter.findIndex((p,i)=>i>from&&p[0]>lX&&p[0]<=bx&&p[1]===ry&&perimeter[i+1]?.[1]===ry&&perimeter[i+1][0]>=rX);
+ assert(from>=0&&to>from&&livingHeader?.triangles.length&&livingReturn?.triangles.length,'Living corridor upper boundary sources');
+ const ht=Math.max(...livingHeader.triangles.flat().map(p=>p[2])),topEdges=livingHeader.triangles.flat().filter(p=>Math.abs(p[2]-ht)<1e-6);
+ assert([start,stepA,stepB,finish].every(p=>topEdges.some(v=>eq(v,p)))&&livingReturn.triangles.flat().some(p=>eq(p,stepB)),'Living header and side return physical edge');
+ const livingBefore=area(perimeter);perimeter.splice(from+1,to-from,stepA,...(eq(stepA,stepB)?[]:[stepB]),finish);
+ const livingDelta=(area(perimeter)-livingBefore)/1e6,livingJunction={source_ids:[livingHeader.id,livingReturn.id,lwall.id,rwall.id],header_edge_xy_mm:[start,stepA],cupboard_edge_xy_mm:[stepB,finish],ceiling_area_delta_m2:livingDelta,field_verified:false};
  const rings=[perimeter,...floor.rings.slice(1)],id='ceiling-room-3',triangles=triangulateFace(rings.map(ring=>ring.map(p=>[...p,Z])),[0,0,-1]);
  const A2=triangles.reduce((n,t)=>n+area(t)/1e6,0),extra=area([A,B,mid,C,D])/1e6;
- assert(Math.abs(A2-floor.area-extra-headerDelta-bathDelta)<1e-6,'Corridor ceiling footprint adds only existing upper recess');
- const refs=[obs.id,base.id,'face-3435117','face-3435868','face-3435178','face-3435854','face-3439950','face-3438948','face-3436650','bedroom-entry-flush-bath-return'],status='owner_directed_uniform_working_height_existing_upper_recess_extent_not_field_verified';
+ assert(Math.abs(A2-floor.area-extra-headerDelta-bathDelta-livingDelta)<1e-6,'Corridor ceiling footprint adds only existing upper recess');
+ const refs=[obs.id,base.id,'face-3435117','face-3435868','face-3435178','face-3435854','face-3439950','face-3438948','face-3436650','bedroom-entry-flush-bath-return',...livingJunction.source_ids],status='owner_directed_uniform_working_height_existing_upper_recess_extent_not_field_verified';
  r.architecture=r.architecture.filter(q=>q.id!==id);
  r.architecture.push({id,room_id:3,kind:'ceiling',source_status:status,field_verified:false,source_refs:refs,color:[241,240,236,255],triangles});
  room.geometry.ceiling={height_mm:obs.height_mm,actual_height_mm:null,world_z_mm:Z,area_m2:A2,source_status:status,source_refs:refs,layout_verified:false,construction_type:null,wall_contacts_verified:false};
  const old=room.measurement.entrance_zone.working_world_anchor_mm[2],chain=entry.temporary_board.top_z_mm+entry.temporary_board.top_to_ceiling_mm;
- r.corridor_ceiling_datum_audit={ceiling_id:id,source_floor_id:base.id,working_floor_world_z_mm:z,working_ceiling_world_z_mm:Z,legacy_entry_anchor_world_z_mm:old,legacy_anchor_minus_current_floor_mm:old-z,prior_entry_height_chain_mm:chain,prior_chain_minus_working_height_mm:chain-obs.height_mm,prior_chain_world_z_on_legacy_anchor_mm:old+chain,prior_chain_world_minus_working_ceiling_mm:old+chain-Z,upper_recess_added_area_m2:extra,entrance_header_boundary:headerJunction,bathroom_header_boundary:bathJunction,perimeter_xy_mm:perimeter,field_verified:false,physical_floor_level_difference_mm:db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone')?.floor?.transition?.level_observation?.tile_minus_parquet_mm??null};
+ r.corridor_ceiling_datum_audit={ceiling_id:id,source_floor_id:base.id,working_floor_world_z_mm:z,working_ceiling_world_z_mm:Z,legacy_entry_anchor_world_z_mm:old,legacy_anchor_minus_current_floor_mm:old-z,prior_entry_height_chain_mm:chain,prior_chain_minus_working_height_mm:chain-obs.height_mm,prior_chain_world_z_on_legacy_anchor_mm:old+chain,prior_chain_world_minus_working_ceiling_mm:old+chain-Z,upper_recess_added_area_m2:extra,entrance_header_boundary:headerJunction,bathroom_header_boundary:bathJunction,living_header_boundary:livingJunction,perimeter_xy_mm:perimeter,field_verified:false,physical_floor_level_difference_mm:db.survey.photo_surveys.find(q=>q.feature_id==='apartment-entrance-zone')?.floor?.transition?.level_observation?.tile_minus_parquet_mm??null};
 }
 
 

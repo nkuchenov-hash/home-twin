@@ -1526,7 +1526,24 @@ function verifyCorridorCeiling(db,view){
  const bIndex=outer.findIndex((p,i)=>p[1]===bLo[1]&&outer[i+1]&&dist(outer[i+1],bHi)<EPS);
  assert.ok(bIndex>=0&&bLo[0]===bHi[0],'Corridor bathroom header source edge');
  const bathDelta=signed([outer[bIndex],bLo,bHi])*Math.sign(signed(outer))/1e6;
- assert.ok(Math.abs(actual-floor-extra-delta-bathDelta)<1e-8,'Corridor ceiling does not follow both physical lintels and upper recess');
+ // Measure the living upper boundary from emitted surfaces, not floor reveal.
+ const hp2=view.working.surfaces.filter(q=>q.entity_id==='living-entry-hall-upper-skin').flatMap(q=>q.pts).filter(p=>Math.abs(p[2]-Z)<EPS);
+ const rp2=view.working.surfaces.filter(q=>q.entity_id==='entry-cupboard-left-front-upper-return').flatMap(q=>q.pts).filter(p=>Math.abs(p[2]-Z)<EPS);
+ assert.ok(hp2.length&&rp2.length,'Living corridor upper boundary surfaces missing');
+ const ends2=ps=>[ps.reduce((a,b)=>a[0]<b[0]?a:b).slice(0,2),ps.reduce((a,b)=>a[0]>b[0]?a:b).slice(0,2)];
+ const [L,H]=ends2(hp2),[R,E]=ends2(rp2);
+ assert.ok(L[1]===H[1]&&R[1]===E[1]&&H[0]===R[0],'Living header and cupboard upper return source order');
+ const first=outer.findIndex(p=>dist(p,L)<EPS),last=outer.findIndex((p,i)=>i>first&&p[0]>L[0]&&p[0]<=H[0]&&p[1]===R[1]&&outer[i+1]?.[1]===R[1]&&outer[i+1][0]>=E[0]);
+ assert.ok(first>=0&&last>first,'Living upper boundary source floor segment');
+ const replaced=outer.slice();replaced.splice(first+1,last-first,H,...(dist(H,R)<EPS?[]:[R]),E);
+ const livingDelta=(signed(replaced)-signed(outer))*Math.sign(signed(outer))/1e6;
+ assert.ok(livingDelta<0,'Living upper header must exclude lower reveal');
+ assert.ok(Math.abs(actual-floor-extra-delta-bathDelta-livingDelta)<1e-8,'Corridor ceiling does not follow three physical lintels and upper recess');
+ const lj=q.living_header_boundary;assert.ok(lj&&!lj.field_verified&&Math.abs(lj.ceiling_area_delta_m2-livingDelta)<1e-8,'Living header ceiling area audit discrepancy');
+ for(const edge of [{a:L,b:H},{a:R,b:E},...(dist(H,R)>EPS?[{a:H,b:R}]:[])]){
+  assert.ok(mesh.some(t=>t.pts.some(v=>dist(v,edge.a)<EPS))&&mesh.some(t=>t.pts.some(v=>dist(v,edge.b)<EPS)),'Living ceiling lacks actual upper header node');
+  assert.ok(Math.abs(coverage(edge,meshSection(view.working.surfaces,Z-.01).edges).matched_mm-length(edge))<EPS,'Living ceiling has unsupported header edge');
+ }
  const bj=q.bathroom_header_boundary;
  assert.ok(bj&&Math.abs(bj.ceiling_area_delta_m2-bathDelta)<1e-8,'Corridor bathroom header area audit discrepancy');
  assert.ok(Math.abs(bj.unresolved_join_mm-dist(outer[bIndex],bLo))<EPS&&!bj.field_verified,'Corridor bathroom header unresolved return');
@@ -1547,6 +1564,8 @@ report.corridor_ceiling=verifyCorridorCeiling(db,view);
 assert.deepEqual(verifyCorridorCeiling(reopened,reopenedView),report.corridor_ceiling);
 const missingCorridorCeiling={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='ceiling-room-3')}};
 assert.throws(()=>verifyCorridorCeiling(db,missingCorridorCeiling),/Corridor ceiling absent/);
+const missingLivingHeader={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='living-entry-hall-upper-skin')}};
+assert.throws(()=>verifyCorridorCeiling(db,missingLivingHeader),/Living corridor upper boundary surfaces missing/);
 const missingEntryUpperReturn={working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='face-3438948')}};
 assert.throws(()=>verifyCorridorCeiling(db,missingEntryUpperReturn),/Entrance upper return absent/);
 
