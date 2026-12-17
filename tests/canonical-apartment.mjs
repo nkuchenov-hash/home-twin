@@ -35,6 +35,20 @@ const r = db.records;
 // SH-11: exact source-palette override, scoped to the existing room-6 archive mesh.
 {const o=r.objects.find(q=>q.id===4),rule=o.archive_material_color_overrides?.[0];if(rule){assert.equal(rule.room_id,6);assert.deepEqual(rule.source_refs,['shower-photo-01','shower-photo-07']);assert.equal(rule.field_verified,false);const brown=[...rule.archive_rgb,255];assert.deepEqual(geometry.archiveTriangleColor(4,brown),[...rule.working_rgb,255]);assert.deepEqual(geometry.archiveTriangleColor(4,[...rule.archive_rgb,180]),[...rule.working_rgb,180]);assert.deepEqual(geometry.archiveTriangleColor(4,[205,207,200,255]),[205,207,200,255]);for(const id of [3,5,77,78,79,82,83])assert.deepEqual(geometry.archiveTriangleColor(id,brown),brown,'Unrelated source palette altered');}}
 
+// SH-11: retain the existing archive mirror, reflecting on its room-facing surface.
+{
+ const o=r.objects.find(q=>q.id===8),m=o.reflection_surface;
+ assert.equal(m.room_id,6);assert.equal(m.axis,'y');assert.equal(m.room_side,1);assert.equal(m.plane_from,'max');
+ assert.deepEqual(m.source_refs,['shower-photo-02','shower-photo-03']);
+ assert.equal(m.actual_plane_mm,null);assert.equal(m.field_verified,false);
+ assert.equal(geometry.skipObjects.has(8),false);
+ assert.equal(r.photo_objects.some(q=>q.supersedes_archive_ids?.includes(8)),false);
+ const wall=r.architecture.find(q=>q.id==='face-3437713').triangles[0][0][1];
+ assert.ok(o.max[1]>wall,'Room-facing archive mirror surface must be in front of wall');
+ const saved=JSON.stringify(o),fresh=JSON.parse(read('apartment-db.json'));engine.openDatabase({},fresh);
+ assert.equal(JSON.stringify(fresh.records.objects.find(q=>q.id===8)),saved);
+}
+
 // SH-10: neutralize only the transparent cyan archive color of shower cabin 3.
 {const o=r.objects.find(q=>q.id===3),rule=o.archive_material_color_overrides?.[0];if(rule){assert.equal(rule.room_id,6);assert.deepEqual(rule.source_refs,['shower-photo-01','shower-photo-07']);assert.equal(rule.field_verified,false);const cyan=[...rule.archive_rgb,100];assert.deepEqual(geometry.archiveTriangleColor(3,cyan),[...rule.working_rgb,100]);assert.deepEqual(geometry.archiveTriangleColor(3,[...rule.archive_rgb,255]),[...rule.archive_rgb,255]);assert.deepEqual(geometry.archiveTriangleColor(3,[207,198,237,100]),[207,198,237,100]);for(const id of [4,5,77,78,79,82,83])assert.deepEqual(geometry.archiveTriangleColor(id,cyan),cyan,'Unrelated source palette altered');}}
 

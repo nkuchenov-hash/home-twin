@@ -321,6 +321,19 @@ try{
  const shWood=await frame.evaluate(({id,primaryPose})=>{const a=window.homeTwinInspection;a.selectRoom(id);const state=a.camera(primaryPose),r=window.twinGeometry.database.records;return {state,texture:window.htWoodFloor?.showerWorktopSource,bindCount:window.htWoodFloor?.showerWorktopBindCount,mesh:a.meshes(16002),archive:a.meshes(82),grid:r.shower_vanity_worktop_audit.texture_grid,bounds:r.photo_objects.find(o=>o.id===16002).preview_bounds,capture:a.capture({reuseRenderedFrame:true})};},shower);
  assert.equal(shWood.state.glError,0);assert.equal(shWood.texture?.material,'shower-vanity-wood-photo-20261217-r1');assert.deepEqual([shWood.texture.width,shWood.texture.height],[256,128]);assert.deepEqual(shWood.texture.grid,shWood.grid.grid_mm);assert.deepEqual(shWood.texture.joint,[...shWood.grid.z_range_mm,...shWood.grid.extent_mm]);assert.ok(shWood.bindCount>0,'Shower worktop texture bound in actual draw');const shActive=shWood.mesh.filter(q=>q.visible&&q.vertices>0);assert.equal(shActive.length,1);assert.equal(shActive[0].materialMode,'photo-albedo texture (working scale)');assert.ok(!shWood.archive.some(q=>q.visible&&q.vertices>0),'Old shower worktop must not draw');for(let i=0;i<3;i++){assert.ok(Math.abs(shActive[0].min[i]-shWood.bounds[0][i])<.01);assert.ok(Math.abs(shActive[0].max[i]-shWood.bounds[1][i])<.01);}
  const shWoodCapture=saveCapture('shower-vanity-wood-preview.png',shWood.capture);record('shower-vanity-wood',{...shWood,capture:shWoodCapture});await frame.evaluate(id=>window.homeTwinInspection.overview(id),shower.id);await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await canvas.screenshot({timeout:30000,path:path.join(out,'shower-vanity-wood-overview.png')});
+ // SH-11: actual reflected camera passes for the existing rectangular archive mirror.
+ const mirrorResult=await frame.evaluate(id=>{
+  const a=window.homeTwinInspection,r=window.twinGeometry.database.records,m=r.objects.find(q=>q.id===8),rt=window.htBathMirror;
+  a.selectRoom(id);
+  const x=(m.min[0]+m.max[0])/2,z=(m.min[2]+m.max[2])/2,y=m.max[1]+850,pose={pos:[x,y,z],yaw:3*Math.PI/2,pitch:0,fov:80};
+  const selected=rt.select(r,{position:pose.pos,view:'walk'}),overview=rt.select(r,{roomId:id,eyeY:1,view:'overview'}),reverse=rt.select(r,{roomId:id,eyeY:-1}),bath=rt.select(r,{roomId:2,eyeY:-1});
+  const first=a.camera(pose),pass=rt.lastRender,capture=a.capture({reuseRenderedFrame:true});
+  const second=a.camera({...pose,pos:[x+120,y,z]}),next=rt.lastRender,capture2=a.capture({reuseRenderedFrame:true});
+  return {selected,overview,reverse,bath,first,second,pass,next,capture,capture2,mesh:a.meshes(8)};
+ },shower.id);
+ assert.equal(mirrorResult.selected?.id,8);assert.equal(mirrorResult.selected.side,1);assert.equal(mirrorResult.overview?.id,8);assert.equal(mirrorResult.reverse,null);assert.equal(mirrorResult.bath?.id,1016);assert.equal(mirrorResult.bath.side,-1);
+ assert.equal(mirrorResult.first.glError,0);assert.equal(mirrorResult.second.glError,0);assert.equal(mirrorResult.pass?.id,8);assert.equal(mirrorResult.pass.view,'walk');assert.equal(mirrorResult.next.id,8);assert.equal(mirrorResult.next.plane,mirrorResult.selected.plane);assert.ok(mirrorResult.next.serial>mirrorResult.pass.serial,'A second actual reflected camera pass must execute');assert.ok(mirrorResult.mesh.some(q=>q.visible&&q.vertices>0));
+ const mirrorCapture=saveCapture('shower-mirror-reflection.png',mirrorResult.capture),mirrorCapture2=saveCapture('shower-mirror-reflection-shift.png',mirrorResult.capture2);record('shower-mirror-reflection',{...mirrorResult,capture:mirrorCapture,capture2:mirrorCapture2});
  const bath=roomList.find(x=>Number(x.id)===2);assert.ok(bath);
  const atlas=await frame.evaluate(id=>{const a=window.homeTwinInspection;a.overview(id);return a.materials();},bath.id);
  await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
