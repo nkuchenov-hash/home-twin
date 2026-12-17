@@ -2263,7 +2263,17 @@ function verifyFinalSingleFaceElevations(db,view){
   ["286",3439793,1,1,true,1],
   ["288",3439820,1,-1,true,1],
   ["291",3439901,1,-1,false,1],
-  ["304",3440219,0,1,true,2]
+  ["304",3440219,0,1,true,2],
+  // Existing thin/below-floor wall bands: retain the legacy local
+  // origin, but project actual final geometry (not the archived width).
+  ["39",3435203,0,-1,true,1],
+  ["76",3435874,1,-1,true,1,true],
+  ["77",3435888,1,1,false,1],
+  ["181",3437777,1,1,false,1],
+  ["244",3438922,1,-1,false,1,true],
+  ["249",3438983,1,-1,10,1,true],
+  ["223",3438572,1,-1,true,1,true],
+  ["284",3439776,1,1,true,1]
  ]){
   const g=view.engineering.wallgroups[id],source='face-'+n,ts=view.working.surfaces.filter(q=>q.entity_id===source).map(q=>q.pts);
   assert.ok(ts.length&&g?.active_source_ids?.length===1&&g.active_source_ids[0]===source,'Final elevation source '+id);
@@ -2280,11 +2290,29 @@ function verifyFinalSingleFaceElevations(db,view){
    for(let i=1;i<ring.length;i++){const e={a:ring[i-1],b:ring[i]};assert.ok(Math.abs(coverage(e,edges,1e-6).matched_mm-length(e))<1e-5,'Final elevation boundary '+id);}
   }
   const f=db.records.faces.find(q=>q.id===n);
-  assert.deepEqual(f.loops,rings.map(ring=>ring.slice(0,-1).map(([u,h])=>[u-(legacyOffset?g.width:0),h])),'Final legacy projection '+id);
+  const legacyOrigin=legacyOffset===true?g.width:typeof legacyOffset==='number'?g.width-legacyOffset:0;
+  assert.deepEqual(f.loops,rings.map(ring=>ring.slice(0,-1).map(([u,h])=>[u-legacyOrigin,h])),'Final legacy projection '+id);
   rows.push({id,source,width_mm:g.width,height_mm:g.height,net_area_mm2:drawingArea,opening_count:rings.length-1,field_verified:false});
  }
  return rows;
 }
+// CORE-P88: the below-floor band has five source cells. They must
+// have one winding and conserve the projected physical area, including
+// the small end lying on the opposite side of the translated datum.
+function verifyLivingBandEnd(db,view){
+ const id='face-3438922',ss=view.working.surfaces.filter(f=>f.entity_id===id);
+ const r=db.records,front=r.living_entrance_front_audit.front_y_mm;
+ const signed=ss.map(f=>cross([f.pts[1][1]-f.pts[0][1],f.pts[1][2]-f.pts[0][2]],[f.pts[2][1]-f.pts[0][1],f.pts[2][2]-f.pts[0][2]]));
+ assert.equal(ss.length,5,'Living band lost existing cells');
+ assert.ok(signed.every(v=>v*signed[0]>0),'Living band inverted cell');
+ const tip=Math.min(...ss.flatMap(f=>f.pts.map(p=>p[1])));
+ assert.ok(tip<front&&front-tip<2,'Living band tip must precede shared datum');
+ return {id,tip_mm:tip,front_mm:front,tip_offset_mm:tip-front,area_mm2:signed.reduce((n,v)=>n+Math.abs(v)/2,0),field_verified:false};
+}
+report.living_band_end=verifyLivingBandEnd(db,view);
+assert.deepEqual(verifyLivingBandEnd(reopened,reopenedView),report.living_band_end);
+const foldedBand={...view,working:{...view.working,surfaces:view.working.surfaces.map(f=>f.entity_id==='face-3438922'?{...f,pts:f.pts.map(p=>p[1]===report.living_band_end.tip_mm?[p[0],report.living_band_end.front_mm+1,p[2]]:p)}:f)}};
+assert.throws(()=>verifyLivingBandEnd(db,foldedBand),/Living band inverted cell/);
 report.final_single_face_elevations=verifyFinalSingleFaceElevations(db,view);
 assert.deepEqual(verifyFinalSingleFaceElevations(reopened,reopenedView),report.final_single_face_elevations);
 const staleElevation={...view,engineering:{...view.engineering,wallgroups:{...view.engineering.wallgroups,'230':{...view.engineering.wallgroups['230'],height:view.engineering.wallgroups['230'].height-49}}}};
@@ -2331,6 +2359,40 @@ assert.throws(()=>verifyFinalSingleFaceElevations(db,filledElevationOpening),/Fi
  assert.throws(()=>verifyBedroomPartitionSeam(db,missingPartition),/Bedroom partition missing canonical cell/);
  const invertedPartition={...view,working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3436058'?{...q,pts:[q.pts[0],q.pts[2],q.pts[1]]}:q)}};
  assert.throws(()=>verifyBedroomPartitionSeam(db,invertedPartition),/Bedroom partition inverted triangle/);
+
+// CORE-P87: the original cap's exterior boundary must coincide with the
+// long/short partition's upper edge, and derived collapsed cells must
+// not survive as hidden canonical triangles.
+function verifyBedroomPartitionCap(db,view){
+ const r=db.records,id='face-3436072',cap=view.working.surfaces.filter(f=>f.entity_id===id);
+ const side=view.working.surfaces.filter(f=>['face-3436058','face-3438369'].includes(f.entity_id));
+ const pts=side.flatMap(f=>f.pts),x=pts[0][0],Z=Math.max(...pts.map(p=>p[2]));
+ const top=pts.filter(p=>Math.abs(p[2]-Z)<.000002),lo=Math.min(...top.map(p=>p[1])),hi=r.bedroom_entry_depth_constraint.bedroom_y_mm;
+ const flat=cap.flatMap(f=>f.pts);
+ assert.equal(cap.length,6,'Bedroom cap active source count');
+ assert.ok(flat.every(p=>p[0]<=x+EPS),'Bedroom cap protrudes beyond active exterior plane');
+ // Match the source boundary at its actual vertices and line intervals.
+ const edges=cap.flatMap(f=>f.pts.map((p,i)=>({a:p,b:f.pts[(i+1)%3]})));
+ const outer=edges.filter(e=>[e.a,e.b].every(p=>Math.abs(p[0]-x)<EPS&&Math.abs(p[2]-Z)<.000002)).map(e=>({a:e.a.slice(0,2),b:e.b.slice(0,2)}));
+ const upperNear=Math.min(...side.filter(f=>f.entity_id==='face-3436058').flatMap(f=>f.pts).map(p=>p[1]));
+ assert.ok(outer.length===3&&Math.abs(coverage({a:[x,lo],b:[x,upperNear]},outer,EPS).matched_mm-(upperNear-lo))<EPS,'Bedroom cap upper edge has a gap');
+ // The base and end return retain their physical nondegenerate cells;
+ // compare canonical and active coordinate sets, not just counts.
+ for(const [id,count] of [['face-3436053',1],['face-3436105',2],['face-3436072',6]]){
+  const q=r.architecture.find(q=>q.id===id),active=view.working.surfaces.filter(f=>f.entity_id===id);
+  const key=t=>t.map(p=>p.join(',')).sort().join(';');
+  assert.equal(q.triangles.length,count,'Bedroom cap/return collapsed source cell '+id);
+  assert.deepEqual(active.map(f=>key(f.pts)).sort(),q.triangles.map(key).sort(),'Bedroom cap/return missing active cell '+id);
+ }
+ const capArea=cap.reduce((n,f)=>n+Math.abs(cross(sub(f.pts[1],f.pts[0]),sub(f.pts[2],f.pts[0])))/2,0);
+ return {source_id:id,exterior_plane_mm:x,covered_link_mm:upperNear-lo,cap_area_mm2:capArea,active_cells:cap.length,field_verified:false};
+}
+report.bedroom_partition_cap=verifyBedroomPartitionCap(db,view);
+assert.deepEqual(verifyBedroomPartitionCap(reopened,reopenedView),report.bedroom_partition_cap);
+const movedCap={...view,working:{...view.working,surfaces:view.working.surfaces.map(f=>f.entity_id==='face-3436072'?{...f,pts:f.pts.map(p=>[p[0]+1,p[1],p[2]])}:f)}};
+assert.throws(()=>verifyBedroomPartitionCap(db,movedCap),/Bedroom cap protrudes/);
+const missingCap={...view,working:{...view.working,surfaces:view.working.surfaces.filter(f=>f.entity_id!=='face-3436072')}};
+assert.throws(()=>verifyBedroomPartitionCap(db,missingCap),/Bedroom cap active source count/);
 
 console.error('APARTMENT_UPPER_CONTACTS '+JSON.stringify(report.apartment_upper_contacts.map(({gaps,...q})=>q)));
 

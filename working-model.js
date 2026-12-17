@@ -4753,6 +4753,51 @@ function reconcileBedroomEntryDepth(db){
   rr.geometry.bounds=bounds(floor.rings.flat());
   floor.area=rr.geometry.area_m2=floor.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);
  }
+ // CORE-P87: the archived cap is triangulated with intermediate nodes
+ // on its outer long edge. Orthogonalizing the finished wall moved those
+ // nodes by interpolation, leaving them outside the now planar wall.
+ // Conform only this existing edge to the active wall's upper edge, not
+ // the inner finished ceiling or the historical cap height.
+ const cap=face('face-3436072'),sourceTop=long.triangles.flat();
+ const topZ=Math.max(...sourceTop.map(v=>v[2]));
+ const upper=sourceTop.filter(v=>v[2]>=topZ-.000002);
+ const upperFar=upper.reduce((a,b)=>a[1]<b[1]?a:b),upperNear=upper.reduce((a,b)=>a[1]>b[1]?a:b);
+ assert(upperFar[1]<upperNear[1]&&Math.abs(upperFar[0]-upperNear[0])<1e-8,'Bedroom cap source edge');
+ // Recover the boundary chain topologically from the existing triangles
+ // (interior edges cancel). The only path from far to near which stays
+ // on the outer side of the cap is the physical exterior edge.
+ const key=v=>v.join(','),nodes=new Map(),edges=new Map();
+ for(const t of cap.triangles)for(let i=0;i<3;i++){
+  const p=t[i],q=t[(i+1)%3],a=key(p),b=key(q),k=[a,b].sort().join('|');
+  nodes.set(a,p);nodes.set(b,q);
+  if(edges.has(k))edges.delete(k);else edges.set(k,[a,b]);
+ }
+ // The far corner occurs twice at machine precision; derive the outer
+ // side from its physical X plane and Y interval instead of welding
+ // unrelated nodes or changing the interior triangulation.
+ const candidates=[...nodes.values()].filter(v=>v[1]>upperFar[1]+.000001&&v[1]<upperNear[1]-.000001&&v[0]>partitionX&&v[0]-partitionX<1);
+ assert(candidates.length===2&&candidates.every(v=>[...edges.values()].some(e=>e.includes(key(v)))),'Bedroom cap intermediate outer boundary');
+ const mapped=new Map(candidates.map(v=>[key(v),[partitionX,v[1],mix(upperFar[2],upperNear[2],(v[1]-upperFar[1])/(upperNear[1]-upperFar[1]))]]));
+ cap.triangles=cap.triangles.map(t=>t.map(v=>mapped.get(key(v))||v));
+ cap.outer_edge_source_ids=[long.id,short.id];
+ // Two other archive cells collapse under the same orthogonalization:
+ // the bottom's repeated vertex is a zero-area triangle; the upper
+ // return has an oppositely wound cell entirely within the already
+ // continuous outer strip. Remove those derived artifacts explicitly
+ // rather than depending on the renderer's display-area threshold.
+ const bottom=face('face-3436053'),returnFace=face('face-3436105');
+ const zero=t=>new Set(t.map(key)).size<3;
+ assert(bottom.triangles.filter(zero).length===1,'Bedroom collapsed base cell');
+ bottom.triangles=bottom.triangles.filter(t=>!zero(t));
+ const yzCross=t=>(t[1][1]-t[0][1])*(t[2][2]-t[0][2])-(t[1][2]-t[0][2])*(t[2][1]-t[0][1]);
+ const strip=short.triangles.concat(long.triangles).filter(t=>t.every(v=>v[0]===partitionX&&v[1]>=upperNear[1]-.00001&&v[1]<=back));
+ const stripLow=Math.min(...strip.flat().map(v=>v[1])),stripHigh=Math.max(...strip.flat().map(v=>v[1]));
+ const stripZ=Math.min(...strip.flat().map(v=>v[2])),stripTop=Math.max(...strip.flat().map(v=>v[2]));
+ assert(strip.length===5&&strip.every(t=>yzCross(t)>0)&&Math.abs(strip.reduce((n,t)=>n+yzCross(t)/2,0)-(stripHigh-stripLow)*(stripTop-stripZ))<1e-7,'Bedroom complete exterior seam partition');
+ const collapsed=t=>t.every(v=>v[0]===partitionX&&v[1]>=stripLow&&v[1]<=stripHigh&&v[2]>=stripZ&&v[2]<=stripTop)&&yzCross(t)<0;
+ assert(returnFace.triangles.filter(collapsed).length===1,'Bedroom collapsed opposing seam cell');
+ returnFace.triangles=returnFace.triangles.filter(t=>!collapsed(t));
+
  d.working_opening_bounds_mm=[x,back,z,X,hall,Z];
  r.bedroom_entry_depth_constraint={field_verified:false,confirmed_wall_step_mm:p.corridor_wall_step_mm,corridor_y_mm:hall,bedroom_y_mm:back,archive_bedroom_y_mm:y,archive_return_y_mm:Y,corner_x_mm:corner,source_refs:['face-3435161','face-3436594',p.id]};
  completeSharedWoodFloor(db);completeDoorwayFloorTransitions(db);
@@ -5953,7 +5998,16 @@ function alignLivingEntranceFront(db){
  const map=p=>near(p[1],old)?[p[0],target,...p.slice(2)]:p.slice();
  const shift=(p,dy)=>[p[0],p[1]+dy,...p.slice(2)];
  const faceIds=['face-3439833','face-3437199','face-3435203','face-3436565','face-3437072','face-3438159','face-3438536','face-3438612','face-3438619','face-3438647','face-3438705','face-3438770','face-3438814','face-3438828','face-3438922','face-3438941'];
- for(const q of r.architecture.filter(q=>faceIds.includes(q.id)))q.triangles=q.triangles.map(tr=>tr.map(map));
+ for(const q of r.architecture.filter(q=>faceIds.includes(q.id))){
+  // This below-floor band has an archived triangular end whose tip is
+  // 1.535 mm before the moved plane. Carry its source offset with the
+  // same datum; leaving the tip behind inverts the cell into the band.
+  if(q.id==='face-3438922'){
+   const tip=q.triangles.flat().reduce((a,b)=>a[1]<b[1]?a:b);
+   assert(tip[1]<old&&old-tip[1]<2&&q.triangles.some(t=>t.includes(tip)&&t.filter(p=>near(p[1],old)).length===2),'Living below-floor end source');
+   q.triangles=q.triangles.map(tr=>tr.map(p=>p[1]===tip[1]?shift(p,delta):map(p)));
+  }else q.triangles=q.triangles.map(tr=>tr.map(map));
+ }
  for(const q of r.walls.filter(q=>['wall-section-1','wall-section-12'].includes(q.id)))q.rings=q.rings.map(ring=>ring.map(map));
  for(const q of r.segments.filter(q=>faceIds.includes('face-'+q.id))){q.a=map(q.a);q.b=map(q.b);q.length=Math.hypot(...q.a.map((v,i)=>v-q.b[i]));}
  for(const q of r.objects.filter(q=>[58,62].includes(q.id))){
@@ -6329,7 +6383,17 @@ function reconcileSingleFaceElevations(db){
   ["286",3439793,1,1,true,1],
   ["288",3439820,1,-1,true,1],
   ["291",3439901,1,-1,false,1],
-  ["304",3440219,0,1,true,2]
+  ["304",3440219,0,1,true,2],
+  // Existing thin/below-floor wall bands: retain the legacy local
+  // origin, but project actual final geometry (not the archived width).
+  ["39",3435203,0,-1,true,1],
+  ["76",3435874,1,-1,true,1,true],
+  ["77",3435888,1,1,false,1],
+  ["181",3437777,1,1,false,1],
+  ["244",3438922,1,-1,false,1,true],
+  ["249",3438983,1,-1,10,1,true],
+  ["223",3438572,1,-1,true,1,true],
+  ["284",3439776,1,1,true,1]
  ]){
   const g=r.elevations.find(e=>e.id===id)?.geometry,q=r.architecture.find(q=>q.id==='face-'+n),f=r.faces.find(f=>f.id===n);
   assert(g?.faces.length===1&&g.faces[0]===n&&q?.triangles.length&&!q.render_suppressed_by&&f,'Single-face elevation sources '+id);
@@ -6340,9 +6404,10 @@ function reconcileSingleFaceElevations(db){
   assert(rings.length>0,'Single-face elevation boundary absent '+id);
   Object.assign(g,{rings:[rings],width:p.width,height:p.height,plane_offset:offsetSign*plane,active_source_ids:[q.id],projection_source_status:'derived_from_canonical_3d_face_projection',field_verified:false});
   g.source_status??=g.projection_source_status;
-  f.loops=rings.map(ring=>ring.slice(0,-1).map(([u,z])=>[u-(legacyOffset?p.width:0),z]));
+  const legacyOrigin=legacyOffset===true?p.width:typeof legacyOffset==='number'?p.width-legacyOffset:0;
+  f.loops=rings.map(ring=>ring.slice(0,-1).map(([u,z])=>[u-legacyOrigin,z]));
   f.source_status='derived_from_canonical_3d_face';
-  if(reverse){
+  if(n===3436058||n===3438369){
    f.normal=[-1,0,0];
    const seg=r.segments.find(q=>q.id===n);
    if(seg){
