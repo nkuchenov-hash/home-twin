@@ -1,6 +1,7 @@
 // Home Twin — canonical apartment geometry regression. All views use apartment-db.json.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 const src = read('working-model.js');
 const win = {};
@@ -449,6 +450,12 @@ assert.equal(pendingLight.geometry_bounds_mm,null);assert.equal(pendingLight.act
  const raw=JSON.parse(read('apartment-db.json'));raw.records.rooms.find(q=>q.id===6).measurement.furniture_observations.countertop.width_mm+=10;engine.openDatabase({},raw);assert.equal(raw.records.photo_objects.find(q=>q.id===p.id).parts[0][3],o.width_mm+10);assert.ok(near(raw.records.shower_vanity_worktop_audit.cabin_fit.working_width_mm,a.cabin_fit.working_width_mm-10));
 }
 
+// SH-14: source raster and world-mm mapping are tied only to the measured slab.
+{
+ const o=r.rooms.find(q=>q.id===6).measurement.furniture_observations.countertop,mat=o.working_reconstruction.material,p=r.photo_objects.find(q=>q.id===16002),grid=r.shower_vanity_worktop_audit.texture_grid,uri=read(mat.texture_asset).trim();
+ assert.ok(uri.startsWith('data:image/jpeg;base64,'));const bytes=Buffer.from(uri.split(',')[1],'base64');assert.equal(createHash('sha256').update(bytes).digest('hex'),mat.jpeg_sha256);const sof=bytes.indexOf(Buffer.from([255,192]));assert.ok(sof>=0);assert.deepEqual([bytes.readUInt16BE(sof+7),bytes.readUInt16BE(sof+5)],mat.texture_resolution_px);
+ assert.deepEqual(grid.grid_mm,[...p.parts[0].slice(0,2),...mat.working_repeat_mm]);assert.deepEqual(grid.extent_mm,[o.width_mm,o.depth_mm]);assert.equal(grid.physical_scale_verified,false);assert.equal(mat.physical_repeat_mm,null);assert.deepEqual(grid.z_range_mm,[p.parts[0][2],p.parts[0][2]+p.parts[0][5]]);assert.equal(grid.grain_axis,'world_x_longitudinal');
+}
 const scopedPhotoRefs=new Set(r.photo_objects.flatMap(o=>(o.photos||[]).map(photo=>String(o.room)+':'+String(photo))));
 assert.equal(r.inventory.photo_ref_identity,'room_id:photo_index');
 assert.equal(r.inventory.photo_refs.length,scopedPhotoRefs.size,'Photo references merged across different rooms');
