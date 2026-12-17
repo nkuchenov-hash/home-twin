@@ -9,7 +9,7 @@ const eq=(a,b)=>assert.deepEqual(a,b),near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,`
 for(const key of ['architecture','walls','floors','windows','measurements'])eq(r[key],b.d.records[key]);
 eq(a.d.survey,b.d.survey);eq(a.v.working.surfaces,b.v.working.surfaces);eq(a.v.working.architectural_plan,b.v.working.architectural_plan);
 eq(r.photo_objects.filter(q=>!ids.includes(q.id)),b.d.records.photo_objects);
-for(const id of ids){const o=by(id);assert.ok(o&&o.field_verified===false&&o.actual_dimensions_mm===null);assert.equal(a.v.photo_layer.objects.filter(q=>q.id===id).length,1);assert.equal(r.elevations.find(q=>q.geometry?.faces?.includes(3440219)).geometry.object_details.filter(q=>q.id===id).length,1);}
+for(const id of ids){const o=by(id);assert.ok(o&&o.field_verified===false&&o.actual_dimensions_mm===null);assert.equal(win.HomeTwinWorking.drawingProjectionRole(o,'plan'),'outline');assert.equal(win.HomeTwinWorking.drawingProjectionRole(o,'elevation'),'outline');assert.ok(o.plan_rings.every(r=>JSON.stringify(r[0])===JSON.stringify(r.at(-1))));assert.equal(a.v.photo_layer.objects.filter(q=>q.id===id).length,1);assert.equal(r.elevations.find(q=>q.geometry?.faces?.includes(3440219)).geometry.object_details.filter(q=>q.id===id).length,1);}
 const archive=r.objects.find(q=>q.id===76),frame=r.objects.find(q=>q.id===69),support=r.architecture.find(q=>q.id==='face-3439242').triangles.flat(),board=sill.parts[0];
 assert.equal(archive.render_suppressed_by,17150);assert.ok(a.d.meta.skip_asset_ids.includes(76));
 near(board[0],Math.min(...support.map(q=>q[0])));near(board[0]+board[3],Math.max(...support.map(q=>q[0])));near(board[1],archive.min[1]);near(board[1]+board[4],frame.min[1]);near(board[2],support[0][2]);near(board[5],archive.max[2]-archive.min[2]);

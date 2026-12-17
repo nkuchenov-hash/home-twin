@@ -7566,7 +7566,7 @@ function reconstructKitchenWindowZone(db){
   assert(parts.every(q=>q.slice(0,6).every(Number.isFinite)&&q.slice(3,6).every(v=>v>0)),'K12 positive geometry '+id);
   assert(r.photo_objects.every(q=>q.id!==id||q.feature_id===p.id),'K12 stable id '+id);
   const min=[0,1,2].map(i=>Math.min(...parts.map(q=>q[i]))),max=[0,1,2].map(i=>Math.max(...parts.map(q=>q[i]+q[i+3]))),ring=[[min[0],min[1]],[max[0],min[1]],[max[0],max[1]],[min[0],max[1]]];
-  const obj={id,room:7,name,category:'fixture',feature_id:p.id,source_refs:p.source_refs.slice(),status:'photo_reference_reconstruction',source_status:p.status,geometry_status:p.status,dimension_status:'calculated_unverified',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'fixture',plan_role:'fixture',plan_rings:[ring],preview_bounds:[min,max],parts,part_roles:roles,...extra};
+  const obj={id,room:7,name,category:'fixture',feature_id:p.id,source_refs:p.source_refs.slice(),status:'photo_reference_reconstruction',source_status:p.status,geometry_status:p.status,dimension_status:'calculated_unverified',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'fixed_equipment',plan_role:'fixed_equipment',plan_rings:[[...ring,ring[0]]],preview_bounds:[min,max],parts,part_roles:roles,...extra};
   made.push(obj);
   for(const e of r.elevations.filter(q=>q.geometry?.faces?.includes(3440219))){
    const origin=ext(wall.triangles.flat(),0)[0],rect=(a,b,c,d)=>[[a-origin,c],[b-origin,c],[b-origin,d],[a-origin,d],[a-origin,c]];
@@ -7592,7 +7592,7 @@ function reconstructKitchenWindowZone(db){
   const px=west+P.west_offsets_mm[i],low=floorZ+P.lower_visible_above_floor_mm[i];
   pipeParts.push([px-dp/2,pipeY,low,dp,dp,ceiling-low,'#dedbd0',{shape:'cylinder',axis:'z'}]);pipeRoles.push('visible_vertical_pipe');
  }
- add(P.id,'Две видимые отопительные трубы кухни',pipeParts,pipeRoles,{source_refs:['K-photo-06','face-3440219'],hidden_routing:null,plan_rings:pipeParts.map(q=>[[q[0],q[1]],[q[0]+q[3],q[1]],[q[0]+q[3],q[1]+q[4]],[q[0],q[1]+q[4]]])});
+ add(P.id,'Две видимые отопительные трубы кухни',pipeParts,pipeRoles,{source_refs:['K-photo-06','face-3440219'],hidden_routing:null,plan_rings:pipeParts.map(q=>[[q[0],q[1]],[q[0]+q[3],q[1]],[q[0]+q[3],q[1]+q[4]],[q[0],q[1]+q[4]],[q[0],q[1]]])});
  const intersects=(a,b)=>[0,1,2].every(i=>Math.min(a[i]+a[i+3],b[i]+b[i+3])-Math.max(a[i],b[i])>1e-6);
  for(const a of made)for(const b of r.photo_objects.filter(q=>q.room===7&&!ids.has(q.id)))for(const A of a.parts)for(const B of b.parts)assert(!intersects(A,B),'K12 fixture intersects existing object '+a.id+'/'+b.id);
  r.photo_objects=[...r.photo_objects.filter(q=>q.feature_id!==p.id),...made];
