@@ -7547,6 +7547,26 @@ function reconstructShowerVanityWorktop(db){
  const cbTop=Math.max(...cabinet.parts.map(p=>p[2]+p[5])),cbShift=z0-cbTop;
  cabinet.parts=cabinet.parts.map(p=>[p[0],p[1],p[2]+cbShift,...p.slice(3)]);
  cabinet.geometry_status='photo_front_layout_archive_envelope_aligned_to_measured_worktop_underside_unmeasured';
+ // Photo 03: provisional cabinet span relative to the measured slab.
+ // Retain archive depth, height, end-panel thicknesses; never claim an obmer.
+ const frontSource=db.survey.photo_surveys.find(q=>q.feature_id==='shower-photo-survey-2026-12-16')?.observed_features?.find(q=>q.id==='shower-vanity-observed')?.archive_surface_groups?.[0]?.working_front_reconstruction;
+ const ratio=frontSource?.worktop_relative_envelope;
+ if(ratio){
+  const [f,F]=ratio.working_span_fraction_from_entry;
+  assert(f>=0&&F<=1&&F>f&&ratio.actual_dimensions_mm===null&&!ratio.field_verified,'SH-12 provisional photo span');
+  const lo=Math.min(...cabinet.parts.map(p=>p[0])),hi=Math.max(...cabinet.parts.map(p=>p[0]+p[3])),[l,rr]=cabinet.front_profile.working_margin_mm;
+  const L=x+f*W,U=x+F*W;
+  assert(U-L>l+rr,'SH-12 new cabinet span');
+  const a=lo+l,A=hi-rr,b=L+l,B=U-rr;
+  const map=v=>v<=a?L+v-lo:v>=A?U+v-hi:b+(v-a)*(B-b)/(A-a);
+  cabinet.parts=cabinet.parts.map(p=>{const start=map(p[0]),end=map(p[0]+p[3]);return [start,p[1],p[2],end-start,...p.slice(4)];});
+  const y0=Math.min(...cabinet.parts.map(p=>p[1])),y1=Math.max(...cabinet.parts.map(p=>p[1]+p[4]));
+  cabinet.plan_rings=[[[L,y0],[U,y0],[U,y1],[L,y1],[L,y0]]];
+  cabinet.front_profile.working_seam_mm=cabinet.parts[5][0]-cabinet.parts[4][0]-cabinet.parts[4][3];
+  cabinet.geometry_status='photo_relative_worktop_span_working_estimate_not_measured';
+  cabinet.plan_shape_status='derived_from_same_photo_relative_preview_parts_not_measured';
+  cabinet.worktop_relative_envelope={...ratio,archive_width_mm:hi-lo,working_width_mm:U-L,working_bounds_x_mm:[L,U]};
+ }
  cabinet.worktop_interface={id:c.replacement_id,working_top_z_mm:z0,working_vertical_shift_mm:cbShift,status:'photo_observed_contact_archive_cabinet_height_unmeasured'};
  assert(cabinet.parts.every(p=>p[0]>=x-1e-6&&p[0]+p[3]<=X+1e-6&&p[1]>=y-1e-6&&p[1]+p[4]<=Y+1e-6&&p[2]>=z-1e-6&&p[2]+p[5]<=z0+1e-6),'SH-Q08 cabinet fits below slab');
  const ring=[[x,y],[X,y],[X,Y],[x,Y],[x,y]],id=c.replacement_id;
