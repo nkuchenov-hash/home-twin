@@ -42,11 +42,13 @@ check(observed.actual_worktop_thickness_mm===40&&observed.actual_cooking_narrow_
 check(eq(observed.actual_appliance_outer_dimensions_mm,{cooking_hob:[580,510],sink:[580,480]}),'appliance external sizes not cutouts');
 check(eq(observed.additional_owner_responses.map(v=>v.raw_mm),[{A:582,B:1005,E:40,G:145},{A1:2066,B1:1732}]),'raw owner dimensions retained');
 check(eq(observed.actual_front_arm_lengths_mm,[1732,2066])&&eq(observed.front_arm_source.labels,{A1:'sink',B1:'cooking'}),'owner annotated variant 1');
-check(eq(w.derived_arm_lengths_mm,[2332,2666])&&eq(w.working_arm_lengths_mm,[2332,2326])&&w.sink_rear_estimate_mm===2326,'historical front derivation retained; latest approximate rear controls sink');
+const endY=a.d.records.architecture.find(q=>q.id==='face-3440219').triangles[0][0][1],graphiteY=a.d.records.architecture.find(q=>q.id==='face-3440051').triangles[0][0][1],contactLength=endY-graphiteY;
+check(eq(w.derived_arm_lengths_mm,[2332,2666])&&Math.abs(w.working_arm_lengths_mm[0]-contactLength)<1e-8&&w.working_arm_lengths_mm[1]===2326&&w.sink_rear_estimate_mm===2326,'historical front derivation retained; photo contact controls working end');
+check(w.cooking_end_contact_audit.field_verified===false&&w.cooking_end_contact_audit.actual_gap_mm===null,'K04-Q09 not measured');
 check(Math.abs(w.wall_span_audit.sink.span_outside_source_face_mm-3)<1e-6&&w.wall_span_audit.cooking.span_outside_source_face_mm<1e-6,'working graphite wall and approximate end overhang');
 const frontMut=open(d=>{const x=d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request;x.actual_front_arm_lengths_mm=[1742,2086];x.actual_depths_mm=[610,620];});
 const frontMutAudit=frontMut.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.worktop_datums;
-check(eq(frontMutAudit.derived_arm_lengths_mm,[2362,2696])&&eq(frontMutAudit.working_arm_lengths_mm,[2362,2326]),'front measurement and opposite depth mutation');
+check(eq(frontMutAudit.derived_arm_lengths_mm,[2362,2696])&&eq(frontMutAudit.working_arm_lengths_mm,w.working_arm_lengths_mm),'front measurement and opposite depth mutation');
 const narrow=by(17093),narrowFace=narrow.parts.find((p,i)=>narrow.part_roles[i]==='front_0');
 check(Math.abs(narrowFace[4]-145)<1e-8,'physical narrow facade width');
 const thick=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.actual_worktop_thickness_mm=45;});
@@ -81,15 +83,15 @@ console.log('K06 eight IDs, photo panels, shared datum, no body collisions, owne
 const worktop=a.d.records.photo_objects.find(x=>x.id===17100),shell=worktop.worktop_shell;
 check(worktop.parts.length===shell.rects.length&&worktop.plan_rings.length===3&&shell.cutouts_pending&&worktop.field_verified===false,'K07 one working cut envelope');
 check(Math.abs(shell.z1-o.floor_z_mm-905)<1e-8&&Math.abs(shell.z1-shell.z0-40)<1e-8,'K07 measured height and thickness');
-check(Math.abs(shell.area_mm2-(2332*600+2326*600-600*600-(580-24)*(510-24)-(580-24)*(480-24)))<1e-6,'K07 L area no duplicated corner');
+check(Math.abs(shell.area_mm2-(contactLength*600+2326*600-600*600-(580-24)*(510-24)-(580-24)*(480-24)))<1e-6,'K07 L area no duplicated corner');
 for(let i=0;i<shell.rects.length;i++)for(let j=i+1;j<shell.rects.length;j++)check(!overlap(shell.rects[i],shell.rects[j]),'K07 partition no duplicate top');
-check(Math.abs(shell.boundary[6][0]-shell.boundary[7][0]-1726)<1e-8&&Math.abs(shell.boundary[5][1]-shell.boundary[6][1]-1732)<1e-8,'K07 actual front edges');
+check(Math.abs(shell.boundary[6][0]-shell.boundary[7][0]-1726)<1e-8&&Math.abs(shell.boundary[5][1]-shell.boundary[6][1]-(contactLength-600))<1e-8,'K07 actual front edges');
 check(o.modules.every(u=>u.body_bounds_xy_mm[0]>=worktop.preview_bounds[0][0]-1e-8&&u.body_bounds_xy_mm[2]<=worktop.preview_bounds[1][0]+1e-8&&u.body_bounds_xy_mm[1]>=worktop.preview_bounds[0][1]-1e-8&&u.body_bounds_xy_mm[3]<=worktop.preview_bounds[1][1]+1e-8),'K07 cabinet envelope coverage');
 check(a.d.records.elevations.filter(e=>e.geometry?.object_details?.some(p=>p.id===17100)).length>=2,'K07 common elevations');
 check(eq(worktop,repeat.d.records.photo_objects.find(x=>x.id===17100)),'K07 deterministic');
 const wm=open(d=>{const x=d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request;x.actual_front_arm_lengths_mm=[1742,2086];x.actual_worktop_thickness_mm=45;});
 const ws=wm.d.records.photo_objects.find(x=>x.id===17100).worktop_shell;
-check(Math.abs(ws.area_mm2-shell.area_mm2-6000)<1e-6&&Math.abs(ws.z0-shell.z0+5)<1e-8,'K07 owner mutation reaches slab and shared datum');
+check(Math.abs(ws.area_mm2-shell.area_mm2)<1e-6&&Math.abs(ws.z0-shell.z0+5)<1e-8,'K07 owner mutation reaches slab and shared datum');
 check(shell.material.sample_indices_hex.length===24*72&&shell.material.physical_repeat_mm===null,'K07 photo sample not claimed calibrated');
 // Exercise exactly the renderer branch injected into the shared meshFixture.
 const source=read('office-update-loader.js'),marker='if(o.worktop_shell){',start=source.indexOf(marker),end=source.indexOf('\\n if(o.dining_top_material',start);
@@ -104,7 +106,7 @@ console.log('K07 measured L envelope, shared plan/elevations, single exterior sh
 
 const placement=w.appliance_outer_placement;
 check(eq(observed.actual_appliance_outer_offsets_mm,{cooking:{from_free_end_mm:580,from_front_edge_mm:42},sink:{from_free_end_mm:1005,from_front_edge_mm:52}}),'K07 latest owner rim offsets');
-for(const [arm,back,corner] of [['cooking',48,572],['sink',68,141]]){const p=placement[arm];check(Math.abs(p.back_clearance_mm-back)<1e-8&&Math.abs(p.inner_corner_clearance_mm-corner)<1e-8,'K07 rim clearances '+arm);}
+for(const [arm,back,corner] of [['cooking',48,contactLength-600-580-580],['sink',68,141]]){const p=placement[arm];check(Math.abs(p.back_clearance_mm-back)<1e-8&&Math.abs(p.inner_corner_clearance_mm-corner)<1e-8,'K07 rim clearances '+arm);}
 const pm=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.actual_appliance_outer_offsets_mm.cooking.from_free_end_mm+=10;});
 const pp=pm.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.worktop_datums.appliance_outer_placement;
 check(Math.abs(pp.cooking.bounds_xy_mm[1]-placement.cooking.bounds_xy_mm[1]+10)<1e-8&&eq(pp.sink,placement.sink),'K07 offset mutation affects only cooking rim');
@@ -195,7 +197,7 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
 }
 
 // K04-Q07a: direct measurement remains null; owner estimate drives shared working geometry.
-{const x=observed.sink_worktop_overhang_observation;check(x.estimated_end_overhang_mm===3&&x.status==='owner_approximate_not_direct_measurement','K04 preserve approximate source');const m=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.sink_worktop_overhang_observation.estimated_end_overhang_mm=8;});const y=m.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.worktop_datums;check(y.working_arm_lengths_mm[1]===2331&&y.working_arm_lengths_mm[0]===2332,'K04 overhang mutation reaches shared arm');check(eq(m.d.records.architecture,a.d.records.architecture),'K04 architecture untouched');console.log('K04 approximate overhang source and geometry mutation PASS');}
+{const x=observed.sink_worktop_overhang_observation;check(x.estimated_end_overhang_mm===3&&x.status==='owner_approximate_not_direct_measurement','K04 preserve approximate source');const m=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.sink_worktop_overhang_observation.estimated_end_overhang_mm=8;});const y=m.d.records.kitchen_geometry_audit.cabinet_reconstruction.runtime_audit.worktop_datums;check(y.working_arm_lengths_mm[1]===2331&&Math.abs(y.working_arm_lengths_mm[0]-contactLength)<1e-8,'K04 overhang mutation reaches shared arm');check(eq(m.d.records.architecture,a.d.records.architecture),'K04 architecture untouched');console.log('K04 approximate overhang source and geometry mutation PASS');}
 
  // K04: independent geometry/plan/ceiling coverage for the existing return.
  {
@@ -304,3 +306,11 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
  check(near(area,q[3]*q[4]),'K11 one top surface, no coincident overlay');
  console.log('K11 table original photo material, exact mesh envelope and surface area PASS');
 }
+
+{const near=(a,b)=>Math.abs(a-b)<1e-6,old=open(d=>{delete d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.cooking_wall_contact_observation;}),oldSlab=old.d.records.photo_objects.find(x=>x.id===17100),cabinet=by(17093);
+check(near(endY-Math.max(...worktop.worktop_shell.boundary.map(p=>p[1])),0)&&near(endY-Math.max(...cabinet.parts.map(p=>p[1]+p[4])),0),'K04-Q09 physical slab and cabinet end contact');
+check(near(endY-oldSlab.preview_bounds[1][1],contactLength-2332)&&endY-oldSlab.preview_bounds[1][1]>250,'K04-Q09 reproduces old gap');
+check(eq(old.d.records.architecture,a.d.records.architecture)&&eq(old.d.records.floors,a.d.records.floors)&&eq(old.v.working.architectural_plan,a.v.working.architectural_plan),'K04-Q09 architecture and openings unchanged');
+const m=open(d=>{d.records.kitchen_geometry_audit.cabinet_reconstruction.owner_request.cooking_wall_contact_observation.working_gap_mm=5;});
+check(near(endY-m.d.records.photo_objects.find(q=>q.id===17100).preview_bounds[1][1],5),'K04-Q09 mutation changes physical gap');
+console.log('K04-Q09 physical end contact, former gap, isolated architecture and mutation PASS');}
