@@ -1819,7 +1819,7 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
    const pts=id=>V.working.surfaces.filter(x=>x.entity_id===id).flatMap(x=>x.pts);
    const casing=Math.min(...pts(a.source_ids[0]).map(p=>p[1])),wall=Math.min(...pts(a.source_ids[1]).map(p=>p[1]));
    const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,'Office installation independent mesh constraint');
-   near(a.observed_mm,s.office_installation_depth_mm);near(a.actual_mm,wall-casing);near(a.residual_mm,wall-casing-s.office_installation_depth_mm);
+   near(a.observed_mm,s.office_installation_depth_mm);near(a.actual_mm,wall-casing);near(wall-casing,s.office_installation_depth_mm);near(a.residual_mm,0);
    const span=s.office_to_living_corridor_casing_span_mm,wardrobe=D.survey.additional_surveys.find(q=>q.id==='wardrobe').length_mm;
    near(a.required_office_length_if_common_facade_mm,D.survey.living_main_zone_depth.value_mm+wardrobe+s.casing_outer_to_outer_depth_mm-span-s.office_installation_depth_mm);
    const c=a.longitudinal_closure,officeFloor=D.records.floors.find(q=>q.id===c.office_floor_id),livingFloor=D.records.floors.find(q=>q.id===c.living_floor_id);
@@ -1863,6 +1863,8 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
       near(b.actual_side_chain_near_minus_door_wall_mm,nearCheck.offset_mm);
       near(b.remaining_casing_minus_wardrobe_datum_if_far_and_living_joint_shared_mm,conditional-nearCheck.offset_mm);
       assert.ok(b.source_observation_ids.includes(nearCheck.id));
+      const joint=D.survey.living_main_zone_depth.shared_wardrobe_end_plane_observation;
+      if(joint){assert.equal(b.shared_wardrobe_end_plane_observation_id,joint.id);near(b.confirmed_living_plus_wardrobe_mm,D.survey.living_main_zone_depth.value_mm+wardrobe);near(b.office_to_living_chain_mm,owner+s.office_installation_depth_mm+span-s.casing_outer_to_outer_depth_mm);near(b.common_end_chain_difference_mm,b.confirmed_living_plus_wardrobe_mm-b.office_to_living_chain_mm);}
      }else assert.equal(b.actual_side_chain_near_minus_door_wall_mm,null);
      assert.equal(b.actual_side_chain_far_minus_door_wall_mm,null);
      assert.equal(b.actual_casing_minus_wardrobe_datum_mm,null);
@@ -1905,7 +1907,7 @@ console.log('Living owner-measured casing depth and cupboard plane audited from 
   const initial=check(db,view);
   const fixture=JSON.parse(read('apartment-db.json')),changed={};fixture.survey.additional_surveys.find(q=>q.id==='wardrobe').length_reference.corridor_photo_observation.office_installation_depth_mm+=10;
   win.HomeTwinWorking.openDatabase(changed,fixture);const a=check(fixture,changed);
-  assert.ok(Math.abs(a.residual_mm-initial.residual_mm+10)<1e-6);assert.ok(Math.abs(a.required_office_length_if_common_facade_mm-initial.required_office_length_if_common_facade_mm+10)<1e-6);
+  assert.ok(Math.abs(a.actual_mm-initial.actual_mm-10)<1e-6);assert.ok(Math.abs(a.residual_mm)<1e-6);assert.ok(Math.abs(a.actual_corridor_casing_y_mm-initial.actual_corridor_casing_y_mm+10)<1e-6);assert.ok(Math.abs(a.required_office_length_if_common_facade_mm-initial.required_office_length_if_common_facade_mm+10)<1e-6);
   assert.ok(Math.abs(a.longitudinal_closure.required_window_plane_offset_mm-initial.longitudinal_closure.required_window_plane_offset_mm-10)<1e-6);
   assert.equal(a.longitudinal_closure.actual_office_length_mm,initial.longitudinal_closure.actual_office_length_mm);
   const snapshot=JSON.stringify(a);win.HomeTwinWorking.openDatabase(changed,fixture);assert.equal(JSON.stringify(check(fixture,changed)),snapshot);

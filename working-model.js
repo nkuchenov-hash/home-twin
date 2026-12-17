@@ -2661,7 +2661,7 @@ function reconcileCorridorFaceChains(db){
   if(ring[first][1]>ring[last][1])q.reverse();
   return [...ring.slice(0,first),...q,...ring.slice(last+1)];
  };
- const shower=chain('face-3439958',7291.86,7841.87),south=chain('face-3436594',6017.86,6953.07),shaft=chain('face-3436650',7663.29,8695.82);
+ const shower=chain('face-3439958',7291.86,7841.87),south=chain('face-3436594',6017.86,6953.07),shaft=chain('face-3436650',7663.29,officeCorridorReturnPlane(r).y+.01);
  // The pier end belongs to the bedroom pier, not wall-section-11.
  // Both exposed source faces contribute to the clear floor boundary.
  const pierEnd=chain('face-3436119',6017.86,6017.87).sort((a,b)=>a[0]-b[0]);
@@ -2673,7 +2673,7 @@ function reconcileCorridorFaceChains(db){
  let ring=floor.rings[0];
  ring=replace(ring,p=>p[0]>=8486&&p[0]<8488&&p[1]>=7291.85&&p[1]<=8385.88,[...shower,end]);
  ring=replace(ring,p=>p[0]>=2299&&p[0]<=2322&&p[1]>=6017.85&&p[1]<=6953.08,southFloorChain);
- ring=replace(ring,p=>p[0]>=2260&&p[0]<=2294&&p[1]>=7663.28&&p[1]<=8695.83,shaft);
+ ring=replace(ring,p=>p[0]>=2260&&p[0]<=2294&&p[1]>=7663.28&&p[1]<=officeCorridorReturnPlane(r).y+.02,shaft);
  floor.rings[0]=ring;floor.area=floor.rings.reduce((n,q,i)=>n+(i?-1:1)*area(q)/1e6,0);hall.geometry.area_m2=floor.area;hall.geometry.bounds=bounds(floor.rings.flat());
  const z=mesh.triangles[0][0][2];mesh.triangles=triangulateFace(floor.rings.map(q=>q.map(p=>[...p,z])),[0,0,1]);
  const w=r.walls.find(q=>q.id==='wall-section-0');
@@ -3059,6 +3059,16 @@ function auditLivingMeasuredCasingPlanes(db){
       // casing/wardrobe residual is conditional on the two living-length endpoints
       // sharing a plane. Do not assign it to a physical step or move geometry.
       b.remaining_casing_minus_wardrobe_datum_if_far_and_living_joint_shared_mm=difference-nearCheck.offset_mm;
+      const joint=db.survey.living_main_zone_depth.shared_wardrobe_end_plane_observation;
+      if(joint?.source_status==='owner_confirmed_same_physical_plane'){
+       assert(joint.offset_mm===0,'Owner confirmed same wardrobe end plane');
+       b.shared_wardrobe_end_plane_observation_id=joint.id;
+       b.source_observation_ids.push(joint.id);
+       b.confirmed_living_plus_wardrobe_mm=db.survey.living_main_zone_depth.value_mm+s.length_mm;
+       b.office_to_living_chain_mm=ownerLength+observed+C-A;
+       b.common_end_chain_difference_mm=b.confirmed_living_plus_wardrobe_mm-b.office_to_living_chain_mm;
+       b.common_end_chain_status='common_wardrobe_endpoint_confirmed_other_physical_references_not_reconciled';
+      }
      }
     }
    }
@@ -3397,6 +3407,22 @@ function officeCorridorReturnPlane(r){
  const caps=refs.slice(2).map(id=>pts(id).filter(p=>Math.abs(p[1]-y)<1e-8));
  assert(caps.every(q=>q.length),'Office corridor return cap plane missing');
  return {y,ends,capPoints:caps.flat(),source_refs:refs,field_verified:false};
+}
+// HT-Z2-B01-05: solve the actual corridor-side wall and frame boundary
+// from the measured installation depth, retaining the 5248 mm office.
+function solveMeasuredOfficeCorridorDepth(db){
+ const r=db.records,o=db.survey.additional_surveys.find(q=>q.id==='wardrobe')?.length_reference?.corridor_photo_observation;
+ if(o?.office_installation_depth_observation?.source_status!=='owner_measured')return;
+ const near=r.rooms.find(q=>q.id===4).working.anchor[1],projection=db.survey.photo_surveys.find(q=>q.room_id===1).door_photo_profile.working_dimensions_mm.trim_projection;
+ const plane=officeCorridorReturnPlane(r),old=plane.y,target=near-o.office_installation_depth_mm+projection;
+ assert(Number.isFinite(target)&&target<near&&near-target<250,'Measured office corridor return depth');
+ if(Math.abs(old-target)<1e-8)return;
+ const [x,X]=ext([...plane.ends,...plane.capPoints],0);
+ const map=p=>p[0]>=x-.01&&p[0]<=X+.01&&Math.abs(p[1]-old)<.01?[p[0],target,...p.slice(2)]:p;
+ for(const f of r.architecture)f.triangles=f.triangles.map(tr=>tr.map(map));
+ for(const f of [...r.walls,...r.uncertain_walls,...r.floors])f.rings=f.rings.map(ring=>ring.map(map));
+ for(const f of r.segments){const A=map(f.a),B=map(f.b);if(A!==f.a||B!==f.b){f.a=A;f.b=B;f.length=Math.hypot(...f.a.map((v,i)=>v-f.b[i]));}}
+ for(const f of r.floors)f.area=f.rings.reduce((n,ring,i)=>n+(i?-1:1)*area(ring)/1e6,0);
 }
 function instantiateSharedInteriorDoors(db){
  const r=db.records,profile=sharedInteriorDoorProfile(db),bed=r.rooms.find(q=>q.id===1)?.geometry?.openings?.find(q=>q.id==='bedroom-entry');
@@ -4170,7 +4196,7 @@ function reconcileArchiveSharedFloorNodes(db){
  const officePlane=officeCorridorReturnPlane(r),oy=officePlane.y;
  const ox=ext(officePlane.ends,0),capPoints=officePlane.capPoints;
  const officeSnap=snap([...officePlane.ends,...capPoints]);
- const officeAlign=p=>Math.abs(p[1]-8695.81536352)<1e-8&&p[0]>=ox[0]-.01&&p[0]<=Math.max(...capPoints.map(q=>q[0]))+.01?officeSnap([p[0],oy]):p;
+ const officeAlign=p=>(Math.abs(p[1]-8695.81536352)<1e-8||Math.abs(p[1]-oy)<1e-8)&&p[0]>=ox[0]-.01&&p[0]<=Math.max(...capPoints.map(q=>q[0]))+.01?officeSnap([p[0],oy]):p;
  map(wall('wall-section-12'),officeAlign);map(floor(3439849),officeAlign);
  wall('wall-section-12').exact_office_corridor_plane={y_mm:oy,source_refs:officePlane.source_refs,field_verified:false};
  const showerRefs=['face-3439688','face-3437297','face-3437686','face-3435710','face-3435718','face-3435785','face-3437622','face-3437667','face-3437713','face-3439179'],shower=points(showerRefs),sh=snap(shower),east=Math.max(...points(['face-3439688']).map(q=>q[0]));
@@ -7663,6 +7689,7 @@ function openDatabase(D,db){
  // Runtime derived bodies must be rebuilt from source on every load.
  delete db.records.resolved_geometry;
  restoreBathroomFloor(db);
+ solveMeasuredOfficeCorridorDepth(db);
  restoreBathroomPartition(db);
  applyBathroomShaftSurvey(db);
  alignBathroomFixtures(db);
