@@ -156,13 +156,108 @@
  }
  function doorEnd(d){const a=Math.atan2(d.closed[1]-d.hinge[1],d.closed[0]-d.hinge[0])+d.angle;return [d.hinge[0]+Math.cos(a)*d.length,d.hinge[1]+Math.sin(a)*d.length]}
  function pickDoor(doors,pos,yaw){const f=[Math.cos(yaw),Math.sin(yaw)];let best=null,score=Infinity;for(const d of doors){const end=doorEnd(d),distance=distSeg(pos[0],pos[1],d.hinge,end);if(distance>1700)continue;const mid=d.hinge.map((v,i)=>(v+end[i])/2),v=mid.map((v,i)=>v-pos[i]),dot=(v[0]*f[0]+v[1]*f[1])/(Math.hypot(...v)||1);if(dot<.2&&distance>350)continue;const s=distance+(1-dot)*450;if(s<score){best=d;score=s}}return best}
+ // Read-only acceleration for the exact rendered triangles. Positions remain in model millimetres.
+ const measureSub=(a,b)=>a.map((v,i)=>v-b[i]),measureDot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),measureCross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+ const measureMix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+ function measurementIndex(positions){
+  const n=Math.floor(positions.length/9),indices=Array.from({length:n},(_,i)=>i),centers=new Float32Array(n*3);
+  for(let i=0;i<n;i++)for(let j=0;j<3;j++)centers[3*i+j]=(positions[9*i+j]+positions[9*i+3+j]+positions[9*i+6+j])/3;
+  function build(lo,hi){
+   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+   for(let i=lo;i<hi;i++){const o=indices[i]*9;for(let j=0;j<9;j++){const k=j%3,p=positions[o+j];if(p<min[k])min[k]=p;if(p>max[k])max[k]=p}}
+   const node={min,max,lo,hi};if(hi-lo<=32)return node;
+   const j=[0,1,2].sort((a,b)=>(max[b]-min[b])-(max[a]-min[a]))[0],pivot=(min[j]+max[j])/2;let k=lo;
+   for(let i=lo;i<hi;i++)if(centers[indices[i]*3+j]<pivot){const t=indices[k];indices[k++]=indices[i];indices[i]=t;}
+   if(k===lo||k===hi)k=(lo+hi)>>1;
+   node.left=build(lo,k);node.right=build(k,hi);return node;
+  }
+  return {positions,indices,root:n?build(0,n):null};
+ }
+ function measurementCamera(pose,width,height){
+  const {f,r,u}=axes(pose.yaw,pose.pitch),ortho=!!pose.orthoHeight,near=ortho?0:100,scale=height/(2*(ortho?pose.orthoHeight/2:Math.tan(pose.fov*Math.PI/360)));
+  const depth=p=>measureDot(measureSub(p,pose.pos),f);
+  function project(p){const v=measureSub(p,pose.pos),z=measureDot(v,f),k=scale/(ortho?1:z);return [width/2+measureDot(v,r)*k,height/2-measureDot(v,u)*k,z]}
+  function ray(x,y){const shift=r.map((v,i)=>(v*(x-width/2)-u[i]*(y-height/2))/scale);return {origin:pose.pos.map((v,i)=>v+(ortho?shift[i]:0)),dir:f.map((v,i)=>v+(ortho?0:shift[i]))};}
+  return {near,ortho,depth,project,ray};
+ }
+ function measurementPick(meshes,camera,x,y,radius=12){
+  const {near,ortho,depth,project,ray}=camera,far=20000,triangles=[],edges=new Map(),vertices=new Map();
+  const key=p=>p.map(v=>Math.round(v*100)).join(','); // only topology matching; never round measured coordinates
+  function nearBox(node,transform){
+   let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity,z0=Infinity,z1=-Infinity;
+   for(let i=0;i<8;i++){const p=transform([i&1?node.max[0]:node.min[0],i&2?node.max[1]:node.min[1],i&4?node.max[2]:node.min[2]]),z=depth(p);z0=Math.min(z,z0);z1=Math.max(z,z1);if(z>=near){const [a,b]=project(p);x0=Math.min(a,x0);x1=Math.max(a,x1);y0=Math.min(b,y0);y1=Math.max(b,y1)}}
+   if(z1<near||z0>far)return false;if(z0<near)return true;
+   return x>=x0-radius&&x<=x1+radius&&y>=y0-radius&&y<=y1+radius;
+  }
+  for(const mesh of meshes){const {index,transform}=mesh,{root,indices,positions}=index;
+   function visit(node){if(!node||!nearBox(node,transform))return;if(node.left){visit(node.left);visit(node.right);return;}
+    for(let i=node.lo;i<node.hi;i++){const o=indices[i]*9,pts=[0,3,6].map(k=>transform([positions[o+k],positions[o+k+1],positions[o+k+2]]));
+     const z=pts.map(depth);if(Math.max(...z)<near||Math.min(...z)>far)continue;
+     // A triangle touching the pick neighbourhood contributes its topology, even if its centre is far away.
+     if(z.every(v=>v>=near)){const q=pts.map(project);if(x<Math.min(...q.map(p=>p[0]))-radius||x>Math.max(...q.map(p=>p[0]))+radius||y<Math.min(...q.map(p=>p[1]))-radius||y>Math.max(...q.map(p=>p[1]))+radius)continue;}
+     const e1=measureSub(pts[1],pts[0]),e2=measureSub(pts[2],pts[0]),n=measureCross(e1,e2),l=Math.hypot(...n);if(l<1e-8)continue;const normal=n.map(v=>v/l),tri={mesh,pts,e1,e2};triangles.push(tri);
+     for(let j=0;j<3;j++){const a=pts[j],b=pts[(j+1)%3],ka=key(a),kb=key(b);if(ka===kb)continue;const id=[ka,kb].sort().join(';');let e=edges.get(id);if(!e){e={a,b,ka,kb,mesh,normals:[]};edges.set(id,e)}e.normals.push(normal);}
+    }
+   }visit(root);
+  }
+  // Match coplanar shared edges so rendering diagonals never become measuring features.
+  const featureEdges=[...edges.values()].filter(e=>e.normals.length===1||e.normals.some(n=>Math.abs(measureDot(n,e.normals[0]))<Math.cos(8*Math.PI/180)));
+  for(const e of featureEdges)for(const [k,p,q] of [[e.ka,e.a,e.b],[e.kb,e.b,e.a]]){let v=vertices.get(k);if(!v){v={p,mesh:e.mesh,directions:[]};vertices.set(k,v)}const d=measureSub(q,p),l=Math.hypot(...d);if(l>0)v.directions.push(d.map(a=>a/l));}
+  function intersect(sx,sy){const {origin,dir}=ray(sx,sy);let best=null;
+   for(const tri of triangles){const {pts,e1,e2}=tri,h=measureCross(dir,e2),det=measureDot(e1,h);if(Math.abs(det)<1e-8)continue;const s=measureSub(origin,pts[0]),a=measureDot(s,h)/det;if(a< -1e-8||a>1+1e-8)continue;const q=measureCross(s,e1),b=measureDot(dir,q)/det;if(b< -1e-8||a+b>1+1e-8)continue;const t=measureDot(e2,q)/det;if(t<near-1e-6||t>far||best&&t>=best.depth)continue;best={mesh:tri.mesh,pointMm:origin.map((v,j)=>v+dir[j]*t),depth:t,kind:'face'};}
+   return best;
+  }
+  const candidates=[];
+  function offer(p,mesh,kind){const [sx,sy,z]=project(p);if(z<near||z>far)return;const distance=Math.hypot(sx-x,sy-y);if(distance>(kind==='vertex'?radius:radius*.75))return;candidates.push({mesh,pointMm:p,depth:z,kind,distance,sx,sy});}
+  for(const v of vertices.values()){
+   // The end of a boundary or a change in direction is a corner; collinear subdivisions are not.
+   if(v.directions.length===1||v.directions.some(d=>Math.abs(measureDot(d,v.directions[0]))<.999))offer(v.p,v.mesh,'vertex');
+  }
+  for(const e of featureEdges){let a=e.a,b=e.b,za=depth(a),zb=depth(b);if(za<near&&zb<near||za>far&&zb>far)continue;
+   if(za<near){a=measureMix(a,b,(near-za)/(zb-za));za=near}if(zb<near){b=measureMix(b,a,(near-zb)/(za-zb));zb=near}
+   const A=project(a),B=project(b),dx=B[0]-A[0],dy=B[1]-A[1],s=clamp(((x-A[0])*dx+(y-A[1])*dy)/(dx*dx+dy*dy||1),0,1),t=ortho?s:s*za/((1-s)*zb+s*za);offer(measureMix(a,b,t),e.mesh,'edge');
+  }
+  candidates.sort((a,b)=>(a.kind==='vertex'?0:1)-(b.kind==='vertex'?0:1)||a.distance-b.distance||a.depth-b.depth);
+  // Do not snap through another visible surface, including when aiming just outside a silhouette.
+  for(const c of candidates){const hit=intersect(c.sx,c.sy);if(!hit||c.depth<=hit.depth+1.5)return c;}
+  return intersect(x,y);
+ }
  function mount({canvas,gl,batches,records,geometry,roomsel,tools,hidden,schedule,resetLighting,overviewButtons=[]}){
   const doc=canvas.ownerDocument,w=doc.defaultView,doors=doorsFromRecords(records),visibleIds=new Set(batches.filter(b=>b.n>0).map(b=>String(b.id))),furniture=furnitureCollision(records,id=>visibleIds.has(String(id))&&!hidden.has(String(id))),nav=navigation(records,(x,y)=>furniture(x,y)||doors.some(d=>distSeg(x,y,d.hinge,doorEnd(d))<25)),keys=new Set(),listeners=[],pose={pos:[0,0,1600],yaw:-Math.PI/2,pitch:0,fov:70};let active=false,frame=0,last=0,dirty=true,drag=null,program=null,vao=null,layouts=[],ownedBuffers=[],bathStatus='',disconnected=false;
   const btn=doc.createElement('button'),hint=doc.createElement('div');btn.type='button';btn.setAttribute('aria-pressed','false');btn.textContent='От первого лица';hint.hidden=true;hint.style.cssText='font-size:12px;line-height:1.4;color:#53616a;padding:3px 0';hint.textContent='WASD — идти · Shift + WASD — бежать · мышь — смотреть · E — дверь · Esc — курсор';tools.prepend(btn,hint);
   const is2=typeof gl.createVertexArray==='function',ext=is2?null:gl.getExtension('OES_vertex_array_object'),bindVAO=v=>is2?gl.bindVertexArray(v):ext.bindVertexArrayOES(v),vaoParam=is2?gl.VERTEX_ARRAY_BINDING:ext?.VERTEX_ARRAY_BINDING_OES;
   function shader(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){const msg=gl.getShaderInfoLog(s);gl.deleteShader(s);throw Error(msg)}return s}
-  let measurementMode=false,measurementStart=null;
-  const orthoBtn=doc.createElement('button'),rulerBtn=doc.createElement('button'),rulerOutput=doc.createElement('output');orthoBtn.type=rulerBtn.type='button';orthoBtn.textContent='Ортографический вид';rulerBtn.textContent='Линейка 3D';rulerBtn.setAttribute('aria-pressed','false');rulerOutput.hidden=true;tools.append(orthoBtn,rulerBtn,rulerOutput);orthoBtn.onclick=()=>{if(!active)start();if(active){pose.orthoHeight=pose.orthoHeight?0:2400;orthoBtn.textContent=pose.orthoHeight?'Перспективный вид':'Ортографический вид';request();}};rulerBtn.onclick=()=>{if(!active)start();if(!active)return;measurementMode=!measurementMode;measurementStart=null;rulerBtn.setAttribute('aria-pressed',String(measurementMode));rulerOutput.hidden=!measurementMode;rulerOutput.textContent='Выберите две точки на поверхности';};
+  let measurementMode=false,measurementStart=null,measurementEnd=null,measurementHover=null,measurementPointer=null,measurementDirty=false;
+  const meshCache=new WeakMap(),originalCursor=canvas.style.cursor,svgNS='http://www.w3.org/2000/svg';
+  const orthoBtn=doc.createElement('button'),rulerBtn=doc.createElement('button'),rulerOutput=doc.createElement('output');orthoBtn.type=rulerBtn.type='button';orthoBtn.textContent='Ортографический вид';
+  rulerBtn.innerHTML='<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="vertical-align:middle;margin-right:5px"><rect x="2.5" y="4" width="13" height="13" rx="4" fill="#eab949" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="10.5" r="3" stroke="currentColor" stroke-width="1.5"/><path d="M15.5 13.5h6v5.5H8v-2" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M19 14v2M16 14v2M13 17v2" stroke="currentColor" stroke-width="1.2"/></svg>Рулетка';
+  rulerBtn.title='Рулетка — измерение между углами, рёбрами и поверхностями';rulerBtn.setAttribute('aria-pressed','false');rulerOutput.hidden=true;rulerOutput.setAttribute('aria-live','polite');tools.append(orthoBtn,rulerBtn,rulerOutput);
+  const overlay=doc.createElementNS(svgNS,'svg');overlay.setAttribute('aria-hidden','true');overlay.setAttribute('data-home-twin-tape','');overlay.style.cssText='position:fixed;pointer-events:none;z-index:20;overflow:hidden;display:none';doc.body.append(overlay);
+  const svg=(tag,attrs)=>{const el=doc.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);overlay.append(el);return el;};
+  const line=svg('line',{stroke:'#292d30','stroke-width':1.4,'stroke-dasharray':'5 3'}),startDot=svg('circle',{r:3,stroke:'#fff','stroke-width':1,fill:'#147c48'}),endDot=svg('circle',{r:3,stroke:'#fff','stroke-width':1,fill:'#147c48'}),hoverDot=svg('circle',{r:3,stroke:'#fff','stroke-width':1,fill:'#147c48'}),label=svg('text',{'font-size':13,'font-weight':600,'font-family':'system-ui,sans-serif','text-anchor':'middle',fill:'#20272a',stroke:'#fff','stroke-width':4,'paint-order':'stroke'});
+  const dotColor=kind=>kind==='vertex'?'#17844c':kind==='edge'?'#187cc5':'#e18a28';
+  function measurementMeshes(){const result=[],old=gl.getParameter(gl.ARRAY_BUFFER_BINDING);try{for(const l of layouts){const {b,p}=l;if(hidden.has(String(b.id))||b.project||p.type!==gl.FLOAT||p.size<3)continue;let index=meshCache.get(l);if(!index){gl.bindBuffer(gl.ARRAY_BUFFER,b.buf);const stride=p.stride||p.size*4,raw=new Uint8Array(gl.getBufferParameter(gl.ARRAY_BUFFER,gl.BUFFER_SIZE));gl.getBufferSubData(gl.ARRAY_BUFFER,0,raw);const v=new DataView(raw.buffer),positions=new Float32Array(b.n*3);for(let i=0;i<b.n;i++)for(let j=0;j<3;j++)positions[i*3+j]=v.getFloat32(i*stride+p.offset+j*4,true);index=measurementIndex(positions);meshCache.set(l,index);}
+   const d=doors.find(d=>b.walkGroup?.startsWith('door:'+d.id)),a=d?d.angle-(d.baseAngle??d.delta):0,c=Math.cos(a),s=Math.sin(a),transform=d?p=>{const x=p[0]-d.hinge[0],y=p[1]-d.hinge[1];return [d.hinge[0]+c*x-s*y,d.hinge[1]+s*x+c*y,p[2]]}:p=>p;
+   result.push({index,transform,id:b.id,group:b.walkGroup||null});
+  }}finally{gl.bindBuffer(gl.ARRAY_BUFFER,old)}return result;}
+  function measureAt(clientX,clientY){if(!is2)throw Error('Для рулетки требуется WebGL 2');const box=canvas.getBoundingClientRect();const x=clientX-box.left,y=clientY-box.top;if(x<0||y<0||x>=box.width||y>=box.height)return null;return measurementPick(measurementMeshes(),measurementCamera(pose,box.width,box.height),x,y);}
+  function resetMeasurement(){measurementStart=measurementEnd=measurementHover=measurementPointer=null;measurementDirty=false;overlay.style.display='none';canvas.style.cursor=measurementMode?'crosshair':originalCursor;rulerOutput.textContent='Выберите первую точку';}
+  function updateMeasurement(repick=false){if(!measurementMode||!active)return;const box=canvas.getBoundingClientRect();if(!box.width||!box.height)return;
+   let pickError=null;if(repick){measurementHover=null;if(measurementPointer)try{measurementHover=measureAt(...measurementPointer)}catch(err){pickError=err.message;}}
+   overlay.style.display='block';overlay.style.left=box.left+'px';overlay.style.top=box.top+'px';overlay.setAttribute('width',box.width);overlay.setAttribute('height',box.height);overlay.setAttribute('viewBox',`0 0 ${box.width} ${box.height}`);
+   const cam=measurementCamera(pose,box.width,box.height),projectHit=hit=>{if(!hit)return null;const p=cam.project(hit.pointMm);return p[2]>=cam.near&&p[2]<=20000?p:null;};
+   const start=projectHit(measurementStart),end=projectHit(measurementEnd||measurementHover),hover=projectHit(measurementHover);
+   function point(el,p,hit){el.style.display=p?'':'none';if(p){el.setAttribute('cx',p[0]);el.setAttribute('cy',p[1]);el.setAttribute('fill',dotColor(hit.kind));}}
+   point(startDot,start,measurementStart);point(endDot,measurementEnd?end:null,measurementEnd);point(hoverDot,hover,measurementHover);
+   const measuring=measurementStart&&(measurementEnd||measurementHover),distance=measuring?Math.hypot(...measureSub((measurementEnd||measurementHover).pointMm,measurementStart.pointMm)):null;
+   const text=distance==null?null:Math.round(distance)+' мм',visible=!!(start&&end&&text);line.style.display=label.style.display=visible?'':'none';
+   if(visible){line.setAttribute('x1',start[0]);line.setAttribute('y1',start[1]);line.setAttribute('x2',end[0]);line.setAttribute('y2',end[1]);label.setAttribute('x',(start[0]+end[0])/2);label.setAttribute('y',(start[1]+end[1])/2-9);label.textContent=text;}
+   const kind=measurementHover?({vertex:'Угол',edge:'Ребро',face:'Поверхность'}[measurementHover.kind]):null;
+   const status=text||(measurementStart?'Выберите вторую точку':'Выберите первую точку');const message=pickError||status+(kind?' · '+kind:'');if(rulerOutput.textContent!==message)rulerOutput.textContent=message;
+   canvas.style.cursor=measurementHover?'none':'crosshair';measurementDirty=false;
+  }
+  orthoBtn.onclick=()=>{if(!active)start();if(active){pose.orthoHeight=pose.orthoHeight?0:2400;orthoBtn.textContent=pose.orthoHeight?'Перспективный вид':'Ортографический вид';request();}};
+  rulerBtn.onclick=()=>{if(!active)start();if(!active)return;measurementMode=!measurementMode;resetMeasurement();rulerBtn.setAttribute('aria-pressed',String(measurementMode));rulerOutput.hidden=!measurementMode;if(measurementMode&&doc.pointerLockElement===canvas)doc.exitPointerLock();};
   function setup(){if(program)return;if(!is2&&!ext)throw Error('Браузер не поддерживает VAO');const old=gl.getParameter(gl.ARRAY_BUFFER_BINDING);
    try{layouts=batches.filter(b=>b.buf&&b.n>0).map(b=>{gl.bindBuffer(gl.ARRAY_BUFFER,b.buf);const bytes=gl.getBufferParameter(gl.ARRAY_BUFFER,gl.BUFFER_SIZE);return layout(gl,b,bytes)}).filter(Boolean)}finally{gl.bindBuffer(gl.ARRAY_BUFFER,old)}
    if(layouts.length!==batches.filter(b=>b.buf&&b.n>0).length)throw Error('Не удалось определить формат всех объектов; вернитесь к обзору');
@@ -201,28 +296,29 @@
    }finally{gl.bindFramebuffer(gl.FRAMEBUFFER,old.framebuffer);bindVAO(old.vao);gl.useProgram(old.program);gl.bindBuffer(gl.ARRAY_BUFFER,old.buffer);gl.viewport(...old.viewport);gl.clearColor(...old.clear);gl.polygonOffset(old.offsetFactor,old.offsetUnits);gl.depthMask(old.depth);gl.depthFunc(old.df);gl.colorMask(...old.mask);gl.blendFuncSeparate(old.src,old.dst,old.srcA,old.dstA);for(const [k,on] of old.caps)on?gl.enable(k):gl.disable(k)}
   }
   function tick(t){frame=0;if(!active||!canvas.isConnected)return;if(!canvas.getClientRects().length){stop();return}const dt=last?Math.min(.05,(t-last)/1000):0;last=t;const [dx,dy]=movementDelta(keys,pose.yaw,dt),moving=dx!==0||dy!==0;if(moving)nav.move(pose.pos,dx,dy);
-   let animating=false;for(const d of doors){const gap=d.target-d.angle;if(Math.abs(gap)>.001){d.angle+=Math.sign(gap)*Math.min(Math.abs(gap),dt*2.7);animating=true;dirty=true}else d.angle=d.target}try{if(dirty||moving){dirty=false;draw()}}catch(e){stop();hint.hidden=false;hint.textContent='Режим прогулки: '+e.message;return}if(keys.has('KeyW')||keys.has('KeyA')||keys.has('KeyS')||keys.has('KeyD')||keys.has('ArrowUp')||keys.has('ArrowDown')||keys.has('ArrowLeft')||keys.has('ArrowRight')||animating)frame=w.requestAnimationFrame(tick);else last=0}
+   let animating=false;for(const d of doors){const gap=d.target-d.angle;if(Math.abs(gap)>.001){d.angle+=Math.sign(gap)*Math.min(Math.abs(gap),dt*2.7);animating=true;dirty=true}else d.angle=d.target}try{const redrawn=dirty||moving;if(redrawn){dirty=false;draw()}if(measurementMode&&(redrawn||measurementDirty))updateMeasurement(true)}catch(e){stop();hint.hidden=false;hint.textContent='Режим прогулки: '+e.message;return}if(keys.has('KeyW')||keys.has('KeyA')||keys.has('KeyS')||keys.has('KeyD')||keys.has('ArrowUp')||keys.has('ArrowDown')||keys.has('ArrowLeft')||keys.has('ArrowRight')||animating)frame=w.requestAnimationFrame(tick);else last=0}
   function request(){dirty=true;if(active&&!frame)frame=w.requestAnimationFrame(tick)}
   function setRoom(id){const p=nav.spawn(id);if(!p)return false;const room=records.rooms.find(r=>String(r.id)===String(id))||records.rooms.find(r=>r.id===3),g=geometry?.[String(room?.id)],floor=Number.isFinite(g?.ceiling_plane_z_mm)&&Number.isFinite(g?.archive_ceiling_height_mm)?g.ceiling_plane_z_mm-g.archive_ceiling_height_mm:-24.929967;Object.assign(pose,{pos:[...p,floor+1600],yaw:-Math.PI/2,pitch:0,fov:70,orthoHeight:0});return true}
   function start(){if(disconnected)return;try{setup();if(!active&&!setRoom(roomsel.value))throw Error('Не найдена свободная точка в комнате');resetLighting();active=true;last=0;btn.textContent='Обзор';btn.setAttribute('aria-pressed','true');hint.hidden=false;hint.textContent='WASD — идти · Shift + WASD — бежать · мышь — смотреть · E — дверь · Esc — курсор';canvas.tabIndex=0;canvas.focus();request()}catch(e){hint.hidden=false;hint.textContent='Режим прогулки: '+e.message}}
-  function stop(){if(!active)return;active=false;measurementMode=false;measurementStart=null;rulerOutput.hidden=true;rulerBtn.setAttribute('aria-pressed','false');orthoBtn.textContent='Ортографический вид';keys.clear();drag=null;if(frame)w.cancelAnimationFrame(frame);frame=0;if(doc.pointerLockElement===canvas)doc.exitPointerLock();btn.textContent='От первого лица';btn.setAttribute('aria-pressed','false');hint.hidden=true;schedule()}
+  function stop(){if(!active)return;active=false;measurementMode=false;resetMeasurement();rulerOutput.hidden=true;rulerBtn.setAttribute('aria-pressed','false');orthoBtn.textContent='Ортографический вид';keys.clear();drag=null;if(frame)w.cancelAnimationFrame(frame);frame=0;if(doc.pointerLockElement===canvas)doc.exitPointerLock();btn.textContent='От первого лица';btn.setAttribute('aria-pressed','false');hint.hidden=true;schedule()}
   function on(el,type,fn,opts=true){el.addEventListener(type,fn,opts);listeners.push(()=>el.removeEventListener(type,fn,opts))}
   const eat=e=>{e.preventDefault();e.stopImmediatePropagation()},look=(dx,dy)=>{pose.yaw-=dx*.003;pose.pitch=clamp(pose.pitch-dy*.003,-1.45,1.45);request()};
   btn.onclick=()=>active?stop():start();for(const b of overviewButtons)on(b,'click',()=>{if(active)stop()});on(roomsel,'change',()=>{if(active&&setRoom(roomsel.value))request()},false);
-  on(w,'keydown',e=>{if(!active)return;if(e.code==='Escape'){keys.clear();return}if(e.code==='KeyE'&&!e.repeat&&!/INPUT|SELECT|TEXTAREA/.test(e.target?.tagName||'')){eat(e);const d=pickDoor(doors,pose.pos,pose.yaw);if(d){d.target=Math.abs(d.target)<.01?d.delta:0;request()}else if(bathStatus&&bathStatus!=='ok'){const b=bathroomDoor(records);if(b&&distSeg(pose.pos[0],pose.pos[1],b.hinge,b.closed)<1700){hint.textContent=bathStatus;hint.hidden=false}}return}if(!/^(Key[WASD]|Arrow(Up|Down|Left|Right)|Shift(Left|Right))$/.test(e.code)||/INPUT|SELECT|TEXTAREA/.test(e.target?.tagName||''))return;eat(e);keys.add(e.code);request()});
+  on(w,'keydown',e=>{if(!active)return;if(e.code==='Escape'){keys.clear();if(measurementMode){eat(e);resetMeasurement();}return}if(e.code==='KeyE'&&!e.repeat&&!/INPUT|SELECT|TEXTAREA/.test(e.target?.tagName||'')){eat(e);const d=pickDoor(doors,pose.pos,pose.yaw);if(d){d.target=Math.abs(d.target)<.01?d.delta:0;request()}else if(bathStatus&&bathStatus!=='ok'){const b=bathroomDoor(records);if(b&&distSeg(pose.pos[0],pose.pos[1],b.hinge,b.closed)<1700){hint.textContent=bathStatus;hint.hidden=false}}return}if(!/^(Key[WASD]|Arrow(Up|Down|Left|Right)|Shift(Left|Right))$/.test(e.code)||/INPUT|SELECT|TEXTAREA/.test(e.target?.tagName||''))return;eat(e);keys.add(e.code);request()});
   on(w,'keyup',e=>{if(active&&keys.has(e.code)){eat(e);keys.delete(e.code)}});on(w,'blur',()=>{keys.clear();drag=null});on(doc,'visibilitychange',()=>{keys.clear();drag=null});
-  on(w,'pointerdown',e=>{if(!active||e.target!==canvas)return;eat(e);canvas.focus();if(measurementMode&&e.button===0){const box=canvas.getBoundingClientRect();try{const hit=pickPixel((e.clientX-box.left)*canvas.width/box.width,(e.clientY-box.top)*canvas.height/box.height);if(!hit){rulerOutput.textContent='Поверхность не найдена';return;}if(!measurementStart){measurementStart=hit.pointMm;rulerOutput.textContent='Выберите вторую точку';}else{rulerOutput.textContent=Math.round(Math.hypot(...hit.pointMm.map((v,i)=>v-measurementStart[i])))+' мм';measurementStart=null;}}catch(err){rulerOutput.textContent=err.message;}return;}if(e.button===0){drag=[e.clientX,e.clientY];try{const p=canvas.requestPointerLock?.();p?.catch?.(()=>{})}catch(_){}}else if(e.button===1)drag=[e.clientX,e.clientY]});
-  on(w,'pointermove',e=>{if(!active)return;if(doc.pointerLockElement===canvas){eat(e);look(e.movementX,e.movementY)}else if(drag){eat(e);look(e.clientX-drag[0],e.clientY-drag[1]);drag=[e.clientX,e.clientY]}});
+  on(w,'pointerdown',e=>{if(!active||e.target!==canvas)return;eat(e);canvas.focus();if(measurementMode&&e.button===0){measurementPointer=[e.clientX,e.clientY];try{const hit=measureAt(...measurementPointer);if(!hit){rulerOutput.textContent='Поверхность не найдена';return;}measurementHover=hit;if(!measurementStart||measurementEnd){measurementStart=hit;measurementEnd=null;}else measurementEnd=hit;updateMeasurement();}catch(err){rulerOutput.textContent=err.message;}return;}if(e.button===0){drag=[e.clientX,e.clientY];try{const p=canvas.requestPointerLock?.();p?.catch?.(()=>{})}catch(_){}}else if(e.button===1)drag=[e.clientX,e.clientY]});
+  on(w,'pointermove',e=>{if(!active)return;if(doc.pointerLockElement===canvas){eat(e);look(e.movementX,e.movementY)}else if(drag){eat(e);look(e.clientX-drag[0],e.clientY-drag[1]);drag=[e.clientX,e.clientY]}else if(measurementMode){measurementPointer=e.target===canvas?[e.clientX,e.clientY]:null;measurementDirty=true;if(!frame)frame=w.requestAnimationFrame(tick);}});
   for(const type of ['pointerup','pointercancel','click','dblclick','auxclick','contextmenu'])on(w,type,e=>{if(active&&(e.target===canvas||drag)){eat(e);if(type==='pointerup'||type==='pointercancel')drag=null}});
+  on(canvas,'pointerleave',()=>{if(measurementMode&&!drag){measurementPointer=null;measurementDirty=true;if(!frame)frame=w.requestAnimationFrame(tick);}});
   on(w,'wheel',e=>{if(active&&e.target===canvas){eat(e);pose.fov=clamp(pose.fov+Math.sign(e.deltaY)*3,45,105);request()}},{capture:true,passive:false});
   on(doc,'pointerlockchange',()=>{keys.clear();drag=null},false);
-  const resize=new ResizeObserver(()=>request());resize.observe(canvas);const observer=new MutationObserver(()=>{if(!canvas.isConnected){disconnected=true;stop();observer.disconnect();resize.disconnect();listeners.forEach(f=>f());for(const b of ownedBuffers)gl.deleteBuffer(b);if(program)gl.deleteProgram(program);if(vao){if(is2)gl.deleteVertexArray(vao);else ext.deleteVertexArrayOES(vao)}}});observer.observe(doc.body,{childList:true,subtree:true});
+  const resize=new ResizeObserver(()=>request());resize.observe(canvas);const observer=new MutationObserver(()=>{if(!canvas.isConnected){disconnected=true;stop();observer.disconnect();resize.disconnect();overlay.remove();listeners.forEach(f=>f());for(const b of ownedBuffers)gl.deleteBuffer(b);if(program)gl.deleteProgram(program);if(vao){if(is2)gl.deleteVertexArray(vao);else ext.deleteVertexArrayOES(vao)}}});observer.observe(doc.body,{childList:true,subtree:true});
   function inspect(next){
    if(!next||!Array.isArray(next.pos)||next.pos.length!==3||!next.pos.every(Number.isFinite)||![next.yaw,next.pitch,next.fov].every(Number.isFinite))throw Error('Invalid diagnostic camera pose');
    if(disconnected)throw Error('Viewer closed');
    if(next.orthoHeight!=null&&(!Number.isFinite(next.orthoHeight)||next.orthoHeight<100||next.orthoHeight>30000))throw Error('Invalid orthographic height');
    setup();resetLighting();Object.assign(pose,{pos:[...next.pos],yaw:next.yaw,pitch:clamp(next.pitch,-Math.PI/2,Math.PI/2),fov:clamp(next.fov,15,105),orthoHeight:next.orthoHeight||0});
-   active=true;btn.textContent='Обзор';btn.setAttribute('aria-pressed','true');dirty=false;draw();
+   active=true;btn.textContent='Обзор';btn.setAttribute('aria-pressed','true');dirty=false;draw();if(measurementMode)updateMeasurement(true);
    return {pose:{...pose,pos:[...pose.pos]},viewport:[canvas.width,canvas.height],batches:layouts.length,glError:gl.getError()};
   }
   function inspectDoor(id,open){setup();const d=doors.find(x=>x.id===id);if(!d)throw Error('Missing movable door: '+id);d.angle=d.target=open?d.delta:0;draw();return {id,angle:d.angle,endpoint:doorEnd(d),glError:gl.getError(),batches:layouts.filter(l=>l.b.walkGroup?.startsWith('door:'+id)).length};}
@@ -268,5 +364,5 @@
   function captureFrame({reuseRenderedFrame=false}={}){if(!active)throw Error('Inspection camera is not active');if(!reuseRenderedFrame)draw();const W=canvas.width,H=canvas.height,raw=new Uint8Array(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,raw);if(gl.getError()!==0)throw Error('Frame readback failed');const image=doc.createElement('canvas');image.width=W;image.height=H;const ctx=image.getContext('2d'),data=ctx.createImageData(W,H);for(let y=0;y<H;y++)data.data.set(raw.subarray((H-1-y)*W*4,(H-y)*W*4),y*W*4);ctx.putImageData(data,0,0);return {png:image.toDataURL('image/png'),width:W,height:H,pose:{...pose,pos:[...pose.pos]}};}
   return {get active(){return active},request,stop,inspect,inspectDoor,inspectMeshes,inspectPixels,pickPixel,captureFrame};
  }
- const api={mount,navigation,movementDelta,entrance,axes,pointer,layout,surfaceGroup,doorsFromRecords,doorEnd,pickDoor,furnitureCollision,markArchiveUpload,captureUpload,bathroomDoor,splitDoorMesh};if(typeof module!=='undefined'&&module.exports)module.exports=api;else global.HomeTwinWalk=api;
+ const api={mount,navigation,movementDelta,entrance,axes,pointer,layout,surfaceGroup,doorsFromRecords,doorEnd,pickDoor,furnitureCollision,markArchiveUpload,captureUpload,bathroomDoor,splitDoorMesh,measurementIndex,measurementCamera,measurementPick};if(typeof module!=='undefined'&&module.exports)module.exports=api;else global.HomeTwinWalk=api;
 })(typeof window!=='undefined'?window:globalThis);
