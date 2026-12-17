@@ -289,3 +289,15 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
  const m=open(d=>{d.records.kitchen_geometry_audit.dining_reconstruction.owner_request.table_height_mm=750;});check(near(m.d.records.photo_objects.find(q=>q.id===17140).preview_bounds[1][2]-table.preview_bounds[1][2],10)&&eq(m.d.records.photo_objects.find(q=>q.id===17131),by(17131)),'K11 independent table mutation');
  console.log('K11 table, chairs, green cushions, round stool, shared floor, solid clearance and mutation PASS');
 }
+
+{
+ const o=by(17140),q=o.parts[0],m=o.dining_top_material,source=read('office-update-loader.js'),start=source.indexOf('if(o.dining_top_material&&'),end=source.indexOf('\\n const shape=',start);
+ check(m?.source_ref==='K-material-01'&&m.sample_indices_hex.length===48*30&&m.palette.length===16&&m.grain_axis==='x'&&m.physical_scale_verified===false&&start>=0&&end>start,'K11 material source and working scale');
+ const verts=new Function('o','q','i','rgb','partVertices',source.slice(start,end).replace(/\\n/g,'\n'))(o,q,0,()=>[161,133,105,255],()=>{throw Error('K11 material fallback');});
+ const top=verts.filter(v=>v[5]===1),colors=new Set(top.map(v=>v[6].join(','))),near=(a,b)=>Math.abs(a-b)<1e-6;
+ check(top.length===47*29*6&&verts.length-top.length===30&&colors.size===16,'K11 one photo-colored closed top mesh');
+ for(let j=0;j<3;j++)check(near(Math.min(...verts.map(v=>v[j])),q[j])&&near(Math.max(...verts.map(v=>v[j])),q[j]+q[j+3]),'K11 material envelope unchanged '+j);
+ let area=0;for(let i=0;i<top.length;i+=3){const [A,B,C]=top.slice(i,i+3);area+=Math.abs((B[0]-A[0])*(C[1]-A[1])-(B[1]-A[1])*(C[0]-A[0]))/2;}
+ check(near(area,q[3]*q[4]),'K11 one top surface, no coincident overlay');
+ console.log('K11 table original photo material, exact mesh envelope and surface area PASS');
+}
