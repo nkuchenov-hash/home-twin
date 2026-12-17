@@ -1487,6 +1487,7 @@ function inventoryApartment(db){
     item.source_photo_refs=refs;item.source_feature_id=feature.id;
     item.photo_match_status='archive_candidate_not_geometry_verified';
     if(id===3&&r.shower_cabin_photo_audit?.archive_render_replaced){item.photo_match_status='photo_reconstructed_working_geometry_not_verified';item.surface_ids=r.shower_cabin_photo_audit.surface_ids.slice();}
+    const fixture=r.shower_fixture_photo_audit?.fixtures.find(q=>q.id===id);if(fixture){item.photo_match_status='photo_reconstructed_working_geometry_not_verified';item.surface_ids=fixture.surface_ids.slice();}
     return {inventory_id:item.id,archive_id:id,footprint_room_id:footprintRoom,physical_status:item.physical_status,field_verified:false};
    });
    // Existing loose archive faces can constitute one physical furniture candidate.
@@ -7993,6 +7994,132 @@ function reconstructShowerCabinPhoto(db){
  }
 }
 
+
+/* SH-11: reconstructed visible ceramics and faucets use the already fitted
+ * measured worktop, not independent fixture placement in the renderer.
+ * Retain archive data for provenance; all new shapes are working photo estimates.
+ */
+function restoreShowerFixturesPhoto(db){
+ const r=db.records,a=r.shower_fixture_photo_source;
+ r.architecture=r.architecture.filter(q=>!q.id.startsWith('shower-fixture-photo-'));
+ r.elevations=r.elevations.map(e=>e.geometry?.object_details?.some(q=>q.feature_id==='SH-11-fixtures')?{...e,geometry:{...e.geometry,object_details:e.geometry.object_details.filter(q=>q.feature_id!=='SH-11-fixtures')}}:e);
+ if(a){const saved=new Map(a.map(q=>[q.id,q]));r.objects=r.objects.map(q=>saved.get(q.id)||q);}
+ delete r.shower_fixture_photo_source;delete r.shower_fixture_photo_audit;
+}
+function reconstructShowerFixturesPhoto(db){
+ const r=db.records,s=db.survey.photo_surveys.find(q=>q.feature_id==='shower-photo-survey-2026-12-16'),v=s?.observed_features.find(q=>q.id==='shower-vanity-observed')?.working_fixture_profile,t=s?.observed_features.find(q=>q.id==='shower-toilet-observed')?.working_fixture_profile,a=r.shower_vanity_worktop_audit;
+ if(!a||!v||!t)return;
+ assert(v.actual_dimensions_mm===null&&t.actual_dimensions_mm===null&&!v.field_verified&&!t.field_verified&&t.concealed_cistern_geometry_mm===null,'SH-11 provenance');
+ const ids=[4,5,6,83,84],obj=id=>r.objects.find(q=>q.id===id),copy=q=>JSON.parse(JSON.stringify(q));
+ r.shower_fixture_photo_source=ids.map(id=>copy(obj(id)));
+ const fixtures=[],surfaces=[],[lo,hi]=a.working_bounds_mm,z=hi[2],floor=a.floor_z_mm,room=r.rooms.find(q=>q.id===6),roomBounds=room.geometry.bounds;
+ const ceramic=[245,246,242,255],white=[248,248,245,255],chrome=[187,193,196,255],dark=[69,72,70,255],N=80;
+ const circle=(cx,cy,rx,ry,zz,n=N)=>Array.from({length:n},(_,i)=>[cx+rx*Math.cos(i*2*Math.PI/n),cy+ry*Math.sin(i*2*Math.PI/n),zz]);
+ const quad=(arr,a,b,c,d)=>arr.push([a,b,c],[a,c,d]),sides=(A,B)=>{const arr=[];for(let i=0;i<A.length;i++){const j=(i+1)%A.length;quad(arr,A[i],A[j],B[j],B[i]);}return arr;};
+ const stack=rings=>rings.slice(1).flatMap((q,i)=>sides(rings[i],q));
+ const put=(id,name,color,triangles,profile,role)=>{
+  assert(triangles.length&&triangles.every(tr=>tr.length===3&&tr.every(p=>p.length===3&&p.every(Number.isFinite))),'SH-11 finite triangle '+id+'/'+name);
+  const surface_id='shower-fixture-photo-'+id+'-'+name;
+  r.architecture.push({id:surface_id,room_id:6,source_object_id:id,kind:'fixture',source_status:profile.source_status,source_refs:profile.source_refs,field_verified:false,render_only:true,material_id:'shower-fixture-'+role,color,triangles});
+  const pts=triangles.flat(),b=[0,1,2].map(j=>ext(pts,j));
+  const result={surface_id,role,bounds_mm:[b.map(q=>q[0]),b.map(q=>q[1])]};
+  surfaces.push(result);return result;
+ };
+ const unit=a=>{const n=Math.hypot(...a);assert(n>1e-8,'SH-11 tube tangent');return a.map(v=>v/n);},sub=(a,b)=>a.map((v,k)=>v-b[k]),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+ const tube=(path,rad,n=40)=>{
+  const rings=path.map((q,i)=>{const t=unit(sub(path[Math.min(i+1,path.length-1)],path[Math.max(0,i-1)])),ref=Math.abs(t[2])<.9?[0,0,1]:[0,1,0],u=unit(cross(t,ref)),v=cross(t,u);return Array.from({length:n},(_,j)=>q.map((a,k)=>a+rad*(u[k]*Math.cos(j*2*Math.PI/n)+v[k]*Math.sin(j*2*Math.PI/n))))});
+  const ts=stack(rings);for(let i=0;i<n;i++){const j=(i+1)%n;ts.push([path[0],rings[0][j],rings[0][i]],[path.at(-1),rings.at(-1)[i],rings.at(-1)[j]]);}return ts;
+ };
+ const flat=(ring,up=true)=>triangulateFace([ring],[0,0,up?1:-1]),ring2=q=>q.map(v=>v.slice(0,2));
+ const hull=pts=>{
+  const p=[...new Map(pts.map(q=>[q.slice(0,2).join(','),q.slice(0,2)])).values()].sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const turn=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  const chain=seq=>{const h=[];for(const q of seq){while(h.length>1&&turn(h[h.length-2],h.at(-1),q)<=1e-9)h.pop();h.push(q);}return h;};
+  return [...chain(p).slice(0,-1),...chain(p.slice().reverse()).slice(0,-1)];
+ };
+ const finish=(id,start,profile,outline=null)=>{
+  const o=obj(id),parts=surfaces.slice(start),points=parts.flatMap(q=>r.architecture.find(s=>s.id===q.surface_id).triangles.flat()),b=[0,1,2].map(j=>ext(points,j)),min=b.map(q=>q[0]),max=b.map(q=>q[1]);
+  assert(min[0]>=roomBounds[0]-1e-5&&max[0]<=roomBounds[2]+1e-5&&min[1]>=roomBounds[1]-1e-5&&max[1]<=roomBounds[3]+1e-5&&min[2]>=floor-1e-6&&max[2]<room.geometry.ceiling.world_z_mm,'SH-11 fixture inside room '+id);
+  o.archive_fitted_bounds_mm=[o.min.slice(),o.max.slice()];o.min=min;o.max=max;o.outline=outline||[hull(points)];o.source_status=profile.source_status;o.field_verified=false;o.actual_dimensions_mm=null;
+  o.working_fixture_geometry={id,source_refs:profile.source_refs,actual_dimensions_mm:null,geometry_bounds_mm:[min,max],surface_ids:parts.map(q=>q.surface_id),outline_mm:o.outline,field_verified:false};
+  fixtures.push(o.working_fixture_geometry);return o.working_fixture_geometry;
+ };
+ const bowlCenters=[];
+ for(const id of [5,83]){
+  const o=obj(id),cx=(o.min[0]+o.max[0])/2,cy=lo[1]+(hi[1]-lo[1])*v.working_bowl_center_depth_fraction,R=v.working_bowl_diameter_mm/2,H=v.working_bowl_height_mm,T=v.working_bowl_rim_thickness_mm,D=v.working_bowl_drain_radius_mm,start=surfaces.length;
+  assert(cx-R>=lo[0]&&cx+R<=hi[0]&&cy-R>lo[1]&&cy+R<hi[1]&&H>70&&R>T+D,'SH-11 bowl fits measured slab');
+  const q=(radius,height)=>circle(cx,cy,radius,radius,z+height);
+  const outside=[[.36,0],[.40,5],[.50,13],[.62,25],[.75,43],[.86,64],[.94,85],[.985,105],[1,115],[.998,H]].map(([f,h])=>q(R*f,h*H/120));
+  // Continuous rounded outer wall, rounded lip, and inner glazed bowl.
+  const inside=[q(R-T,H),q(R-T-2,H-6),q(R*.92,H-20),q(R*.83,H-36),q(R*.70,H-54),q(R*.54,H-72),q(R*.36,H-88),q(D+7,17),q(D,15)];
+  put(id,'ceramic',ceramic,[...flat(outside[0],false),...stack(outside),...sides(outside.at(-1),inside[0]),...stack(inside)],v,'ceramic');
+  const drainRim=q(D,15),drainInner=q(D-4,14);
+  put(id,'drain-rim',chrome,sides(drainRim,drainInner),v,'metal');
+  put(id,'drain-screen',[153,155,148,255],flat(drainInner),v,'drain');
+  const holes=[];for(let k=0;k<8;k++){const a=k*Math.PI/4,hole=circle(cx+9*Math.cos(a),cy+9*Math.sin(a),2.1,2.1,z+14.2,16);holes.push(...flat(hole));}holes.push(...flat(circle(cx,cy,2.7,2.7,z+14.2,16)));
+  put(id,'drain-perforations',dark,holes,v,'drain-holes');
+  const f=finish(id,start,v,[ring2(outside.at(-1)),ring2(inside[0])]);
+  assert(Math.abs(f.geometry_bounds_mm[0][2]-z)<1e-6&&f.geometry_bounds_mm[1][2]>z+H-1e-6,'SH-11 bowl seated');
+  bowlCenters.push({id,cx,cy,R,H});
+ }
+ for(const [i,id] of [6,84].entries()){
+  const b=bowlCenters[i],o=obj(id),cx=(o.min[0]+o.max[0])/2,cy=lo[1]+v.working_tap_base_from_back_mm,R=v.working_tap_base_radius_mm,dir=unit([b.cx-cx,b.cy-cy,0]),start=surfaces.length,H=v.working_tap_body_height_mm,reach=v.working_tap_reach_mm,sp=v.working_tap_spout_height_mm;
+  assert(cx-R>=lo[0]&&cx+R<=hi[0]&&cy-R>=lo[1]&&cy+R<=hi[1]&&Math.hypot(b.cx-cx,b.cy-cy)>b.R+R,'SH-11 non-overlapping faucet foot and bowl');
+  const cc=(radius,zz)=>circle(cx,cy,radius,radius,z+zz,48);
+  put(id,'base',chrome,[...stack([cc(R,0),cc(R,4),cc(R-3,7)]),...flat(cc(R,0),false)],v,'metal');
+  const body=[cc(R-5,7),cc(R-6,14),cc(R-8,H-24),cc(R-9,H-8),cc(R-10,H)];
+  put(id,'vertical-body',chrome,[...stack(body),...flat(body.at(-1))],v,'metal');
+  const at=(d,h)=>[cx+d*dir[0],cy+d*dir[1],z+h];
+  const tip=at(reach,sp+2);
+  put(id,'short-horizontal-spout',chrome,tube([at(5,sp-12),at(22,sp+4),at(52,sp+8),at(reach-12,sp+5),tip],11,40),v,'metal');
+  put(id,'aerator',chrome,tube([tip,[tip[0],tip[1],tip[2]-13]],10,40),v,'metal');
+  put(id,'aerator-screen',dark,flat(circle(tip[0],tip[1],7,7,tip[2]-13.2,32),false),v,'drain');
+  const leverZ=H+6,L=v.working_tap_lever_length_mm,normal=[-dir[1],dir[0]],leverRing=(zz)=>Array.from({length:48},(_,k)=>{const a=k*2*Math.PI/48,c=Math.cos(a),s=Math.sin(a),u=L/2*(Math.sign(c)*Math.pow(Math.abs(c),.5)),w=12*(Math.sign(s)*Math.pow(Math.abs(s),.5));return [cx+(L*.28+u)*dir[0]+w*normal[0],cy+(L*.28+u)*dir[1]+w*normal[1],z+zz];});
+  const A=leverRing(leverZ-5),B=leverRing(leverZ+2);
+  put(id,'single-lever',chrome,[...sides(A,B),...flat(B),...flat(A,false)],v,'metal');
+  put(id,'lever-pivot',chrome,tube([at(0,H-1),at(0,leverZ-5)],10,32),v,'metal');
+  const f=finish(id,start,v);
+  assert(f.geometry_bounds_mm[0][2]>=z-1e-6&&Math.hypot(tip[0]-b.cx,tip[1]-b.cy)<b.R-v.working_bowl_rim_thickness_mm&&tip[2]-13>z+b.H,'SH-11 spout reaches inside bowl and clears rim');
+ }
+ // The real photo shows a white floor-standing toilet with its lid up and
+ // no exposed ceramic tank. Concealed plumbing remains explicitly unknown.
+ {
+  const id=4,o=obj(id),start=surfaces.length,L=t.working_length_mm,W=t.working_width_mm,H=t.working_seat_height_mm,front=o.min[0],rear=front+L,cx=(front+rear)/2,cy=(o.min[1]+o.max[1])/2;
+  const e=(X,rx,ry,zz)=>circle(X,cy,rx,ry,floor+zz);
+  const outer=[e(rear-165,125,105,0),e(rear-167,130,110,8),e(rear-180,125,108,75),e(rear-205,163,125,175),e(rear-235,218,156,275),e(cx,L/2*.98,W/2*.98,H-23),e(cx,L/2,W/2,H-12)];
+  const inner=[e(cx-12,L*.41,W*.38,H-12),e(cx-12,L*.39,W*.36,H-24),e(cx-5,L*.33,W*.30,H-67),e(cx+15,L*.24,W*.21,H-115),e(cx+43,52,36,H-170),e(cx+43,29,25,H-200)];
+  put(id,'pedestal-and-ceramic-bowl',ceramic,[...flat(outer[0],false),...stack(outer),...sides(outer.at(-1),inner[0]),...stack(inner)],t,'ceramic');
+  put(id,'visible-bowl-bottom',[144,161,158,255],flat(inner.at(-1)),t,'ceramic-water-preview');
+  const seatA=e(cx,L*.482,W*.482,H-12),seatB=e(cx,L*.48,W*.48,H),seatI=e(cx-12,L*.415,W*.375,H),seatJ=e(cx-12,L*.41,W*.37,H-12);
+  put(id,'white-seat-ring',white,[...sides(seatA,seatB),...sides(seatB,seatI),...sides(seatI,seatJ),...sides(seatJ,seatA)],t,'white-seat');
+  const lidH=t.working_open_lid_height_mm,lidW=W*.91,hingeX=rear-68,zc=floor+H+lidH/2;
+  const lid=(th)=>Array.from({length:80},(_,i)=>{const a=i*2*Math.PI/80,c=Math.cos(a),s=Math.sin(a),Y=cy+lidW/2*Math.sign(c)*Math.pow(Math.abs(c),.67),Z=zc+lidH/2*Math.sign(s)*Math.pow(Math.abs(s),.72),X=hingeX+(Z-floor-H)*.115+th;return [X,Y,Z];});
+  const A=lid(0),B=lid(14);
+  put(id,'upright-white-lid',white,[...sides(A,B),...triangulateFace([A],[-1,0,.115]),...triangulateFace([B],[1,0,-.115])],t,'white-seat');
+  for(const sign of [-1,1]){const yy=cy+sign*W*.27;put(id,'lid-hinge-'+(sign<0?'left':'right'),white,tube([[hingeX,yy-14,floor+H-4],[hingeX,yy+14,floor+H-4]],13,24),t,'white-seat');}
+  const f=finish(id,start,t,[ring2(outer.at(-1)),ring2(seatI)]);
+  assert(Math.abs(f.geometry_bounds_mm[0][2]-floor)<1e-6&&f.geometry_bounds_mm[1][0]<roomBounds[2],'SH-11 floor toilet and hidden tank space');
+  const cabin=r.shower_cabin_photo_audit?.assembly_bounds_mm;
+  assert(!cabin||f.geometry_bounds_mm[0][1]>cabin[1][1],'SH-11 toilet clear of cabin');
+ }
+ // Four small metal fixings on the same reflective plane; do not make a
+ // duplicate mirror or give the clips the mirror shader's object ID.
+ const mirror=obj(8),mr=v.working_mirror_clip_radius_mm,mi=v.working_mirror_clip_inset_mm,mirrorClips=[];
+ for(const [i,X] of [mirror.min[0]+mi,mirror.max[0]-mi].entries())for(const [j,Z] of [mirror.min[2]+mi,mirror.max[2]-mi].entries()){
+  const Y=mirror.max[1];const p=put(8,'mirror-clip-'+i+'-'+j,chrome,tube([[X,Y,Z],[X,Y+5,Z]],mr,32),v,'mirror-fastener');mirrorClips.push(p);
+ }
+ // Drawing and elevations share active outline and component vertices;
+ // preserve the archive transform only as provenance.
+ for(const e of r.elevations.filter(q=>q.geometry?.room_id===6&&['vanity','shower_toilet'].includes(q.geometry.side))){
+  const pr=e.geometry.projection,axis=pr.world_axis,u=x=>pr.direction===1?x-pr.span_mm[0]:pr.span_mm[1]-x,rect=(l,h,z,Z)=>[[l,z],[h,z],[h,Z],[l,Z],[l,z]];
+  const selected=e.geometry.side==='vanity'?fixtures.filter(q=>q.id!==4):fixtures.filter(q=>q.id===4);
+  const details=selected.map(q=>({id:q.id,name:obj(q.id).name,kind:'fixture',feature_id:'SH-11-fixtures',rings:q.surface_ids.map(id=>{const pts=r.architecture.find(s=>s.id===id).triangles.flat(),U=ext(pts.map(p=>[u(p[axis]),p[2]-floor]),0),V=ext(pts.map(p=>[u(p[axis]),p[2]-floor]),1);return rect(U[0],U[1],V[0],V[1]);}),status:obj(q.id).source_status,source_refs:q.source_refs,field_verified:false}));
+  if(e.geometry.side==='vanity')details.push({id:8,name:'Крепления зеркала',kind:'fixture',feature_id:'SH-11-fixtures',rings:mirrorClips.map(q=>{const P=q.bounds_mm,A=[u(P[0][axis]),u(P[1][axis])].sort((a,b)=>a-b);return rect(A[0],A[1],P[0][2]-floor,P[1][2]-floor);}),status:v.source_status,source_refs:v.source_refs,field_verified:false});
+  e.geometry.object_details=[...(e.geometry.object_details||[]).filter(q=>q.feature_id!=='SH-11-fixtures'),...details];
+ }
+ r.shower_fixture_photo_audit={replaced_archive_ids:ids,fixtures,mirror_clips:mirrorClips,source_refs:[...new Set([...v.source_refs,...t.source_refs])],field_verified:false};
+}
+
 function restoreKitchenGraphiteReturn(db){
  const r=db.records,a=r.kitchen_graphite_return_source;if(!a)return;
  for(const [key,items] of Object.entries(a.records))r[key]=r[key].map(q=>items[q.id]??q);
@@ -8058,6 +8185,7 @@ function reconcileKitchenGraphiteReturn(db){
 
 function openDatabase(D,db){
  assert(db?.schema==='home-twin-apartment'&&db.version===1&&db.unit==='mm','схема базы квартиры');
+ restoreShowerFixturesPhoto(db);
  restoreShowerVanityWorktop(db);
  restoreOwnerLivingCeiling(db);
  restoreKitchenGraphiteReturn(db);
@@ -8193,6 +8321,7 @@ function openDatabase(D,db){
  reconstructShowerVanityCabinet(db);
  reconstructShowerVanityWorktop(db);
  reconstructShowerCabinPhoto(db);
+ reconstructShowerFixturesPhoto(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);
@@ -8262,7 +8391,7 @@ function openDatabase(D,db){
  D.source_records=m.source_records;D.canonical=db;D.root_faces_2018=[];
  const translations=new Map(r.objects.map(o=>[o.id,o.asset_translation_mm||[0,0,0]]));
  const archiveTransforms=new Map(r.objects.filter(o=>o.archive_working_transform).map(o=>[o.id,o.archive_working_transform]));
- const skipObjects=new Set([0,...m.skip_asset_ids,...(r.shower_cabin_photo_audit?.archive_render_replaced?[3]:[])]);const point=(p,id)=>{const a=archiveTransforms.get(id);if(a)return p.map((v,j)=>a.target_min_mm[j]+(v-a.source_min_mm[j])*a.scale[j]);const t=translations.get(id)||[0,0,0];return p.map((v,j)=>v+(t[j]||0));};
+ const skipObjects=new Set([0,...m.skip_asset_ids,...(r.shower_cabin_photo_audit?.archive_render_replaced?[3]:[]),...(r.shower_fixture_photo_audit?.replaced_archive_ids||[])]);const point=(p,id)=>{const a=archiveTransforms.get(id);if(a)return p.map((v,j)=>a.target_min_mm[j]+(v-a.source_min_mm[j])*a.scale[j]);const t=translations.get(id)||[0,0,0];return p.map((v,j)=>v+(t[j]||0));};
  const dropTriangle=(points,id)=> (m.archive_triangle_exclusions||[]).some(q=>Number(id)===q.asset_id&&points.some(p=>point(p,id)[q.axis]>=q.min_world_mm));
  const archiveColorRules=new Map(r.objects.filter(o=>o.archive_material_color_overrides?.length).map(o=>[o.id,o.archive_material_color_overrides]));
  const archiveTriangleColor=(id,rgba)=>{const rule=archiveColorRules.get(Number(id))?.find(q=>q.archive_rgb.every((v,k)=>rgba[k]===v)&&(q.alpha_max==null||rgba[3]<=q.alpha_max));return rule?[...rule.working_rgb,rgba[3]]:rgba;};
