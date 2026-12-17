@@ -8360,6 +8360,12 @@ function reconstructShowerLaundryFurniture(db){
  const x=Math.max(entry,Math.min(top.min[0],machine.min[0])),X=end.max[0],front=Math.min(top.min[1],end.min[1]),bottom=Math.max(machine.max[2],top.min[2]),th=top.max[2]-top.min[2],side=end.max[0]-end.min[0];
  assert(X-side>=machine.max[0]&&X>machine.max[0]&&back>=machine.max[1]&&Math.abs(holder.min[0]-X)<1,'SH-12 existing machine/holder fit');
  const laundry=make(p,'Деревянная столешница и торец стиральной машины',[[x,front,bottom,X-x,back-front,th,p.working_top_color],[X-side,front,floor,side,back-front,bottom-floor,p.working_end_color]],['wood_top','wood_end_panel'],replaced.map(q=>q.id),[p.wall_face_id,p.entry_face_id]);
+ if(p.working_material){
+  const m=r.rooms.find(q=>q.id===6).measurement.furniture_observations.countertop.working_reconstruction.material,repeat=m.physical_repeat_mm??m.working_repeat_mm;
+  assert(p.working_material.texture_id===m.texture_id&&repeat?.length===2&&repeat.every(q=>Number.isFinite(q)&&q>0),'SH-14 laundry wood shared raster');
+  laundry.wood_texture_grid={id:m.texture_id,grid_mm:[x,front,...repeat],joint_mm:[floor,bottom+th,X-x,bottom],top_grain_axis:p.working_material.top_grain_axis,end_grain_axis:p.working_material.end_grain_axis,physical_scale_verified:false,field_verified:false};
+  laundry.material_status=p.working_material.source_status;
+ }
  for(const old of replaced){old.current_model=false;old.render_suppressed_by=laundry.id;}
  db.meta.skip_asset_ids=[...new Set([...skip,...replaced.map(q=>q.id)])];
  // Photo 01: the rear box has a wood cap at approximately the open-lid

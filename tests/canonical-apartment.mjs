@@ -16,6 +16,21 @@ assert.equal(new Set(db.records.architecture.map(a=>a.id)).size,db.records.archi
 const result = {};
 const geometry=engine.openDatabase(result, db);
 const r = db.records;
+// SH-14: use the existing photo-derived wood raster on the two laundry parts, not a second model.
+{
+ const o=r.photo_objects.find(q=>q.id===16003),g=o.wood_texture_grid,m=r.rooms.find(q=>q.id===6).measurement.furniture_observations.countertop.working_reconstruction.material;
+ const [top,panel]=o.parts;
+ assert.equal(g.id,m.texture_id);
+ assert.deepEqual(g.grid_mm,[top[0],top[1],...m.working_repeat_mm]);
+ assert.deepEqual(g.joint_mm,[panel[2],top[2]+top[5],top[3],top[2]]);
+ assert.equal(g.top_grain_axis,'world_x');assert.equal(g.end_grain_axis,'world_z');
+ assert.equal(g.physical_scale_verified,false);assert.equal(g.field_verified,false);
+ const again=JSON.parse(JSON.stringify(db));engine.openDatabase({},again);
+ assert.deepEqual(again.records.photo_objects.find(q=>q.id===16003).wood_texture_grid,g);
+ assert.ok(read('office-update-loader.js').includes("Number(b.id)===16003?'shower-laundry-photo'"));
+ assert.ok(read('walk-camera.js').includes("Number(b.id)===16003?'shower-laundry-photo'"));
+}
+
 // SH-Q08: preserve the owner's corrected height and separate the laundry cabinet from the white vanity.
 {
  const o=r.rooms.find(q=>q.id===6).measurement.furniture_observations;
