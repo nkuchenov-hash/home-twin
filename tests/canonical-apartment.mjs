@@ -49,6 +49,18 @@ const r = db.records;
  assert.equal(JSON.stringify(fresh.records.objects.find(q=>q.id===8)),saved);
 }
 
+// SH-10: all visible additions use the retained cabin ID and one real mesh.
+{
+ const a=r.shower_cabin_photo_audit,o=r.objects.find(q=>q.id===3),p=o.cabin_photo_profile;
+ assert.equal(a.source_id,3);assert.equal(a.field_verified,false);assert.equal(a.actual_dimensions_mm,null);
+ assert.equal(a.plinth_height_mm,p.working_plinth_height_mm);
+ assert.equal(a.assembly_bounds_mm[0][2],r.shower_vanity_worktop_audit.floor_z_mm);
+ assert.ok(a.upper_guide_bounds_z_mm[1]<r.rooms.find(q=>q.id===6).geometry.ceiling.world_z_mm);
+ assert.equal(geometry.skipObjects.has(3),false,'Keep original glass and hardware');
+ assert.ok(a.surface_ids.every(id=>r.architecture.some(q=>q.id===id&&q.source_object_id===3)&&result.working.surfaces.some(q=>q.entity_id===id)));
+ assert.ok(r.inventory.items.some(q=>q.id==='archive-3'&&JSON.stringify(q.geometry_bounds_mm)===JSON.stringify(a.assembly_bounds_mm)));
+ assert.ok(r.elevations.filter(e=>e.geometry?.room_id===6&&['vanity','shower_toilet'].includes(e.geometry.side)).every(e=>e.geometry.object_details.some(q=>q.feature_id==='SH-10-cabin')));
+}
 // SH-10: neutralize only the transparent cyan archive color of shower cabin 3.
 {const o=r.objects.find(q=>q.id===3),rule=o.archive_material_color_overrides?.[0];if(rule){assert.equal(rule.room_id,6);assert.deepEqual(rule.source_refs,['shower-photo-01','shower-photo-07']);assert.equal(rule.field_verified,false);const cyan=[...rule.archive_rgb,100];assert.deepEqual(geometry.archiveTriangleColor(3,cyan),[...rule.working_rgb,100]);assert.deepEqual(geometry.archiveTriangleColor(3,[...rule.archive_rgb,255]),[...rule.archive_rgb,255]);assert.deepEqual(geometry.archiveTriangleColor(3,[207,198,237,100]),[207,198,237,100]);for(const id of [4,5,77,78,79,82,83])assert.deepEqual(geometry.archiveTriangleColor(id,cyan),cyan,'Unrelated source palette altered');}}
 

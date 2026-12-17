@@ -1450,7 +1450,7 @@ function inventoryApartment(db){
   return {id:source+'-'+o.id,source_id:o.id,name:o.name,category:o.category||'photo_object',room_id:roomId??null,room_status:source==='photo'?'photo_assignment':roomId==null?'unresolved':'calculated_from_footprint',source,geometry_bounds_mm:g,dimensions_mm:measured||estimated,dimensions_status:measured?'measured':estimated?'calculated_unverified':'unknown',photo_refs:photoRefs,photo_match_status:source==='photo'?'visual_estimate_not_verified':'not_verified',physical_status:o.status==='planned_not_delivered'||o.physical_delivery_status==='future'?'planned_not_delivered':o.status==='design_option'?'design_option':o.current_model===false?'superseded':'current_working',actual_dimensions_mm:partial,actual_coordinates_mm:o.actual_coordinates_mm??null};
  }
  const items=[];
- for(const o of r.objects){const b=[o.min,o.max];items.push(record(o,b,'archive',classify(b),[]));}
+ for(const o of r.objects){const b=o.id===3&&o.working_cabin_geometry?o.working_cabin_geometry.assembly_bounds_mm:[o.min,o.max];items.push(record(o,b,'archive',classify(b),[]));}
  for(const o of r.photo_objects){const ps=(o.parts||[]).filter(p=>Array.isArray(p)&&p.slice(0,6).length===6&&p.slice(0,6).every(Number.isFinite)&&p.slice(3,6).every(v=>v>0));
   const b=ps.length?[Array.from({length:3},(_,j)=>Math.min(...ps.map(p=>p[j]))),Array.from({length:3},(_,j)=>Math.max(...ps.map(p=>p[j]+p[j+3])))]:o.preview_bounds;
   if(hasBounds(b))o.preview_bounds=b;
@@ -7609,7 +7609,10 @@ function reconstructShowerVanityCabinet(db){
  * Retain original archive records on reopen; geometry estimates are not facts.
  */
 function restoreShowerVanityWorktop(db){
- const r=db.records,a=r.shower_vanity_worktop_source;if(!a)return;
+ const r=db.records,a=r.shower_vanity_worktop_source;
+ r.architecture=r.architecture.filter(q=>!q.id.startsWith('shower-cabin-photo-'));
+ delete r.shower_cabin_photo_audit;
+ if(!a)return;
  const copy=v=>JSON.parse(JSON.stringify(v));
  const saved=new Map(a.objects.map(q=>[q.id,q]));r.objects=r.objects.map(q=>saved.has(q.id)?copy(saved.get(q.id)):q);
  if(!a.old_skip)db.meta.skip_asset_ids=db.meta.skip_asset_ids.filter(id=>id!==a.archive_id);
@@ -7643,7 +7646,7 @@ function reconstructShowerVanityWorktop(db){
  // separate residual. No measured cabin width exists: use only its maximum
  // feasible longitudinal envelope, with the original far-wall anchor.
  const available=Math.min(length-W,east-X),oldWidth=cabin.max[0]-cabin.min[0],oldDepth=cabin.max[1]-cabin.min[1];
- const cabinWidth=Math.min(oldWidth,available),cabinMin=[east-cabinWidth,y,cabin.min[2]],cabinMax=[east,y+oldDepth,cabin.max[2]];
+ const cabinWidth=Math.min(oldWidth,available),lift=cabin.cabin_photo_profile?z+cabin.cabin_photo_profile.working_plinth_height_mm-cabin.min[2]:0,cabinMin=[east-cabinWidth,y,cabin.min[2]+lift],cabinMax=[east,y+oldDepth,cabin.max[2]+lift];
  assert(cabinWidth>0&&cabinMin[0]>=X-1e-7,'SH-Q08 adjacent cabin clearance');
  transform(cabin,cabinMin,cabinMax);
  // Preserve both bowl silhouettes, original relative arrangement in X and Y,
@@ -7704,6 +7707,66 @@ function reconstructShowerVanityWorktop(db){
   e.geometry.object_details=[...(e.geometry.object_details||[]).filter(q=>q.feature_id!=='SH-Q08-worktop'),...details];
  }
  r.shower_vanity_worktop_audit={observation_id:'SH-Q08',worktop_id:id,archive_id:old.id,wall_face_ids:[c.end_wall_face_id,c.back_wall_face_id],floor_z_mm:z,actual_dimensions_mm:[W,D,T],actual_top_height_mm:H,working_bounds_mm:item.preview_bounds,working_cabinet_top_mm:z0,texture_grid:item.texture_grid??null,fixture_placements:placements,cabin_fit:{id:cabin.id,archive_width_mm:oldWidth,owner_room_length_mm:length,available_owner_span_mm:length-W,working_width_mm:cabinWidth,working_depth_mm:oldDepth,working_gap_mm:cabinMin[0]-X,archive_width_excess_over_owner_span_mm:oldWidth-(length-W),actual_width_mm:null,actual_depth_mm:null,status:c.cabin_fit_policy},field_verified:false};
+}
+
+// SH-10: fill the missing visible tray, support the retained archive glazing
+// on the photographed mosaic plinth and add its upper metal guide.
+// The archive curved outline, glazing, hardware and source ID are retained.
+// All dimensional estimates are provisional, not surveyed dimensions.
+function reconstructShowerCabinPhoto(db){
+ const r=db.records,c=r.objects.find(q=>q.id===3),p=c?.cabin_photo_profile,a=r.shower_vanity_worktop_audit;
+ if(!p||!a)return;
+ const [x,y,z]=c.min,[X,Y,Z]=c.max,floor=a.floor_z_mm,ring=c.outline[0],prefix='shower-cabin-photo-';
+ assert(ring.length>5&&Math.abs(z-floor-p.working_plinth_height_mm)<1e-6,'SH-10 source footprint and floor');
+ const near=(a,b)=>Math.abs(a-b)<1e-6,corner=[X,y],shrink=(v,s,anchor=corner)=>v.map((q,k)=>anchor[k]+(q-anchor[k])*s);
+ const plinth=ring.map(q=>shrink(q,p.working_plinth_scale));
+ const center=[(x+X)/2,(y+Y)/2],inside=ring.map(q=>shrink(q,p.working_tray_inset_fraction,center));
+ const trayZ=z+p.working_tray_floor_above_archive_base_mm,drain=[X-p.working_drain_from_far_wall_mm,y+p.working_drain_from_back_wall_mm],R=p.working_drain_radius_mm;
+ const circle=(radius,zz)=>Array.from({length:48},(_,i)=>[drain[0]+radius*Math.cos(i*2*Math.PI/48),drain[1]+radius*Math.sin(i*2*Math.PI/48),zz]);
+ const lift=(q,h)=>[...q,h],loop=(q,h)=>q.map(v=>lift(v,h));
+ const quad=(arr,a,b,c,d)=>arr.push([a,b,c],[a,c,d]);
+ const sides=(A,B,closed=true)=>{const ts=[];for(let i=0;i<A.length-(closed?0:1);i++){const j=(i+1)%A.length;quad(ts,A[i],A[j],B[j],B[i]);}return ts;};
+ const ids=[],put=(name,color,triangles,role)=>{const id=prefix+name;if(!triangles.length)return;ids.push(id);r.architecture.push({id,room_id:6,source_object_id:3,kind:'fixture',source_status:p.source_status,source_refs:p.source_refs,field_verified:false,render_only:true,material_id:prefix+role,color,triangles});};
+ const palette=[[53,54,46,255],[67,66,55,255],[77,74,60,255],[46,49,43,255],[87,82,65,255],[61,64,55,255],[92,89,76,255]],grout=[105,102,91,255];
+ const groups=Array.from({length:palette.length+1},()=>[]),tile=p.working_mosaic_tile_mm,pitch=tile+p.working_mosaic_grout_mm,breaks=(lo,hi)=>{let b=[lo,hi];for(let j=Math.floor(lo/pitch);j*pitch<hi;j++)for(const v of [j*pitch,j*pitch+tile])if(v>lo+1e-7&&v<hi-1e-7)b.push(v);return b.sort((a,b)=>a-b);};
+ let dist=0;
+ // Same continuous perimeter and tessellation for all mosaic bands. No
+ // overlapping tile faces or hidden duplicate grout plane.
+ for(let i=0;i<plinth.length;i++){
+  const A=plinth[i],B=plinth[(i+1)%plinth.length],L=Math.hypot(B[0]-A[0],B[1]-A[1]);if(L<1e-7)continue;
+  const u=breaks(dist,dist+L),v=breaks(0,z-floor),point=(s,h)=>[A[0]+(B[0]-A[0])*(s-dist)/L,A[1]+(B[1]-A[1])*(s-dist)/L,floor+h];
+  for(let j=0;j+1<u.length;j++)for(let k=0;k+1<v.length;k++){
+   const s=(u[j]+u[j+1])/2,h=(v[k]+v[k+1])/2,ui=Math.floor(s/pitch),vi=Math.floor(h/pitch),seam=s-ui*pitch>=tile||h-vi*pitch>=tile;
+   const ix=seam?palette.length:(ui*17+vi*31)%palette.length;
+   quad(groups[ix],point(u[j],v[k]),point(u[j+1],v[k]),point(u[j+1],v[k+1]),point(u[j],v[k+1]));
+  }dist+=L;
+ }
+ groups.forEach((ts,i)=>put('plinth-'+i,i===palette.length?grout:palette[i],ts,'mosaic'));
+ // Top of plinth is a supported contact, not a second floor. Its only
+ // visible upper lip lies below the existing ceramic rim.
+ const tray=triangulateFace([loop(inside,trayZ),circle(R,trayZ)],[0,0,1]);
+ assert(Math.abs(tray.reduce((n,t)=>n+area(t)/1,0)-(area(inside)-area(circle(R,trayZ))))<.1,'SH-10 tray floor area/drain opening');
+ put('tray-floor',[245,243,235,255],tray,'white-tray');
+ const drainOuter=circle(R,trayZ),drainInner=circle(R-6,trayZ-2),drainBottom=circle(R-6,trayZ-6);
+ put('drain-rim',[156,158,153,255],sides(drainOuter,drainInner),'metal');
+ put('drain-well',[62,64,61,255],[...sides(drainInner,drainBottom),...triangulateFace([drainBottom],[0,0,1])],'drain');
+ // Exposed front arc only, from west jamb to opposite jamb. The retained
+ // archive glass meets the guide; a narrow vertical overlap is intentional.
+ const front=ring.slice(0,-1),inner=front.map(q=>shrink(q,p.working_rail_inset_fraction)),low=Z-p.working_rail_overlap_mm,top=Z+p.working_rail_height_mm;
+ const ol=loop(front,low),oh=loop(front,top),il=loop(inner,low),ih=loop(inner,top),rail=[...sides(ol,oh,false),...sides(ih,il,false),...sides(oh,ih,false),...sides(il,ol,false)];
+ quad(rail,ol[0],il[0],ih[0],oh[0]);quad(rail,il.at(-1),ol.at(-1),oh.at(-1),ih.at(-1));
+ put('upper-guide',[183,189,193,255],rail,'silver-guide');
+ const bounds=[[x,y,floor],[X,Y,top]];
+ assert(top<r.rooms.find(q=>q.id===6).geometry.ceiling.world_z_mm,'SH-10 rail below ceiling');
+ c.working_cabin_geometry={source_status:p.source_status,source_refs:p.source_refs,actual_dimensions_mm:null,assembly_bounds_mm:bounds,archive_geometry_bounds_mm:[c.min.slice(),c.max.slice()],footprint_mm:ring,plinth_footprint_mm:plinth,plinth_height_mm:z-floor,tray_floor_z_mm:trayZ,tray_opening_area_mm2:area(drainOuter),drain_center_mm:[...drain,trayZ],upper_guide_bounds_z_mm:[low,top],surface_ids:ids,field_verified:false};
+ r.shower_cabin_photo_audit={...c.working_cabin_geometry,source_id:3};
+ // Derive elevation extents from the same assembly and component Z levels.
+ for(const e of r.elevations.filter(q=>q.geometry?.room_id===6&&['vanity','shower_toilet'].includes(q.geometry.side))){
+  const g=e.geometry,pr=g.projection,u=v=>pr.direction===1?v-pr.span_mm[0]:pr.span_mm[1]-v,rect=(l,h,z0,z1)=>[[l,z0],[h,z0],[h,z1],[l,z1],[l,z0]],ux=[u(bounds[0][pr.world_axis]),u(bounds[1][pr.world_axis])].sort((a,b)=>a-b);
+  const local=(lo,hi)=>rect(ux[0],ux[1],lo-floor,hi-floor);
+  const detail={id:3,name:'Душевая кабина',kind:'fixture',feature_id:'SH-10-cabin',rings:[local(floor,z),local(z,trayZ),local(low,top)],status:p.source_status,source_refs:p.source_refs,field_verified:false};
+  e.geometry.object_details=[...(g.object_details||[]).filter(q=>q.feature_id!=='SH-10-cabin'),detail];
+ }
 }
 
 function restoreKitchenGraphiteReturn(db){
@@ -7903,6 +7966,7 @@ function openDatabase(D,db){
  reconstructKitchenMajorAppliances(db);
  reconstructShowerVanityCabinet(db);
  reconstructShowerVanityWorktop(db);
+ reconstructShowerCabinPhoto(db);
  inventoryApartment(db);
  auditLivingMeasuredDepth(db);
  auditWardrobePhotoDatum(db);
