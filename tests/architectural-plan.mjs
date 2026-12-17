@@ -259,6 +259,7 @@ if(shard==='structure'){
   const {x_mm:[x,X],y_mm:[y,Y]}=r.living_corner_junction_audit.left_cupboard;
   const ss=w.surfaces,face=id=>ss.filter(q=>q.entity_id===id),points=id=>face(id).flatMap(q=>q.pts),range=(id,i)=>{const a=points(id).map(p=>p[i]);return [Math.min(...a),Math.max(...a)]};
   const front=r.living_entrance_front_audit.front_y_mm,[z,Z]=range('face-3439833',2),head=range('face-3438536',2)[1];
+  const pierFront=Math.min(...r.walls.find(q=>q.id==='wall-section-1').rings.flat().map(p=>p[1]));
   const backX=range('face-3437056',0)[0],lo=range('face-3438619',2)[0],hi=range('face-3438612',2)[0],shelfY=range('face-3438790',1)[0];
   const cut=Math.max(...points('face-3437072').filter(p=>Math.abs(p[2]-lo)<1e-8).map(p=>p[1]));
   const jambEnd=range('face-3438159',0)[1];
@@ -272,16 +273,21 @@ if(shard==='structure'){
     assert.equal(n,expected,'Zone 6 physical surface mismatch '+id);
    }
   };
-  checkRect('face-3439833',1,front,[x,X],[z,Z]);
+  checkRect('face-3439833',1,pierFront,[x,X],[z,Z]);
   checkRect('face-3437215',1,Y,[x,X],[z,Z]);
-  checkRect('face-3438536',0,X,[front,Y],[z,head]);
+  checkRect('face-3438536',0,X,[pierFront,Y],[z,head]);
   checkRect('face-3437199',2,Z,[x,X],[y,Y]);
   checkRect('face-3437056',1,y,[backX,x],[z,Z]);
-  checkRect('face-3437072',0,x,[front,cut],[z,lo]);
-  checkRect('face-3437072',0,x,[front,cut],[hi,Z]);
+  checkRect('face-3437072',0,x,[pierFront,cut],[z,lo]);
+  checkRect('face-3437072',0,x,[pierFront,cut],[hi,Z]);
   checkRect('face-3437072',0,x,[cut,y],[z,Z]);
-  checkRect('face-3437072',0,x,[front,cut],[lo,hi],0);
-  checkRect('face-3438159',2,head,[X,jambEnd],[front,Y]);
+  checkRect('face-3437072',0,x,[pierFront,cut],[lo,hi],0);
+  checkRect('face-3438159',2,head,[X,jambEnd],[pierFront,Y]);
+  if(pierFront>front){
+   checkRect('face-3437072',0,x,[front,pierFront],[z,lo],0);
+   checkRect('face-3437072',0,x,[front,pierFront],[hi,Z],0);
+   checkRect('small-cupboard-separator-exposed-end',0,x,[front,pierFront],[lo,hi]);
+  }
   const depth=r.corridor_cupboard_depth_audit;
   assert.equal(depth.small.depth_mm,depth.owner_depth_mm);
   assert.equal(depth.large.depth_mm,depth.owner_depth_mm);
@@ -289,12 +295,13 @@ if(shard==='structure'){
    assert.ok(Math.abs(r.final_room_area_audit.find(q=>q.room_id===id).mesh_minus_plan_m2)<1e-6,'Zone 6 plan/mesh area mismatch');
    assert.equal(r.wall_floor_intersection_audit.find(q=>q.room_id===id).section_overlaps.length,0,'Zone 6 floor-wall overlap');
   }
-  return {x,X,y,Y,front,z,Z,head,lo,hi,cut,shelfY,backX,jambEnd};
+  return {x,X,y,Y,front,pierFront,z,Z,head,lo,hi,cut,shelfY,backX,jambEnd};
  };
  const before=check(r,view.working),s=view.working.surfaces;
  assert.throws(()=>check(r,{...view.working,surfaces:s.filter(q=>q.entity_id!=='face-3439833')}),/Zone 6/);
  assert.throws(()=>check(r,{...view.working,surfaces:s.filter(q=>q.entity_id!=='face-3437215')}),/Zone 6/);
- const {x,front,cut,lo,hi}=before,A=[x,front,lo],B=[x,cut,lo],C=[x,cut,hi],D=[x,front,hi];
+ const {x,front,pierFront,cut,lo,hi}=before,A=[x,pierFront,lo],B=[x,cut,lo],C=[x,cut,hi],D=[x,pierFront,hi];
+ if(pierFront>front)assert.throws(()=>check(r,{...view.working,surfaces:s.filter(q=>q.entity_id!=='small-cupboard-separator-exposed-end')}),/Zone 6 physical surface mismatch/);
  assert.throws(()=>check(r,{...view.working,surfaces:[...s,...[[A,B,C],[A,C,D]].map(pts=>({entity_id:'face-3437072',pts}))]}),/Zone 6 physical surface mismatch/);
  const fixture=JSON.parse(read('apartment-db.json')),changed={};
  fixture.survey.living_main_zone_depth.value_mm+=20;
@@ -820,16 +827,17 @@ const entryFront=r.living_entrance_front_audit,front=entryFront.front_y_mm;
 assert.ok(entryFront.old_step_mm>0);
 for(const id of ['wall-section-1','wall-section-3','wall-section-13']){
  const wall=p.wall_sections.find(w=>w.id===id);
- assert.ok(Math.abs(Math.min(...wall.rings.flat().map(q=>q[1]))-front)<.01,id+' front must be flush');
+ assert.ok(Math.abs(Math.min(...wall.rings.flat().map(q=>q[1]))-(id==='wall-section-1'?(entryFront.door_front_y_mm??front):front))<.01,id+' front must match independent supporting plane');
 }
 const leftFace=view.working.surfaces.filter(q=>q.entity_id==='face-3438814').flatMap(q=>q.pts);
 assert.ok(leftFace.length&&leftFace.every(q=>Math.abs(q[1]-front)<.01),'3D left wall must be flush');
 const headFace=view.working.surfaces.filter(q=>q.entity_id==='face-3439833').flatMap(q=>q.pts);
-assert.ok(headFace.length&&headFace.every(q=>Math.abs(q[1]-front)<.01),'Living entrance wall and lintel must be flush, not only the cupboard sides');
+const headerEnd=Math.min(...r.walls.find(q=>q.id==='wall-section-3').rings.flat().map(q=>q[0]));
+assert.ok(headFace.length&&headFace.every(q=>Math.abs(q[1]-front)<.01||q[0]<=headerEnd+.001&&Math.abs(q[1]-(entryFront.door_front_y_mm??front))<.01),'Living entrance wall and lintel must meet their two supporting planes');
 const cupboard=r.photo_objects.find(q=>q.id===13101);
 assert.ok(Math.abs(Math.min(...cupboard.plan_rings.flat().map(q=>q[1]))-front)<.01);
 const livingDoor=r.plan_features.find(q=>q.entity_id==='living-entry'&&q.kind==='door_opening_symbol');
-assert.ok(Math.abs(Math.min(...livingDoor.closed_leaf.map(q=>q[1]))-front)<.01);
+assert.ok(Math.abs(Math.min(...livingDoor.closed_leaf.map(q=>q[1]))-(entryFront.door_front_y_mm??front))<.01);
 for(const [id,index] of [[58,0],[62,0]]){
  const object=r.objects.find(q=>q.id===id);
  assert.ok(Math.abs(object.outline[0][index][1]-front)<.01,'Left cupboard facade must be flush');
@@ -1828,7 +1836,7 @@ console.log('Photo-identified wardrobe reference checked against installed casin
    const lo=Math.min(...pts(a.source_ids[0]).map(p=>p[1])),hi=Math.max(...pts(a.source_ids[1]).map(p=>p[1]));
    const frame=R.photo_objects.find(x=>x.id===13101).parts.find(p=>p[3]===35&&p[4]===26&&p[5]>400)[1];
    const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,'Living casing independent physical plane');
-   near(a.actual_depth_mm,hi-lo);near(hi-lo,a.observed_depth_mm);near(a.actual_signed_offset_mm,frame-lo);
+   near(a.actual_depth_mm,hi-lo);near(hi-lo,a.observed_depth_mm);near(a.actual_signed_offset_mm,frame-lo);near(frame-lo,a.observed_signed_offset_mm);
    if(a.office_span){const c=a.office_span,office=Math.min(...pts(c.source_id).map(p=>p[1]));
     near(c.actual_span_mm,office-lo);near(c.residual_mm,office-lo-c.observed_span_mm);near(c.required_office_casing_to_common_window_mm,R.living_measured_depth_audit.window_wall_y_mm-c.required_office_casing_y_mm);assert.ok(c.plan_matches_mesh);}near(a.depth_residual_mm,hi-lo-a.observed_depth_mm);near(a.offset_residual_mm,frame-lo-a.observed_signed_offset_mm);
    near(a.remaining_chain_residual_mm,R.living_measured_depth_audit.required_reference_corner_y_mm-frame+a.observed_signed_offset_mm-a.observed_depth_mm);
@@ -1842,7 +1850,7 @@ console.log('Photo-identified wardrobe reference checked against installed casin
   win.HomeTwinWorking.openDatabase(v,fixture);const a=check(fixture.records,v);
   assert.ok(Math.abs(a.remaining_chain_residual_mm-q.remaining_chain_residual_mm+7)<1e-6,'Measured casing target must track both independent observations');
   assert.ok(Math.abs(a.actual_depth_mm-q.actual_depth_mm-10)<1e-6,'Measured depth must rebuild actual frame');
-  if(q.office_span)assert.ok(Math.abs(a.office_span.residual_mm-q.office_span.residual_mm+5)<1e-6,'Casing separation audit must depend on owner observation');
+  if(q.office_span)assert.ok(Math.abs(a.office_span.residual_mm-q.office_span.residual_mm+5-3)<1e-6,'Casing separation audit must depend on owner span and casing offset');
   const snapshot=JSON.stringify(a);win.HomeTwinWorking.openDatabase(v,fixture);assert.equal(JSON.stringify(check(fixture.records,v)),snapshot,'Measured casing audit must be idempotent');
   assert.throws(()=>check(r,{working:{...view.working,surfaces:view.working.surfaces.map(x=>x.entity_id===q.source_ids[0]?{...x,pts:x.pts.map(p=>[p[0],p[1]+1,p[2]])}:x)}}),/Living casing independent physical plane/);
  }
