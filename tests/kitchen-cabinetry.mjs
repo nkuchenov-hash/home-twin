@@ -224,3 +224,20 @@ console.log('K09 rounded bowl and two separate curved taps PASS');
  check(item.room_id===7&&item.footprint_room_id===null&&item.room_status==='photo_observed_archive_candidate'&&item.physical_status==='superseded'&&item.source_photo_refs.includes('K-photo-04'),'K04 archive footprint conflict does not erase photo-supported identity');
  console.log('K04 historical cabinet 89 provenance and superseded identity PASS');
 }
+
+{
+ const p=a.d.records.kitchen_geometry_audit.upper_storage_reconstruction;
+ const objects=p.runtime_audit.object_ids.map(by);
+ check(objects.length===4&&new Set(objects.map(o=>o.id)).size===4,'K09 one upper cabinet and three shelves');
+ for(const obj of objects){
+  check(obj.actual_dimensions_mm===null&&obj.field_verified===false&&obj.parts.every(q=>q.slice(3,6).every(v=>v>0)),'K09 photo estimate status and positive geometry');
+  check(a.d.records.elevations.some(e=>e.geometry?.object_details?.some(q=>q.id===obj.id)),'K09 shared elevation '+obj.id);
+  check(eq(obj,repeat.d.records.photo_objects.find(x=>x.id===obj.id)),'K09 deterministic '+obj.id);
+ }
+ check(objects[0].part_roles.filter(x=>x.startsWith('door_')).length===2,'K09 two cabinet doors');
+ for(const obj of objects.slice(1))check(obj.part_roles.filter(x=>x==='bracket_wall').length===2&&obj.part_roles.filter(x=>x==='bracket_horizontal').length===2,'K09 two brackets each shelf');
+ const m=open(d=>{d.records.kitchen_geometry_audit.upper_storage_reconstruction.shelves[0].width_mm+=10;});
+ const get=id=>m.d.records.photo_objects.find(x=>x.id===id);
+ check(get(17111).parts[0][3]===by(17111).parts[0][3]+10&&eq(get(17112),by(17112)),'K09 isolated shelf mutation');
+ console.log('K09 upper storage four IDs, shared elevations, brackets, deterministic mutation PASS');
+}

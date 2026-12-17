@@ -7108,6 +7108,52 @@ function reconstructSmallCupboardPhoto(db){
 
 /* K06 photo-observed exterior, using canonical wall planes and archive width chain.
  * All hardware and material values are working estimates, never owner measurements. */
+
+/* K09: overhead storage follows finished wall faces; dimensions are photo estimates, not surveys. */
+function reconstructKitchenUpperStorage(db){
+ const r=db.records,a=r.kitchen_geometry_audit,p=a?.upper_storage_reconstruction,s=a?.cabinet_reconstruction;if(!p)return;
+ const face=id=>r.architecture.find(q=>q.id===id),g=face(s.wall_face_ids.sink).triangles.flat(),c=face(s.wall_face_ids.cooking).triangles.flat();
+ const floor=face('face-3440128').triangles[0][0][2],X=c[0][0],Y=g[0][1],entrance=Math.min(...g.map(v=>v[0])),cookEnd=Math.max(...c.map(v=>v[1]));
+ const made=[],ids=new Set([p.cabinet.id,...p.shelves.map(v=>v.id)]);
+ function build(cfg,arm,name,parts,partRoles){
+  assert(parts.every(q=>q.slice(0,6).every(Number.isFinite)&&q.slice(3,6).every(v=>v>0)),'K09 upper positive parts');
+  const min=[0,1,2].map(i=>Math.min(...parts.map(q=>q[i]))),max=[0,1,2].map(i=>Math.max(...parts.map(q=>q[i]+q[i+3])));
+  const ring=[[min[0],min[1]],[max[0],min[1]],[max[0],max[1]],[min[0],max[1]],[min[0],min[1]]];
+  made.push({id:cfg.id,room:7,name,category:'furniture',feature_id:p.id,source_refs:arm==='cooking'?['K-photo-01','K-photo-02',s.wall_face_ids.cooking]:['K-photo-03','K-photo-04',s.wall_face_ids.sink],photos:arm==='cooking'?[0,1]:[2,3],status:'photo_reference_reconstruction',geometry_status:p.status,dimension_status:'calculated_unverified',actual_dimensions_mm:null,actual_coordinates_mm:null,field_verified:false,visibility_role:'furniture',plan_role:'overhead',plan_rings:[ring],preview_bounds:[min,max],parts,part_roles:partRoles});
+  const axis=arm==='cooking'?1:0;
+  for(const e of r.elevations){if(!e.geometry?.faces?.includes(Number(s.wall_face_ids[arm].slice(5))))continue;const pts=(e.geometry.faces||[]).flatMap(id=>face('face-'+id)?.triangles.flat()||[]);if(!pts.length)continue;const origin=Math.min(...pts.map(v=>v[axis])),rect=(lo,hi,z,Z)=>[[lo-origin,z],[hi-origin,z],[hi-origin,Z],[lo-origin,Z],[lo-origin,z]];
+   const b=parts.map(q=>rect(q[axis],q[axis]+q[axis+3],q[2],q[2]+q[5]));
+   e.geometry.object_details=[...(e.geometry.object_details||[]).filter(q=>q.id!==cfg.id),{id:cfg.id,name,kind:'furniture',rings:[rect(min[axis],max[axis],min[2],max[2])],facade_parts:b.map((ring,i)=>({role:partRoles[i],ring})),status:p.status}];
+  }
+ }
+ {const k=p.cabinet,t=k.panel_mm,gap=k.reveal_mm,L=Y+k.from_corner_mm,R=L+k.width_mm,z=floor+k.bottom_mm,Z=z+k.height_mm,F=X-k.depth_mm,mid=(L+R)/2,parts=[],partRoles=[];
+ const add=(x,y,b,dx,dy,dz,color,role)=>{parts.push([x,y,b,dx,dy,dz,color]);partRoles.push(role);};
+ assert(R<cookEnd&&L>Y&&k.depth_mm>2*t&&k.width_mm>4*t&&k.height_mm>2*t,'K09 cabinet fits cooking wall');
+ const body='#adb8be',front='#bbc6cc',metal='#9a9b97';
+ add(F+t,L,z,k.depth_mm-t,t,k.height_mm,body,'side_left');add(F+t,R-t,z,k.depth_mm-t,t,k.height_mm,body,'side_right');
+ add(F+t,L+t,z,k.depth_mm-t,k.width_mm-2*t,t,body,'bottom');add(F+t,L+t,Z-t,k.depth_mm-t,k.width_mm-2*t,t,body,'top');
+ add(X-t,L+t,z+t,t,k.width_mm-2*t,k.height_mm-2*t,body,'back');
+ for(const [lo,hi,i] of [[L+gap/2,mid-gap/2,0],[mid+gap/2,R-gap/2,1]]){
+  add(F,lo,z+gap/2,t,hi-lo,k.height_mm-gap,front,'door_'+i);
+  const h=(lo+hi)/2-k.handle_span_mm/2,zz=z+32;
+  add(F-k.handle_projection_mm,h,zz,5,k.handle_span_mm,5,metal,'handle_'+i);
+  for(const yy of [h,h+k.handle_span_mm-5])add(F-k.handle_projection_mm+5,yy,zz,k.handle_projection_mm-5,5,5,metal,'handle_mount_'+i);
+ }
+ build(k,'cooking','Верхний кухонный шкаф, две створки',parts,partRoles);}
+ const sh=p.shelf_profile;
+ for(const [i,k] of p.shelves.entries()){
+  const L=entrance+k.from_entrance_end_mm,R=L+k.width_mm,z=floor+k.top_mm-sh.thickness_mm,parts=[[L,Y,z,k.width_mm,k.depth_mm,sh.thickness_mm,sh.wood_css]],partRoles=['wood_shelf'];
+  assert(R<X&&L>entrance&&k.width_mm>2*sh.bracket_margin_mm+sh.bracket_width_mm&&k.depth_mm>sh.bracket_plate_mm,'K09 shelf fits graphite wall');
+  for(const xx of [L+sh.bracket_margin_mm,R-sh.bracket_margin_mm-sh.bracket_width_mm]){
+   parts.push([xx,Y,z-sh.bracket_height_mm,sh.bracket_width_mm,sh.bracket_plate_mm,sh.bracket_height_mm,sh.bracket_css],[xx,Y+sh.bracket_plate_mm,z-sh.bracket_plate_mm,sh.bracket_width_mm,k.depth_mm-sh.bracket_plate_mm,sh.bracket_plate_mm,sh.bracket_css]);partRoles.push('bracket_wall','bracket_horizontal');
+  }
+  build(k,'sink','Деревянная полка '+(i+1),parts,partRoles);
+ }
+ assert(ids.size===made.length&&r.photo_objects.every(o=>!ids.has(o.id)||o.feature_id===p.id),'K09 upper stable IDs');
+ r.photo_objects=[...r.photo_objects.filter(o=>!ids.has(o.id)),...made];
+ p.runtime_audit={source_face_ids:[s.wall_face_ids.cooking,s.wall_face_ids.sink],object_ids:made.map(o=>o.id),field_verified:false,photo_match_verified:false};
+}
+
 function reconstructKitchenCabinetry(db){
  const r=db.records,s=r.kitchen_geometry_audit?.cabinet_reconstruction;if(!s?.modules?.length)return;
  const p=s.working_profile,old=id=>r.objects.find(o=>o.id===id),face=id=>r.architecture.find(q=>q.id===id);
@@ -7715,6 +7761,7 @@ function openDatabase(D,db){
  reconstructSmallCupboardPhoto(db);
  reconstructKitchenCabinetry(db);
  reconstructKitchenWorktop(db);
+ reconstructKitchenUpperStorage(db);
  reconstructShowerVanityCabinet(db);
  reconstructShowerVanityWorktop(db);
  inventoryApartment(db);
