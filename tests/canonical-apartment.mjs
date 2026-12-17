@@ -1343,16 +1343,26 @@ assert.deepEqual(activeShaft.map(f=>exactTriangleKey(f.pts)).sort(),[...shaftKey
 function verifiedSmallShaftCell(face,doubledArea){
  return face.entity_id===shaftSource.id&&face.kind===shaftSource.kind&&doubledArea>1e-8&&shaftKeys.has(exactTriangleKey(face.pts));
 }
-let smallWoodCells=0,smallShaftCells=0;
+const bedroomPartitionSources=new Map(r.architecture.filter(a=>['face-3436058','face-3438369'].includes(a.id)).map(a=>[a.id,a]));
+for(const [id,source] of bedroomPartitionSources){
+ const keys=source.triangles.map(exactTriangleKey);
+ assert.equal(new Set(keys).size,keys.length,'Duplicate canonical partition cells '+id);
+ assert.deepEqual(result.working.surfaces.filter(f=>f.entity_id===id).map(f=>exactTriangleKey(f.pts)).sort(),keys.sort(),'Bedroom partition lost canonical cells '+id);
+}
+function verifiedSmallBedroomPartitionCell(face,doubledArea){
+ const source=bedroomPartitionSources.get(face.entity_id);
+ return !!(source&&face.kind===source.kind&&doubledArea>1e-8&&source.triangles.some(t=>exactTriangleKey(t)===exactTriangleKey(face.pts)));
+}
+let smallWoodCells=0,smallShaftCells=0,smallBedroomPartitionCells=0;
 for(const face of result.working.surfaces){
  assert.equal(face.pts.length,3,'Renderer surface must be triangular');
  assert.ok(face.pts.every(p=>p.length===3&&p.every(Number.isFinite)),'Non-finite 3D coordinates');
  const [p,q,t]=face.pts,ab=q.map((v,j)=>v-p[j]),ac=t.map((v,j)=>v-p[j]);
  const doubledArea=Math.hypot(ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]);
  if(doubledArea<.02){
-  const verify=verifiedSmallShaftCell(face,doubledArea)?verifiedSmallShaftCell:verifiedSmallWoodCell;
+  const verify=verifiedSmallShaftCell(face,doubledArea)?verifiedSmallShaftCell:verifiedSmallBedroomPartitionCell(face,doubledArea)?verifiedSmallBedroomPartitionCell:verifiedSmallWoodCell;
   assert.ok(verify(face,doubledArea),'Degenerate or unproven mesh sliver in 3D display: '+face.entity_id);
-  if(verify===verifiedSmallShaftCell)smallShaftCells++;else smallWoodCells++;
+  if(verify===verifiedSmallShaftCell)smallShaftCells++;else if(verify===verifiedSmallBedroomPartitionCell)smallBedroomPartitionCells++;else smallWoodCells++;
   // Negative controls: a fabricated ID, mismatched coordinates or zero area
   // cannot use the exact parquet-partition contract.
   assert.ok(!verify({...face,entity_id:'unrelated-sliver'},doubledArea));
@@ -1365,7 +1375,7 @@ for(const face of result.working.surfaces){
  seenTriangles.add(key);
 }
 
-console.log('PASS: verified exact canonical parquet cells below legacy display cutoff: '+smallWoodCells+'; shaft cells: '+smallShaftCells);
+console.log('PASS: verified exact canonical parquet cells below legacy display cutoff: '+smallWoodCells+'; shaft cells: '+smallShaftCells+'; bedroom partition cells: '+smallBedroomPartitionCells);
 assert.ok(db.derived_dimensions.length>500,'Incomplete dimension registry');
 function signature() {
  return JSON.stringify({walls:r.walls.length,architecture:r.architecture.length,elevations:r.elevations.length,photoObjects:r.photo_objects.length,segments:r.segments.length,measurements:r.measurements.length,inventory:r.inventory.items.length,derived:db.derived_dimensions.length,surfaces:result.working.surfaces.length});

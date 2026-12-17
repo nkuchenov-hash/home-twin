@@ -2507,7 +2507,7 @@ function uniqueRenderTriangles(surfaces){
    // The shaft wall is a canonical difference of the wall boundary and
    // archived coplanar faces. Its valid small cells close the same physical
    // section; a display-area heuristic must not remove them.
-   const exactStructuralPartition=f.kind==='wall'&&f.entity_id==='wall-bathroom-corridor-shaft';
+   const exactStructuralPartition=f.kind==='wall'&&f.entity_id==='wall-bathroom-corridor-shaft'||f.kind==='architecture'&&['face-3436058','face-3438369'].includes(f.entity_id);
    if(twiceArea<(exactFloorPartition||exactStructuralPartition?1e-8:0.02))continue;
    const token=f.kind+'|'+(f.color||[]).join(',')+'|'+pts.map(p=>p.map(x=>Math.round(x*scale)).join(':')).sort().join(';');
    if(seen.has(token))continue;
@@ -4679,7 +4679,23 @@ function reconcileBedroomEntryDepth(db){
  const left=face('face-3436129'),right=face('face-3434623'),head=face('face-3436164');
  const lx=ext(left.triangles.flat().filter(v=>Math.abs(v[1]-Y)<.01),0)[0],rx=ext(right.triangles.flat().filter(v=>Math.abs(v[1]-Y)<.01),0)[0];
  const corner=ext(face('face-3436594').triangles.flat(),0)[0];
- const near=(a,b)=>Math.abs(a-b)<.02,moveBack=v=>near(v[1],y)&&v[0]>=100&&v[0]<=3520?[v[0],back,...v.slice(2)]:v;
+ const near=(a,b)=>Math.abs(a-b)<.02;
+ // The short east partition return shares a micron-scale archive seam
+ // with the long face. Carry its actual source nodes with the moved plane,
+ // including the rounded 2D copy, instead of folding the strip backwards.
+ const short=face('face-3436058'),long=face('face-3438369');
+ const partitionX=short.triangles[0][0][0];
+ const seamYs=[...new Set(short.triangles.flat().map(v=>v[1]).filter(v=>!near(v,y)))];
+ assert(seamYs.length===2&&short.triangles.flat().every(v=>Math.abs(v[0]-partitionX)<1e-7)&&seamYs.every(v=>v<y)&&long.triangles.flat().some(v=>v[1]===Math.min(...seamYs)),'Bedroom partition seam source');
+ const moveBack=v=>{
+  if(v[0]<100||v[0]>3520)return v;
+  if(near(v[1],y))return [v[0],back,...v.slice(2)];
+  if(Math.abs(v[0]-partitionX)<.005){
+   const seam=seamYs.reduce((a,b)=>Math.abs(a-v[1])<=Math.abs(b-v[1])?a:b);
+   if(Math.abs(seam-v[1])<(v.length===2?.005:1e-6))return [v[0],back+(seam-y),...v.slice(2)];
+  }
+  return v;
+ };
  const copy=v=>JSON.parse(JSON.stringify(v));
  const explicit=new Set(['face-3436129','face-3434623','face-3436164','face-3436151','face-3436157','face-3436143','face-3435233','face-3434632','face-3436119','face-3435161','face-3436594']);
  const source={architecture:r.architecture.filter(a=>a.id.startsWith('face-')&&(explicit.has(a.id)||a.triangles?.some(t=>t.some(v=>moveBack(v)!==v)))),walls:r.walls.filter(a=>['wall-section-10','wall-section-11','derived-wall-cut-bedroom-entry-pier'].includes(a.id)||a.rings.some(t=>t.some(v=>moveBack(v)!==v))),uncertain_walls:r.uncertain_walls.filter(a=>a.rings.some(t=>t.some(v=>moveBack(v)!==v))),floors:r.floors.filter(a=>a.id===3439849||a.rings.some(t=>t.some(v=>moveBack(v)!==v))),rooms:r.rooms.filter(q=>[1,3].includes(q.id)).map(q=>({id:q.id,bounds:q.geometry.bounds,area:q.geometry.area_m2}))};
@@ -6269,11 +6285,13 @@ function reconcileCorridorFarElevation(db){
 // archive bounds. Preserve the existing local orientation and attached details.
 function reconcileSingleFaceElevations(db){
  const r=db.records;
- for(const [id,n,axis,offsetSign,legacyOffset] of [
+ for(const [id,n,axis,offsetSign,legacyOffset,ringCount,reverse=false] of [
   ["12",3434520,1,-1,false,1],
   ["14",3434569,0,-1,false,1],
   ["20",3434647,0,-1,false,1],
+  ["88",3436058,1,-1,false,1,true],
   ["90",3436091,1,1,false,1],
+  ["216",3438369,1,-1,false,1,true],
   ["141",3437072,1,1,true,1],
   ["221",3438536,1,-1,false,1],
   ["222",3438566,1,-1,false,1],
@@ -6289,13 +6307,23 @@ function reconcileSingleFaceElevations(db){
   assert(g?.faces.length===1&&g.faces[0]===n&&q?.triangles.length&&!q.render_suppressed_by&&f,'Single-face elevation sources '+id);
   const pts=q.triangles.flat(),plane=pts[0][1-axis];
   assert(pts.every(p=>Math.abs(p[1-axis]-plane)<1e-7),'Single-face elevation nonplanar '+id);
-  const p=projectedWallOutline(q.triangles,axis);
+  const p=projectedWallOutline(q.triangles,axis,reverse);
   const rings=p.rings.sort((a,b)=>area(b)-area(a));
   assert(rings.length>0,'Single-face elevation boundary absent '+id);
   Object.assign(g,{rings:[rings],width:p.width,height:p.height,plane_offset:offsetSign*plane,active_source_ids:[q.id],projection_source_status:'derived_from_canonical_3d_face_projection',field_verified:false});
   g.source_status??=g.projection_source_status;
   f.loops=rings.map(ring=>ring.slice(0,-1).map(([u,z])=>[u-(legacyOffset?p.width:0),z]));
   f.source_status='derived_from_canonical_3d_face';
+  if(reverse){
+   f.normal=[-1,0,0];
+   const seg=r.segments.find(q=>q.id===n);
+   if(seg){
+    const floor=pts.filter(p=>Math.abs(p[2]-Math.min(...pts.map(v=>v[2])))<1e-7);
+    const lo=floor.reduce((a,b)=>a[axis]<b[axis]?a:b),hi=floor.reduce((a,b)=>a[axis]>b[axis]?a:b);
+    const descending=seg.a[axis]>seg.b[axis];seg.a=(descending?hi:lo).slice(0,2);seg.b=(descending?lo:hi).slice(0,2);
+    seg.length=Math.hypot(seg.b[0]-seg.a[0],seg.b[1]-seg.a[1]);seg.source_status='derived_from_canonical_3d_face';
+   }
+  }
  }
 }
 

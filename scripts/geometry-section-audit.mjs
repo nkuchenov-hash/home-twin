@@ -2247,11 +2247,13 @@ report.reopen_source_datum={wall:db.records.living_right_wall_section_audit,cupb
 // These single-face groups must not silently return to archived bounds.
 function verifyFinalSingleFaceElevations(db,view){
  const rows=[];
- for(const [id,n,axis,sign,legacyOffset,ringCount] of [
+ for(const [id,n,axis,sign,legacyOffset,ringCount,reverse=false] of [
   ["12",3434520,1,-1,false,1],
   ["14",3434569,0,-1,false,1],
   ["20",3434647,0,-1,false,1],
+  ["88",3436058,1,-1,false,1,true],
   ["90",3436091,1,1,false,1],
+  ["216",3438369,1,-1,false,1,true],
   ["141",3437072,1,1,true,1],
   ["221",3438536,1,-1,false,1],
   ["222",3438566,1,-1,false,1],
@@ -2268,7 +2270,7 @@ function verifyFinalSingleFaceElevations(db,view){
   const pts=ts.flat(),lo=Math.min(...pts.map(p=>p[axis])),hi=Math.max(...pts.map(p=>p[axis])),z=Math.min(...pts.map(p=>p[2])),Z=Math.max(...pts.map(p=>p[2])),plane=pts[0][1-axis];
   assert.ok(pts.every(p=>Math.abs(p[1-axis]-plane)<EPS),'Final elevation plane '+id);
   assert.ok(Math.abs(g.width-(hi-lo))<EPS&&Math.abs(g.height-(Z-z))<EPS&&Math.abs(g.plane_offset-sign*plane)<EPS,'Final elevation dimensions '+id);
-  const projected=ts.map(t=>t.map(p=>[p[axis]-lo,p[2]])),rings=g.rings[0];
+  const projected=ts.map(t=>t.map(p=>[reverse?hi-p[axis]:p[axis]-lo,p[2]])),rings=g.rings[0];
   const polygonArea=r=>Math.abs(r.reduce((a,p,i)=>a+cross(p,r[(i+1)%r.length]),0))/2;
   const meshArea=projected.reduce((a,t)=>a+polygonArea(t),0),drawingArea=rings.reduce((a,t,i)=>a+(i?-1:1)*polygonArea(t),0);
   assert.ok(g.rings.length===1&&rings.length===ringCount&&Math.abs(meshArea-drawingArea)<1e-5,'Final elevation area/opening '+id);
@@ -2291,6 +2293,44 @@ const missingElevationSource={...view,working:{...view.working,surfaces:view.wor
 assert.throws(()=>verifyFinalSingleFaceElevations(db,missingElevationSource),/Final elevation source 12/);
 const filledElevationOpening={...view,engineering:{...view.engineering,wallgroups:{...view.engineering.wallgroups,'304':{...view.engineering.wallgroups['304'],rings:[[view.engineering.wallgroups['304'].rings[0][0]]]}}}};
 assert.throws(()=>verifyFinalSingleFaceElevations(db,filledElevationOpening),/Final elevation area\/opening 304/);
+
+
+ // CORE-P86: a translated return must not invert or double-cover its neighbor.
+ function verifyBedroomPartitionSeam(db,view){
+  const r=db.records,ids=['face-3436058','face-3438369'],active=ids.map(id=>view.working.surfaces.filter(f=>f.entity_id===id));
+  const crossX=t=>(t[1][1]-t[0][1])*(t[2][2]-t[0][2])-(t[1][2]-t[0][2])*(t[2][1]-t[0][1]);
+  const key=t=>t.map(p=>p.join(',')).sort().join(';');
+  const source=ids.map(id=>r.architecture.find(q=>q.id===id));
+  for(let i=0;i<ids.length;i++){
+   assert.deepEqual(active[i].map(f=>key(f.pts)).sort(),source[i].triangles.map(key).sort(),'Bedroom partition missing canonical cell '+ids[i]);
+   assert.ok(active[i].every(f=>crossX(f.pts)>0),'Bedroom partition inverted triangle '+ids[i]);
+  }
+  const pts=active.flat().flatMap(f=>f.pts),x=pts[0][0],back=r.bedroom_entry_depth_constraint.bedroom_y_mm;
+  assert.ok(pts.every(p=>Math.abs(p[0]-x)<EPS),'Bedroom partition plane');
+  const segment=r.segments.find(q=>q.id===3438369),bottom=active[1].flatMap(f=>f.pts).filter(p=>Math.abs(p[2]-Math.min(...pts.map(p=>p[2])))<EPS),low=Math.min(...bottom.map(p=>p[1])),high=Math.max(...bottom.map(p=>p[1]));
+  assert.ok(Math.abs(segment.length-(high-low))<EPS&&segment.a[0]===x&&segment.b[0]===x&&segment.a[1]===high&&segment.b[1]===low,'Bedroom partition segment from actual base');
+  const short=active[0].flatMap(f=>f.pts),near=Math.min(...short.map(p=>p[1]));
+  assert.ok(Math.abs(near-high)<EPS&&Math.abs(Math.max(...short.map(p=>p[1]))-back)<EPS,'Bedroom partition shared bottom seam');
+  const ring=r.walls.find(q=>q.id==='wall-section-10').rings[0];
+  assert.ok(ring.some(p=>Math.abs(p[0]-x)<EPS&&Math.abs(p[1]-near)<EPS)&&ring.some(p=>Math.abs(p[0]-x)<EPS&&Math.abs(p[1]-back)<EPS),'Bedroom partition plan corner');
+  // Both source faces together must cover the full ordered section exactly
+  // once at independent heights; the tiny shared diagonal is not a gap.
+  for(const z of [100,500,675.070033,1000,1500,2000,2500]){
+   const edges=meshSection(active.flat(),z).edges;
+   const intervals=edges.map(e=>[Math.min(e.a[1],e.b[1]),Math.max(e.a[1],e.b[1])]).sort((a,b)=>a[0]-b[0]);
+   assert.ok(intervals.length&&Math.abs(intervals[0][0]-low)<EPS,'Bedroom partition section origin');
+   let end=low;
+   for(const [a,b] of intervals){assert.ok(Math.abs(a-end)<1e-6,'Bedroom partition overlapping/gapped section '+z);end=b;}
+   assert.ok(Math.abs(end-back)<EPS,'Bedroom partition section end '+z);
+  }
+  return {x_mm:x,near_mm:near,back_mm:back,long_base_mm:high-low,active_triangles:active.map(a=>a.length),field_verified:false};
+ }
+ report.bedroom_partition_seam=verifyBedroomPartitionSeam(db,view);
+ assert.deepEqual(verifyBedroomPartitionSeam(reopened,reopenedView),report.bedroom_partition_seam);
+ const missingPartition={...view,working:{...view.working,surfaces:view.working.surfaces.filter(q=>q.entity_id!=='face-3436058')}};
+ assert.throws(()=>verifyBedroomPartitionSeam(db,missingPartition),/Bedroom partition missing canonical cell/);
+ const invertedPartition={...view,working:{...view.working,surfaces:view.working.surfaces.map(q=>q.entity_id==='face-3436058'?{...q,pts:[q.pts[0],q.pts[2],q.pts[1]]}:q)}};
+ assert.throws(()=>verifyBedroomPartitionSeam(db,invertedPartition),/Bedroom partition inverted triangle/);
 
 console.error('APARTMENT_UPPER_CONTACTS '+JSON.stringify(report.apartment_upper_contacts.map(({gaps,...q})=>q)));
 
